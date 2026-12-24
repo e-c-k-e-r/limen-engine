@@ -623,15 +623,20 @@ namespace {
 		if ( ext::vulkan::settings::pipelines::deferred ) bindBuffers( view, blitter, blitter.material.hasShader( "compute", "deferred" ) ? "compute" : "fragment", "deferred" );
 		if ( blitter.material.hasShader( "fragment" ) ) {
 			auto& shader = blitter.material.getShader( "fragment" );
+			// (display() in the shaders' functions: a frame, tone mapped, for the swapchain's encoding)
 			struct {
 				float curTime = 0;
 				float gamma = 1.0;
 				float exposure = 1.0;
-				uint32_t padding = 0;
+				uint32_t flags = 0;
+				float white = 80.0f; // (as the shaders' UBO: 20 bytes, no padding, a copy each frame in flight at that stride)
+				
 			} uniforms = {
 				.curTime = limen::physics::time::current,
-				.gamma = view.settings.gamma,
+				.gamma = view.settings.gamma * limen::renderer::settings::display.gamma,
 				.exposure = view.settings.exposure,
+				.flags = 1u | ( ext::vulkan::settings::formats::encoding() << 1 ),
+				.white = limen::renderer::settings::display.white,
 			};
 			if ( shader.hasUniform("UBO") ) shader.updateBuffer( (const void*) &uniforms, sizeof(uniforms), shader.getUniformBuffer("UBO") );
 		}

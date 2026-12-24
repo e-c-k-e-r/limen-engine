@@ -4,14 +4,13 @@ struct UBO {
 	float curTime;
 	float gamma;
 	float exposure;
-	uint padding;
+	uint flags; // display(): a frame or the Gui's, and the swapchain's encoding
+	float white;
 };
 [[vk::binding(1, 0)]] ConstantBuffer<UBO> ubo;
 
 [[vk::constant_id(0)]] const int FORCE_OPAQUE = 0;
 
-#define TONE_MAP 1
-#define GAMMA_CORRECT 1
 #define TEXTURES 1
 
 #include "../../common/macros.slangh"
@@ -27,11 +26,6 @@ struct FragmentInput {
 float4 main( FragmentInput input ) : SV_Target0 {
 	float4 outColor = samplerColor.Sample( input.inUv );
 	if ( FORCE_OPAQUE == 1 ) outColor.a = 1;
-#if TONE_MAP
-	toneMap(outColor, ubo.exposure);
-#endif
-#if GAMMA_CORRECT
-	gammaCorrect(outColor, ubo.gamma);
-#endif
+	outColor = display(outColor, ubo.flags, ubo.exposure, ubo.gamma, ubo.white);
 	return outColor;
 }

@@ -171,6 +171,9 @@ namespace ext {
 				extern LIMEN_API VkColorSpaceKHR colorSpace;
 				extern LIMEN_API ext::vulkan::enums::Format::type_t color;
 				extern LIMEN_API ext::vulkan::enums::Format::type_t depth;
+				// what the swapchain's format and colour space take (the blit's display()): 0 linear (an _SRGB format encodes it), 1 sRGB
+				// encoded by the blit, 2 scRGB (linear, 1 = 80 nits), 3 PQ
+				uint32_t LIMEN_API encoding();
 			}
 		}
 		namespace states {

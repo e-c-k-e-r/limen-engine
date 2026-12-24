@@ -14,7 +14,10 @@
 				{ "name": "window.size", "label": "Resolution", "choices": [ [ 1280, 720 ], [ 1600, 900 ], [ 1920, 1080 ], [ 2560, 1440 ], [ 3840, 2160 ] ] },
 				{ "name": "engine.limiters.framerate", "label": "FPS limit", "choices": [ { "text": "Auto", "value": "auto" }, 30, 60, 120, 144, 240, { "text": "None", "value": 0 } ] },
 				{ "name": "engine.renderer", "label": "Renderer", "choices": [ { "text": "Vulkan", "value": "vulkan" }, { "text": "OpenGL", "value": "opengl" }, { "text": "Software", "value": "pvr" } ] },
-				{ "name": "engine.ext.vulkan.pipelines.vsync", "label": "Vsync" }
+				{ "name": "engine.ext.vulkan.pipelines.vsync", "label": "Vsync" },
+				{ "name": "window.display.gamma", "label": "Gamma", "min": 0.5, "max": 2, "decimals": 2 },
+				{ "name": "window.display.hdr", "label": "HDR" },
+				{ "name": "window.display.white", "label": "HDR White (nits)", "min": 80, "max": 1000, "decimals": 0 }
 			],
 			"graphics": [
 				{ "preset": "quality", "label": "Quality" },

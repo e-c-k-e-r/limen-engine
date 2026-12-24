@@ -4,12 +4,11 @@ struct UBO {
 	float curTime;
 	float gamma;
 	float exposure;
-	uint padding;
+	uint flags; // display(): a frame or the Gui's, and the swapchain's encoding
+	float white;
 };
 [[vk::binding(1, 0)]] ConstantBuffer<UBO> ubo;
 
-#define TONE_MAP 1
-#define GAMMA_CORRECT 1
 #define TEXTURES 1
 
 #include "../../common/macros.slangh"
@@ -113,12 +112,7 @@ float4 main( FragmentInput input ) : SV_Target0 {
 
 	outColor = float4(out_color, (sampled_top.a + sampled_bot.a) * 0.5 );
 
-#if TONE_MAP
-	toneMap(outColor, ubo.exposure);
-#endif
-#if GAMMA_CORRECT
-	gammaCorrect(outColor, ubo.gamma);
-#endif
+	outColor = display(outColor, ubo.flags, ubo.exposure, ubo.gamma, ubo.white);
 	return outColor;
 }
 
@@ -180,12 +174,7 @@ float4 main( FragmentInput input ) : SV_Target0 {
 	video.rgb *= (12.+mod(uv.y*30.+iTime,1.))/13.;
 	
 	outColor = video;
-#if TONE_MAP
-	toneMap(outColor, ubo.exposure);
-#endif
-#if GAMMA_CORRECT
-	gammaCorrect(outColor, ubo.gamma);
-#endif
+	outColor = display(outColor, ubo.flags, ubo.exposure, ubo.gamma, ubo.white);
 	return outColor;
 }
 #endif
@@ -237,12 +226,7 @@ float4 main( FragmentInput input ) : SV_Target0 {
 		outColor = baseColor;
 	}
 
-#if TONE_MAP
-	toneMap(outColor, ubo.exposure);
-#endif
-#if GAMMA_CORRECT
-	gammaCorrect(outColor, ubo.gamma);
-#endif
+	outColor = display(outColor, ubo.flags, ubo.exposure, ubo.gamma, ubo.white);
 	return outColor;
 }
 #endif
@@ -383,12 +367,7 @@ float4 main( FragmentInput input ) : SV_Target0 {
 	outColor.rgb = ToSrgb(outColor.rgb);
 	outColor.a = 1.0;
 
-#if TONE_MAP
-	toneMap(outColor, ubo.exposure);
-#endif
-#if GAMMA_CORRECT
-	gammaCorrect(outColor, ubo.gamma);
-#endif
+	outColor = display(outColor, ubo.flags, ubo.exposure, ubo.gamma, ubo.white);
 	return outColor;
 }
 #endif
@@ -403,8 +382,7 @@ float4 main( FragmentInput input ) : SV_Target0 {
 	
 	outColor = sampled - noise * mdf;
 
-	toneMap(outColor, ubo.exposure);
-	gammaCorrect(outColor, ubo.gamma);
+	outColor = display(outColor, ubo.flags, ubo.exposure, ubo.gamma, ubo.white);
 	return outColor;
 }
 #endif

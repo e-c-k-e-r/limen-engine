@@ -764,7 +764,7 @@ namespace {
 			limen::property::get( scene, "light.exposure", exposure );
 			limen::property::get( scene, "light.gamma", gamma );
 			values["exposure"] = { exposure };
-			values["gamma"] = { gamma };
+			values["gamma"] = { gamma * limen::renderer::settings::display.gamma };
 		}
 		// without the pass the shape is drawn instead
 		if ( !limen::renderer::outlineObjects( scene.getComponent<pod::SceneView>().id, objects, values ) ) return 0;

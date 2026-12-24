@@ -213,14 +213,21 @@ void ext::vulkan::destroyOverlay() {
 
 void ext::vulkan::overlay( const limen::renderer::Overlay& frame ) {
 	if ( !::gui ) return;
-	// the Gui layer's blitter (it is not tonemapped)
+	// the Gui layer's blitter (display() in the shaders' functions: its sRGB values, not tone mapped, for the swapchain's encoding)
 	if ( ::gui->blitter.material.hasShader( "fragment" ) ) {
 		struct {
 			float time = 0;
 			float gamma = 1.0f;
 			float exposure = 1.0f;
-			uint32_t padding = 0;
-		} uniforms = { .time = (float) limen::time::current };
+			uint32_t flags = 0;
+			float white = 80.0f; // (as the shaders' UBO: 20 bytes, no padding, a copy each frame in flight at that stride)
+			
+		} uniforms = {
+			.time = (float) limen::time::current,
+			.gamma = limen::renderer::settings::display.gamma,
+			.flags = ext::vulkan::settings::formats::encoding() << 1,
+			.white = limen::renderer::settings::display.white,
+		};
 		auto& shader = ::gui->blitter.material.getShader( "fragment" );
 		shader.updateBuffer( (const void*) &uniforms, sizeof( uniforms ), shader.getUniformBuffer( "UBO" ) );
 	}

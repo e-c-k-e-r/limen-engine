@@ -17,6 +17,7 @@ uint32_t limen::renderer::settings::width = 1280;
 uint32_t limen::renderer::settings::height = 720;
 #endif
 uint8_t limen::renderer::settings::msaa = 1;
+limen::renderer::Display limen::renderer::settings::display;
 bool limen::renderer::settings::experimental::dedicatedThread = false;
 
 bool limen::renderer::states::rebuild = false;

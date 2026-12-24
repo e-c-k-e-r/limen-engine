@@ -26,11 +26,21 @@ namespace limen {
 			SWAPCHAIN, // what was last presented
 		};
 
+		// the display's (window.display): the frame raised to 1 / gamma as it is shown (above 1 brighter; over a scene's light.gamma), and the
+		// nits an HDR display (a linear or PQ swapchain) shows white at
+		struct LIMEN_API Display {
+			float gamma = 1.0f;
+			float white = 80.0f;
+			bool hdr = true; // an HDR output where the display has one
+			static const limen::property::Table& properties();
+		};
+
 		// what the engine sets and reads itself, the same whichever backend draws; the backends see these as their own
 		namespace settings {
 			extern LIMEN_API uint32_t width;
 			extern LIMEN_API uint32_t height;
 			extern LIMEN_API uint8_t msaa;
+			extern LIMEN_API Display display;
 			namespace experimental {
 				extern LIMEN_API bool dedicatedThread;
 			}

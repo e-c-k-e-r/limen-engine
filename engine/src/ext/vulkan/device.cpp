@@ -1618,64 +1618,47 @@ void ext::vulkan::Device::setupQueues() {
 void ext::vulkan::Device::chooseColorFormat() {
 	[[maybe_unused]] auto& device = *this;
 	if ( surfaceless ) {
-		// no surface to query formats from; assume the B8G8R8A8_SRGB (or HDR) default
-		bool SRGB = true;
-		auto TARGET_FORMAT = SRGB ? VK_FORMAT_B8G8R8A8_SRGB : VK_FORMAT_B8G8R8A8_UNORM;
-		auto TARGET_COLORSPACE = VK_COLOR_SPACE_SRGB_NONLINEAR_KHR;
-		if ( ext::vulkan::settings::pipelines::hdr ) {
-			TARGET_FORMAT = VK_FORMAT_R32G32B32A32_SFLOAT;
-			TARGET_COLORSPACE = VK_COLOR_SPACE_HDR10_ST2084_EXT;
-		}
-		ext::vulkan::settings::formats::color = TARGET_FORMAT;
-		ext::vulkan::settings::formats::colorSpace = TARGET_COLORSPACE;
+		// no surface (no display) to query formats from: sRGB
+		ext::vulkan::settings::formats::color = VK_FORMAT_B8G8R8A8_SRGB;
+		ext::vulkan::settings::formats::colorSpace = VK_COLOR_SPACE_SRGB_NONLINEAR_KHR;
 	} else {
 		limen::stl::vector<VkSurfaceFormatKHR> formats;
 		uint32_t formatCount; vkGetPhysicalDeviceSurfaceFormatsKHR( this->physicalDevice, device.surface, &formatCount, nullptr);
 		formats.resize( formatCount );
 		vkGetPhysicalDeviceSurfaceFormatsKHR( this->physicalDevice, device.surface, &formatCount, formats.data() );
 
-		bool SRGB = true;
-		auto TARGET_FORMAT = SRGB ? VK_FORMAT_B8G8R8A8_SRGB : VK_FORMAT_B8G8R8A8_UNORM;
-		auto TARGET_COLORSPACE = VK_COLOR_SPACE_SRGB_NONLINEAR_KHR;
-		if ( ext::vulkan::settings::pipelines::hdr ) {
-			TARGET_FORMAT = VK_FORMAT_R32G32B32A32_SFLOAT;
-			TARGET_COLORSPACE = VK_COLOR_SPACE_HDR10_ST2084_EXT;	
-		}
-
-		// If the surface format list only includes one entry with VK_FORMAT_UNDEFINED,
-		// there is no preferered format, so we assume VK_FORMAT_B8G8R8A8_SRGB
-		if ( formatCount == 1 && formats[0].format == VK_FORMAT_UNDEFINED ) {
-			ext::vulkan::settings::formats::color = TARGET_FORMAT;
-			ext::vulkan::settings::formats::colorSpace = formats[0].colorSpace;
+		// the configured format (renderer.json formats.color: R16G16B16A16_SFLOAT, an HDR display's scRGB) where the surface has it, else an
+		// 8-bit UNORM one of the sRGB colour space (the blit encodes it, and the Gui's layer is blended over the frame in sRGB values, as
+		// OpenGL's is), else the surface's first; the blit writes for whichever it is (formats::encoding)
+		const VkSurfaceFormatKHR* chosen = nullptr;
+		const auto find = [&]( VkFormat format, bool srgb ) {
+			for ( const auto& surfaceFormat : formats ) if ( surfaceFormat.format == format && ( !srgb || surfaceFormat.colorSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR ) ) return &surfaceFormat;
+			return (const VkSurfaceFormatKHR*) nullptr;
+		};
+		if ( formats.empty() || ( formatCount == 1 && formats[0].format == VK_FORMAT_UNDEFINED ) ) {
+			// (no preference)
+			ext::vulkan::settings::formats::color = VK_FORMAT_B8G8R8A8_UNORM;
+			ext::vulkan::settings::formats::colorSpace = VK_COLOR_SPACE_SRGB_NONLINEAR_KHR;
 		} else {
-			// iterate over the list of available surface format and
-			// check for the presence of VK_FORMAT_B8G8R8A8_SRGB
-			bool found = false;
-			for ( auto&& surfaceFormat : formats ) {
-				if ( surfaceFormat.format == ext::vulkan::settings::formats::color ) {
-					ext::vulkan::settings::formats::color = surfaceFormat.format;
-					ext::vulkan::settings::formats::colorSpace = surfaceFormat.colorSpace;
-					found = true;
-					break;
-				}
-			}
-			if ( !found ) {
-				for ( auto&& surfaceFormat : formats ) {
-					if ( surfaceFormat.format == TARGET_FORMAT ) {
-						ext::vulkan::settings::formats::color = surfaceFormat.format;
-						ext::vulkan::settings::formats::colorSpace = surfaceFormat.colorSpace;
-						found = true;
-						break;
-					}
-				}
-				// in case VK_FORMAT_B8G8R8A8_SRGB is not available
-				// select the first available color format
-				if ( !found ) {
-					ext::vulkan::settings::formats::color = formats[0].format;
-					ext::vulkan::settings::formats::colorSpace = formats[0].colorSpace;
-				}
-			}
+			// (window.display.hdr off: the configured format only in the sRGB colour space, not an HDR one)
+			const bool hdr = limen::renderer::settings::display.hdr;
+			if ( !( chosen = find( (VkFormat) ext::vulkan::settings::formats::color, !hdr ) ) && !( chosen = find( VK_FORMAT_B8G8R8A8_UNORM, true ) ) && !( chosen = find( VK_FORMAT_R8G8B8A8_UNORM, true ) ) ) chosen = &formats[0];
+			ext::vulkan::settings::formats::color = chosen->format;
+			ext::vulkan::settings::formats::colorSpace = chosen->colorSpace;
 		}
+	}
+	static const char* encodings[] = { "linear, its format encodes sRGB", "sRGB, encoded by the blit", "scRGB, linear", "HDR10 PQ" };
+	LIMEN_MSG_INFO( "Swapchain: format {}, colour space {}: {}", (int) ext::vulkan::settings::formats::color, (int) ext::vulkan::settings::formats::colorSpace, encodings[ext::vulkan::settings::formats::encoding()] );
+}
+uint32_t ext::vulkan::settings::formats::encoding() {
+	switch ( (int) ext::vulkan::settings::formats::colorSpace ) {
+		case VK_COLOR_SPACE_EXTENDED_SRGB_LINEAR_EXT: return 2;
+		case VK_COLOR_SPACE_HDR10_ST2084_EXT: return 3;
+		default: break;
+	}
+	switch ( (int) ext::vulkan::settings::formats::color ) {
+		case VK_FORMAT_B8G8R8A8_SRGB: case VK_FORMAT_R8G8B8A8_SRGB: case VK_FORMAT_A8B8G8R8_SRGB_PACK32: case VK_FORMAT_R8G8B8_SRGB: case VK_FORMAT_B8G8R8_SRGB: return 0;
+		default: return 1;
 	}
 }
 

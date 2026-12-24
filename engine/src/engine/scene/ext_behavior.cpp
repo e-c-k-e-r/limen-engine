@@ -874,6 +874,16 @@ const limen::property::Table& limen::renderer::Post::properties() {
 	} );
 	return table;
 }
+const limen::property::Table& limen::renderer::Display::properties() {
+	using Self = limen::renderer::Display;
+	static const auto table = limen::property::table<Self>( "display", {
+		LIMEN_PROPERTY( gamma, "gamma", "the picture raised to 1 / gamma: above 1 brighter, below darker" ).min( 0.1 ).max( 4 ).effects( limen::settings::MENU ),
+		LIMEN_PROPERTY( white, "white", "the nits white is shown at on an HDR display (a linear or PQ swapchain)" ).min( 1 ).max( 10000 ).effects( limen::settings::MENU ),
+		LIMEN_PROPERTY( hdr, "hdr", "an HDR output where the display has one (its darks as an SDR monitor shows them); off: SDR" ).effects( limen::settings::RENDERER_AGAIN | limen::settings::MENU ),
+	} );
+	return table;
+}
+static limen::init::Registration displayBlock( []{ limen::settings::add( "window.display", limen::renderer::settings::display ); } );
 namespace {
 	// view scale and sky box apply now; view creation settings on the next view
 	void changed( limen::Entity& self, const limen::property::Property& property ) {

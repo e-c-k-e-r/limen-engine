@@ -184,6 +184,12 @@ bool ext::vulkan::Buffer::update( const void* data, VkDeviceSize length ) const 
 	}
 	if ( !data ) return false;
 
+	// a copy for each frame in flight: what is written fits in one, else it spills into the next
+	if ( this->count > 1 && this->stride && length > this->stride ) {
+		LIMEN_MSG_ERROR( "Vulkan: {} bytes written into a buffer's copies of {} bytes each: cut to that", length, this->stride );
+		length = this->stride;
+	}
+
 	bool broadcast = !this->written;
 	this->written = true;
 

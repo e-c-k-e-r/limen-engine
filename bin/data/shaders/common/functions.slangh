@@ -136,6 +136,28 @@ void gammaCorrect( inout float3 color, float gamma ) {
 }
 void toneMap( inout float4 color, float exposure ) { toneMap(color.rgb, exposure); }
 void gammaCorrect( inout float4 color, float gamma ) { gammaCorrect(color.rgb, gamma); }
+// SMPTE ST 2084 of nits / 10000
+float3 encodePq( float3 y ) {
+	const float m1 = 0.1593017578125, m2 = 78.84375, c1 = 0.8359375, c2 = 18.8515625, c3 = 18.6875;
+	const float3 p = pow( max( y, float3(0) ), float3(m1) );
+	return pow( (c1 + c2 * p) / (1 + c3 * p), float3(m2) );
+}
+// a layer as the swapchain is given it (the blit's `flags`): bit 0 a scene's frame, tone mapped (else the Gui's, sRGB values, made linear);
+// bits 1-2 what the swapchain takes: 0 linear (its format encodes sRGB), 1 sRGB encoded here, 2 scRGB (linear, 1 = 80 nits), 3 PQ (BT.2020);
+// an HDR one shows the picture as an SDR monitor of gamma 2.2 shows its sRGB values (the piecewise curve lifts the darks it was made on)
+float4 display( float4 color, uint flags, float exposure, float gamma, float white ) {
+	if ( (flags & 1) != 0 ) toneMap( color.rgb, exposure );
+	else color.rgb = decodeSrgb( color.rgb );
+	gammaCorrect( color.rgb, gamma );
+	const uint encoding = (flags >> 1) & 3;
+	if ( encoding == 1 ) color.rgb = encodeSrgb( color.rgb );
+	else if ( encoding == 2 ) color.rgb = pow( encodeSrgb( max( color.rgb, float3( 0 ) ) ), float3( 2.2 ) ) * white / 80.0;
+	else if ( encoding == 3 ) {
+		const float3x3 bt709to2020 = float3x3( 0.6274, 0.3293, 0.0433, 0.0691, 0.9195, 0.0114, 0.0164, 0.0880, 0.8956 );
+		color.rgb = encodePq( mul( bt709to2020, pow( encodeSrgb( max( color.rgb, float3( 0 ) ) ), float3( 2.2 ) ) ) * white / 10000.0 );
+	}
+	return color;
+}
 float luma( float3 color ) { return dot(color, float3(0.2126, 0.7152, 0.0722)); } // REF 709
 float luminance( float3 color ) { return dot(color, float3(0.299, 0.587, 0.114)); } // REF 601
 
