@@ -868,9 +868,10 @@ namespace {
 				if ( state.starting < 0.0 ) state.starting = now;
 				limen::Entity* loading = nullptr;
 				if ( auto* scene = limen::Entity::find( state.key ); scene && !::ready( *scene ) ) loading = scene;
+				// (a frozen one is not running: its load ends as it thaws, a stowed item's, a far region's)
 				for ( auto it = state.members.begin(); !loading && it != state.members.end(); ++it ) {
 					if ( state.waited.count( *it ) ) continue;
-					if ( auto* entity = limen::Entity::find( *it ); entity && !::ready( *entity ) ) loading = entity;
+					if ( auto* entity = limen::Entity::find( *it ); entity && !entity->frozen() && !::ready( *entity ) ) loading = entity;
 				}
 				if ( loading && now - state.starting < state.patience ) return;
 				if ( loading ) LIMEN_MSG_WARNING( "I/O: the scene starts with {} still loading after {} s", loading->name(), state.patience );

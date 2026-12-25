@@ -1,6 +1,7 @@
 #include <limen/engine/io/io.h>
 #include <limen/engine/description/description.h>
 #include <limen/engine/object/object.h>
+#include <limen/engine/object/behavior.h>
 #include <limen/engine/record/record.h>
 #include <limen/engine/record/entity.h>
 #include <limen/utils/math/transform.h>
@@ -338,4 +339,21 @@ TEST(IO_OlderConnectionsReadAsLinks, {
 	EXPECT_TRUE( limen::io::linkOf( json( R"({ "flavor": "TPath", "target_node": "pt", "target_id": 12, "speed": 2, "pause": 0.5 })" ), link ) );
 	EXPECT_EQ( link.target, limen::stl::string( "#12" ) ); // its speed and pause belong to the path node, the importer's job
 	EXPECT_FALSE( limen::io::linkOf( json( R"({ "target": "x" })" ), link ) );
+})
+
+// the scene starts once its members are loaded, waiting its patience for one that is not; a frozen one (a stowed item: its queued loads wait
+// for it to thaw) does not hold it
+TEST(IO_TheStartWaitsForWhatIsLoadingButNotForWhatIsFrozen, {
+	Bench b( 0x10A00031 );
+	auto& item = b.make( "item", R"({ "io": { "name": "item" } })" );
+	auto& load = item.getComponent<limen::ObjectBehavior::State>().system.load;
+	load.total = 1; load.progress = 0; // (its script not yet read)
+	bool started = false;
+	limen::io::atStart( item, [&]( limen::Entity& ) { started = true; } );
+	b.at( 100.0 ); b.at( 101.0 );
+	EXPECT_FALSE( started ); // loading, and its patience not out
+	item.freeze( true );
+	b.at( 101.5 );
+	EXPECT_TRUE( started );
+	item.freeze( false );
 })
