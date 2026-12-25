@@ -1,4 +1,4 @@
 {
-	"imports": [ "../dev/scene.json" ],
+	"imports": [ "../dctest/scene.json" ],
 	"assets": [ { "filename": "./pool.json", "delay": 2 } ]
 }

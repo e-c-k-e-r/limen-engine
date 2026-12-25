@@ -1,8 +1,0 @@
-{
-	"import": "/light.json",
-	"name": "Dev Light",
-	"transform": { "position": [ 0, 12, 2 ] },
-	"metadata": {
-		"light": { "power": 6, "shadows": false }
-	}
-}
