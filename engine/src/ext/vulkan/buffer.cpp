@@ -9,6 +9,16 @@
 #include <limen/ext/vulkan/device.h>
 #include <limen/utils/memory/memcpy.h>
 
+namespace {
+	// an overwrite: the copies submitted to the queue before it finish first (two in one frame to one place: the later lands last)
+	void afterCopies( VkCommandBuffer commandBuffer ) {
+		VkMemoryBarrier barrier{ VK_STRUCTURE_TYPE_MEMORY_BARRIER };
+		barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+		barrier.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+		vkCmdPipelineBarrier( commandBuffer, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 1, &barrier, 0, nullptr, 0, nullptr );
+	}
+}
+
 void ext::vulkan::Buffer::swap( ext::vulkan::Buffer& buffer ) {
 	std::swap(this->aliased, buffer.aliased);
 	std::swap(this->device, buffer.device);
@@ -229,7 +239,9 @@ bool ext::vulkan::Buffer::update( const void* data, VkDeviceSize length ) const 
 	);
 	if ( !staging.buffer ) return false;
 	auto commandBuffer = device->fetchCommandBuffer( QueueEnum::TRANSFER ); // waits on finish
+	commandBuffer.afterFrames = !broadcast; // (over what a frame may be reading: the frames submitted before it finish first)
 		device->LIMEN_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, "copyBuffer" );
+		if ( !broadcast ) ::afterCopies( commandBuffer );
 		vkCmdCopyBuffer(commandBuffer, staging.buffer, buffer, regions.size(), regions.data());
 	device->flushCommandBuffer(commandBuffer);
 	return false;
@@ -307,7 +319,9 @@ bool ext::vulkan::Buffer::updateRanges( const void* data, VkDeviceSize length, c
 	);
 	if ( !staging.buffer ) return false;
 	auto commandBuffer = device->fetchCommandBuffer( QueueEnum::TRANSFER ); // waits on finish
+	commandBuffer.afterFrames = true; // (as update's)
 		device->LIMEN_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, "copyBufferRanges" );
+		::afterCopies( commandBuffer );
 		vkCmdCopyBuffer(commandBuffer, staging.buffer, buffer, regions.size(), regions.data());
 	device->flushCommandBuffer(commandBuffer);
 	return false;

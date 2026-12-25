@@ -30,6 +30,7 @@ namespace ext {
 			VkFence fence{VK_NULL_HANDLE};
 			limen::thread::id_t threadId{limen::thread::current_id()};
 			bool afterUploads{false};
+			bool afterFrames{false}; // (a copy over what frames read: it waits for the frames submitted before it, see Device::frames)
 			
 			pod::Checkpoint* checkpoint = NULL;
 
@@ -168,6 +169,7 @@ namespace ext {
 				std::mutex mutex;
 				limen::stl::unordered_map<VkQueue, std::unique_ptr<std::mutex>> locks;
 				limen::stl::unordered_map<VkCommandPool, std::unique_ptr<std::mutex>> poolLocks;
+				std::mutex frames; // a frame's submit and a copy over what frames read take their timelines' values and submit under it (before a queue's lock), so one always waits on the other
 			};
 			std::unique_ptr<QueueLocks> queueLocks;
 
@@ -211,14 +213,31 @@ namespace ext {
 				VkSemaphore semaphore = VK_NULL_HANDLE;
 				Counter submitted;
 			} uploads;
-			// submit info for the timeline, must live until vkQueueSubmit
+			// each queue's frame submits signal the next of its timeline: a copy over a buffer that frames read (the objects' matrices: one copy, read by the
+			// geometry pass and again by the shading pass) waits for them on the GPU, else a transfer queue of its own (Windows drivers') writes it between the two
+			struct Frames {
+				VkSemaphore semaphore = VK_NULL_HANDLE;
+				decltype(uploads)::Counter submitted;
+			};
+			Frames framesGraphics, framesCompute;
+			// submit info for the timelines, must live until vkQueueSubmit; the submit's own waits and signals are copied in before the timelines'
 			struct UploadsSubmit {
+				static constexpr uint32_t WAITS = 4;
 				VkTimelineSemaphoreSubmitInfo timeline{ VK_STRUCTURE_TYPE_TIMELINE_SEMAPHORE_SUBMIT_INFO };
-				uint64_t signalValue = 0, waitValue = 0;
-				VkPipelineStageFlags waitStage = 0;
+				uint64_t signalValue = 0;
+				VkSemaphore waits[WAITS]{};
+				VkPipelineStageFlags stages[WAITS]{};
+				uint64_t values[WAITS]{};
+				VkSemaphore signals[WAITS]{};
+				uint64_t signalValues[WAITS]{};
 			};
 			void signalUploads( VkSubmitInfo& submitInfo, UploadsSubmit& uploads );
+			// the submit waits at `stage` for every upload submitted before it (a transfer queue of its own runs them beside the frame)
 			void submitAfterUploads( VkSubmitInfo& submitInfo, UploadsSubmit& uploads, VkPipelineStageFlags stage );
+			// the submit waits at `stage` for a timeline to reach `value` (none: 0); asked again, the later value
+			void waitTimeline( VkSubmitInfo& submitInfo, UploadsSubmit& uploads, VkSemaphore semaphore, uint64_t value, VkPipelineStageFlags stage );
+			// a frame's submits to a queue (GRAPHICS or COMPUTE): under the frames' lock each waits for the uploads submitted before it and the last signals the queue's frames timeline
+			VkResult submitFrame( QueueEnum queueType, VkSubmitInfo* submits, UploadsSubmit* const* uploads, uint32_t count, VkFence fence );
 
 			ext::vulkan::Buffer createBuffer(
 				const void* data,

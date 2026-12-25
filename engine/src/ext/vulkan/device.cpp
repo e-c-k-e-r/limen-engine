@@ -722,9 +722,16 @@ void ext::vulkan::Device::flushCommandBuffer( ext::vulkan::CommandBuffer& comman
 
 	auto queue = getQueue( commandBuffer.queueType, commandBuffer.threadId );
 	{
+		UploadsSubmit uploads;
+		// a copy over what frames read: after the frames submitted before it (taken with their lock, so a frame submitted after it waits on it)
+		std::unique_lock<std::mutex> frames;
+		if ( commandBuffer.afterFrames ) {
+			frames = std::unique_lock<std::mutex>( this->queueLocks->frames );
+			this->waitTimeline( submitInfo, uploads, this->framesGraphics.semaphore, this->framesGraphics.submitted.last(), VK_PIPELINE_STAGE_TRANSFER_BIT );
+			this->waitTimeline( submitInfo, uploads, this->framesCompute.semaphore, this->framesCompute.submitted.last(), VK_PIPELINE_STAGE_TRANSFER_BIT );
+		}
 		auto lock = this->lockQueue( queue );
 
-		UploadsSubmit uploads;
 		if ( !commandBuffer.immediate && commandBuffer.queueType == QueueEnum::TRANSFER ) this->signalUploads( submitInfo, uploads );
 		if ( commandBuffer.afterUploads ) this->submitAfterUploads( submitInfo, uploads, VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT );
 		VK_CHECK_RESULT(vkQueueSubmit( queue, 1, &submitInfo, fence));
@@ -802,16 +809,69 @@ void ext::vulkan::Device::signalUploads( VkSubmitInfo& submitInfo, UploadsSubmit
 	submitInfo.pNext = &uploads.timeline;
 }
 void ext::vulkan::Device::submitAfterUploads( VkSubmitInfo& submitInfo, UploadsSubmit& uploads, VkPipelineStageFlags stage ) {
-	if ( this->uploads.semaphore == VK_NULL_HANDLE ) return;
-	if ( ( uploads.waitValue = this->uploads.submitted.last() ) == 0 ) return;
-	LIMEN_ASSERT( submitInfo.waitSemaphoreCount == 0 );
-	uploads.waitStage = stage;
-	uploads.timeline.waitSemaphoreValueCount = 1;
-	uploads.timeline.pWaitSemaphoreValues = &uploads.waitValue;
-	submitInfo.waitSemaphoreCount = 1;
-	submitInfo.pWaitSemaphores = &this->uploads.semaphore;
-	submitInfo.pWaitDstStageMask = &uploads.waitStage;
+	this->waitTimeline( submitInfo, uploads, this->uploads.semaphore, this->uploads.submitted.last(), stage );
+}
+void ext::vulkan::Device::waitTimeline( VkSubmitInfo& submitInfo, UploadsSubmit& uploads, VkSemaphore semaphore, uint64_t value, VkPipelineStageFlags stage ) {
+	if ( semaphore == VK_NULL_HANDLE || value == 0 ) return;
+	LIMEN_ASSERT( !submitInfo.pNext || submitInfo.pNext == &uploads.timeline );
+	// its own waits first, binary ones: their values are not read (a submit info made again: a reused one's timeline signals are not its)
+	if ( submitInfo.pWaitSemaphores != uploads.waits ) {
+		const uint32_t own = submitInfo.waitSemaphoreCount;
+		LIMEN_ASSERT( own < UploadsSubmit::WAITS );
+		for ( uint32_t i = 0; i < own; ++i ) {
+			uploads.waits[i] = submitInfo.pWaitSemaphores[i];
+			uploads.stages[i] = submitInfo.pWaitDstStageMask[i];
+			uploads.values[i] = 0;
+		}
+		submitInfo.pWaitSemaphores = uploads.waits;
+		submitInfo.pWaitDstStageMask = uploads.stages;
+		if ( submitInfo.pSignalSemaphores != uploads.signals && submitInfo.pSignalSemaphores != &this->uploads.semaphore ) {
+			uploads.timeline.signalSemaphoreValueCount = 0;
+			uploads.timeline.pSignalSemaphoreValues = nullptr;
+		}
+	}
+	for ( uint32_t i = 0; i < submitInfo.waitSemaphoreCount; ++i ) if ( uploads.waits[i] == semaphore ) { uploads.values[i] = std::max( uploads.values[i], value ); return; }
+	const uint32_t at = submitInfo.waitSemaphoreCount;
+	LIMEN_ASSERT( at < UploadsSubmit::WAITS );
+	uploads.waits[at] = semaphore;
+	uploads.stages[at] = stage;
+	uploads.values[at] = value;
+	submitInfo.waitSemaphoreCount = at + 1;
+	uploads.timeline.waitSemaphoreValueCount = at + 1;
+	uploads.timeline.pWaitSemaphoreValues = uploads.values;
 	submitInfo.pNext = &uploads.timeline;
+}
+VkResult ext::vulkan::Device::submitFrame( QueueEnum queueType, VkSubmitInfo* submits, UploadsSubmit* const* uploads, uint32_t count, VkFence fence ) {
+	if ( !count ) return VK_SUCCESS;
+	auto& frames = queueType == QueueEnum::COMPUTE ? this->framesCompute : this->framesGraphics;
+	VkQueue queue = this->getQueue( queueType );
+	std::lock_guard<std::mutex> guard( this->queueLocks->frames );
+	// the uploads since each was queued (the scene's render between) are waited on too
+	for ( uint32_t i = 0; i < count; ++i ) this->submitAfterUploads( submits[i], *uploads[i], VK_PIPELINE_STAGE_ALL_COMMANDS_BIT );
+	if ( frames.semaphore != VK_NULL_HANDLE ) {
+		// the last signals the timeline: its signal waits for every command submitted to the queue before it
+		auto& submitInfo = submits[count - 1];
+		auto& own = *uploads[count - 1];
+		LIMEN_ASSERT( !submitInfo.pNext || submitInfo.pNext == &own.timeline );
+		if ( !submitInfo.pNext ) { own.timeline.waitSemaphoreValueCount = 0; own.timeline.pWaitSemaphoreValues = nullptr; } // (no timeline waited on: a reused one's are not its)
+		const uint32_t signals = submitInfo.signalSemaphoreCount;
+		LIMEN_ASSERT( signals < UploadsSubmit::WAITS );
+		for ( uint32_t i = 0; i < signals; ++i ) {
+			own.signals[i] = submitInfo.pSignalSemaphores[i];
+			own.signalValues[i] = 0;
+		}
+		own.signals[signals] = frames.semaphore;
+		own.signalValues[signals] = frames.submitted.next();
+		submitInfo.signalSemaphoreCount = signals + 1;
+		submitInfo.pSignalSemaphores = own.signals;
+		own.timeline.signalSemaphoreValueCount = signals + 1;
+		own.timeline.pSignalSemaphoreValues = own.signalValues;
+		submitInfo.pNext = &own.timeline;
+	}
+	auto lock = this->lockQueue( queue );
+	const VkResult result = vkQueueSubmit( queue, count, submits, fence );
+	VK_CHECK_QUEUE_CHECKPOINT( queue, result );
+	return result;
 }
 void ext::vulkan::Device::destroyFence( VkFence fence ) {
 //	vkDestroyFence( this->logicalDevice, fence, nullptr );
@@ -1577,7 +1637,13 @@ void ext::vulkan::Device::createLogicalDevice( const limen::stl::vector<VkPhysic
 		createInfo.pNext = &type;
 		VK_CHECK_RESULT( vkCreateSemaphore( this->logicalDevice, &createInfo, nullptr, &this->uploads.semaphore ) );
 		VK_REGISTER_HANDLE( this->uploads.semaphore );
-	} else LIMEN_MSG_ERROR("Vulkan: no timeline semaphores: what is built from the buffers that were just uploaded is not waited for them");
+		// and the frames' (see `framesGraphics`), from 0 as their semaphores (a value of a device before them is never signaled)
+		for ( auto* frames : { &this->framesGraphics, &this->framesCompute } ) {
+			VK_CHECK_RESULT( vkCreateSemaphore( this->logicalDevice, &createInfo, nullptr, &frames->semaphore ) );
+			VK_REGISTER_HANDLE( frames->semaphore );
+			frames->submitted = {};
+		}
+	} else LIMEN_MSG_ERROR("Vulkan: no timeline semaphores: what is built from the buffers that were just uploaded is not waited for them, nor what overwrites what a frame reads for the frame");
 
 	{
 		ext::vulkan::Enabled payload;
@@ -1934,6 +2000,11 @@ void ext::vulkan::Device::destroy() {
 		allocator = nullptr;
 	}
 
+	for ( auto* frames : { &this->framesGraphics, &this->framesCompute } ) if ( frames->semaphore != VK_NULL_HANDLE ) {
+		vkDestroySemaphore( this->logicalDevice, frames->semaphore, nullptr );
+		VK_UNREGISTER_HANDLE( frames->semaphore );
+		frames->semaphore = VK_NULL_HANDLE;
+	}
 	if ( this->uploads.semaphore != VK_NULL_HANDLE ) {
 		vkDestroySemaphore( this->logicalDevice, this->uploads.semaphore, nullptr );
 		VK_UNREGISTER_HANDLE( this->uploads.semaphore );

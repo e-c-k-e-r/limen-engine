@@ -43,6 +43,9 @@ namespace {
 		limen::stl::vector<VkFence> graphics;
 		limen::stl::vector<VkFence> compute;
 	} auxFences;
+	// textures let go, as Device::retired holds buffers: destroyed once `frames` more have been drawn
+	struct RetiredTexture { ext::vulkan::Texture texture; uint32_t frames = 0; };
+	limen::stl::vector<RetiredTexture> retiredTextures;
 }
 
 float ext::vulkan::settings::version = 1.3;
@@ -582,7 +585,9 @@ void ext::vulkan::tick() {
 	}
 
 	auto tasks = limen::thread::schedule( settings::invariant::multithreadedRecording );
-	for ( auto& renderMode : renderModes ) { if ( !renderMode || (renderMode->executed && !renderMode->execute) ) continue;
+	for ( auto& renderMode : renderModes ) { if ( !renderMode ) continue;
+		// one not drawn now (a shadow map nothing changed for) records again before it is next drawn: what its commands drew may be gone by then
+		if ( renderMode->executed && !renderMode->execute ) { if ( ext::vulkan::states::rebuild ) renderMode->rebuild = true; continue; }
 		// (`profile counters`: which render modes are rebuilt or re-recorded, and why: the global flag, their own, or a re-record)
 		if ( limen::profile::enabled ) {
 			if ( ext::vulkan::states::rebuild ) limen::profile::count( FMT_FORMAT( "renderer rebuild (global flag): {}", renderMode->getDisplayName() ).c_str() );
@@ -659,13 +664,14 @@ void ext::vulkan::render() {
 
 		limen::stl::vector<VkSubmitInfo> submitsGraphics; submitsGraphics.reserve( auxRenderModes.size() );
 		limen::stl::vector<VkSubmitInfo> submitsCompute; submitsCompute.reserve( auxRenderModes.size() );
+		limen::stl::vector<RenderMode*> modesGraphics, modesCompute; // (each submit's, whose uploads it waits on)
 
 		// stuff we can batch
 		for ( auto renderMode : auxRenderModes ) {
 			auto submitInfo = renderMode->queue();
 			if ( submitInfo.sType != VK_STRUCTURE_TYPE_SUBMIT_INFO ) continue;
-			if ( renderMode->metadata.compute ) submitsCompute.emplace_back(submitInfo);
-			else submitsGraphics.emplace_back(submitInfo);
+			if ( renderMode->metadata.compute ) { submitsCompute.emplace_back(submitInfo); modesCompute.emplace_back(renderMode); }
+			else { submitsGraphics.emplace_back(submitInfo); modesGraphics.emplace_back(renderMode); }
 			renderMode->executed = true;
 
 			ext::vulkan::setCurrentRenderMode(renderMode);
@@ -693,18 +699,12 @@ void ext::vulkan::render() {
 				VK_CHECK_RESULT(vkWaitForFences(device, fences.size(), fences.data(), VK_TRUE, VK_DEFAULT_FENCE_TIMEOUT));
 				VK_CHECK_RESULT(vkResetFences(device, fences.size(), fences.data()));
 			}
-			if ( !submitsCompute.empty() )
-			{
-				VkQueue queue = device.getQueue( QueueEnum::COMPUTE );
-				auto lock = device.lockQueue( queue );
-				VK_CHECK_RESULT(vkQueueSubmit(queue, submitsCompute.size(), submitsCompute.data(), ::auxFences.compute[states::currentBuffer]));
-			}
-			if ( !submitsGraphics.empty() )
-			{
-				VkQueue queue = device.getQueue( QueueEnum::GRAPHICS );
-				auto lock = device.lockQueue( queue );
-				VK_CHECK_RESULT(vkQueueSubmit(queue, submitsGraphics.size(), submitsGraphics.data(), ::auxFences.graphics[states::currentBuffer]));
-			}
+			// (each waits for the uploads since it was queued too: the scene's render between)
+			limen::stl::vector<Device::UploadsSubmit*> uploadsCompute, uploadsGraphics;
+			for ( auto* mode : modesCompute ) uploadsCompute.emplace_back( &mode->uploads );
+			for ( auto* mode : modesGraphics ) uploadsGraphics.emplace_back( &mode->uploads );
+			VK_CHECK_RESULT( device.submitFrame( QueueEnum::COMPUTE, submitsCompute.data(), uploadsCompute.data(), submitsCompute.size(), ::auxFences.compute[states::currentBuffer] ) );
+			VK_CHECK_RESULT( device.submitFrame( QueueEnum::GRAPHICS, submitsGraphics.data(), uploadsGraphics.data(), submitsGraphics.size(), ::auxFences.graphics[states::currentBuffer] ) );
 		}
 
 		// the lighting (the "" render mode) is submitted after the passes it reads (the shadow maps, the voxels), as it is when they are not batched: the order of the list. It was submitted before them, so it read what they drew the frame before.
@@ -784,17 +784,21 @@ void ext::vulkan::render() {
 		}
 	}
 
-	// cleanup in-flight buffers
-	for ( auto& buffer : transient.buffers ) buffer.destroy(false);
+	// what was let go (a buffer grown, a mesh's buffers made again, the uploads' staging) is retired, destroyed once the frames in flight that may
+	// still read it are done: at the end of this frame was too soon where the driver queues frames ahead (a fast run of undos lost the device on Windows)
+	for ( auto& buffer : transient.buffers ) device.retire( VK_NULL_HANDLE, &buffer );
 	transient.buffers.clear();
-	
-	for ( auto& texture : transient.textures ) texture.destroy(false);
+
+	for ( auto& texture : transient.textures ) ::retiredTextures.emplace_back( RetiredTexture{ texture, (uint32_t) ext::vulkan::swapchain.buffers + 2 } );
 	transient.textures.clear();
-	
-	for ( auto& as : transient.ass ) {
-		ext::vulkan::vkDestroyAccelerationStructureKHR(device, as.handle, nullptr);
-		VK_UNREGISTER_HANDLE( as.handle );
+	for ( size_t i = 0; i < ::retiredTextures.size(); ) {
+		auto& r = ::retiredTextures[i];
+		if ( r.frames > 0 ) { --r.frames; ++i; continue; }
+		r.texture.destroy(false);
+		r = ::retiredTextures.back(); ::retiredTextures.pop_back();
 	}
+
+	for ( auto& as : transient.ass ) device.retire( as.handle );
 	transient.ass.clear();
 
 	// retired structures, then their memory, once every frame in flight at retirement is done
@@ -827,6 +831,8 @@ void ext::vulkan::destroy( bool soft ) {
 
 //	ext::vulkan::mutex.lock();
 	synchronize(0b11);
+	for ( auto& r : ::retiredTextures ) r.texture.destroy(false); // (nothing is in flight now)
+	::retiredTextures.clear();
 
 #if LIMEN_USE_FFX_FSR || LIMEN_USE_FFX_SDK
 	if ( settings::pipelines::fsr ) {

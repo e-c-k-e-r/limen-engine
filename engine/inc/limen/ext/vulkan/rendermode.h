@@ -84,6 +84,7 @@ namespace ext {
 
 			limen::stl::vector<VkSemaphore> renderCompleteSemaphores;
 			limen::stl::vector<VkFence> fences;
+			Device::UploadsSubmit uploads; // what queue()'s submit waits on, until it is submitted
 			VkQueryPool gpuQueryPool = VK_NULL_HANDLE;
 			uint32_t gpuQueryPending = 0;
 			uint8_t gpuMarkCount[16] = {};

@@ -1106,17 +1106,11 @@ void ext::vulkan::DeferredRenderMode::render() {
 	VK_CHECK_RESULT(vkWaitForFences( *device, 1, &fences[states::currentBuffer], VK_TRUE, VK_DEFAULT_FENCE_TIMEOUT ));
 	VK_CHECK_RESULT(vkResetFences( *device, 1, &fences[states::currentBuffer] ));
 
+	// (queue() waits for the uploads: the TLAS built from the copied instances, the draws, a bake's tile)
 	VkSubmitInfo submitInfo = this->queue();
 	{
-		VkQueue queue = device->getQueue( QueueEnum::GRAPHICS );
-		auto lock = device->lockQueue( queue );
-		// TLAS is built here from the copied instance buffer, one not copied names a missing BLAS
-		ext::vulkan::Device::UploadsSubmit uploads;
-		// draw and shade also read the buffers copied into: the TLAS and the objects' matrices must agree
-		// (and a bake's tile, written as the frame's uniforms are)
-		if ( ext::vulkan::tracing() || this->bakeRecorded ) device->submitAfterUploads( submitInfo, uploads, VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR | VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT | VK_PIPELINE_STAGE_VERTEX_INPUT_BIT | VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT );
-		VkResult res = vkQueueSubmit( queue, 1, &submitInfo, fences[states::currentBuffer]);
-		VK_CHECK_QUEUE_CHECKPOINT( queue, res );
+		Device::UploadsSubmit* uploads = &this->uploads;
+		device->submitFrame( QueueEnum::GRAPHICS, &submitInfo, &uploads, 1, fences[states::currentBuffer] );
 	}
 	if ( this->bakeRecorded ) ext::vulkan::bakeShaded( this->scene );
 	

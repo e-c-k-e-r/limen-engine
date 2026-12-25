@@ -324,7 +324,9 @@ void ext::opengl::tick(){
 
 	LIMEN_PROFILE_ZONE("gl record");
 	auto tasks = limen::thread::schedule( settings::invariant::multithreadedRecording );
-	for ( auto& renderMode : renderModes ) { if ( !renderMode || (renderMode->executed && !renderMode->execute) ) continue;
+	for ( auto& renderMode : renderModes ) { if ( !renderMode ) continue;
+		// one not drawn now (a shadow map nothing changed for) records again before it is next drawn: what its commands drew may be gone by then
+		if ( renderMode->executed && !renderMode->execute ) { if ( ext::opengl::states::rebuild ) renderMode->rebuild = true; continue; }
 		if ( ext::opengl::states::rebuild || renderMode->rebuild ) tasks.queue([renderMode]{
 			renderMode->bindPipelines();
 			renderMode->createCommandBuffers();

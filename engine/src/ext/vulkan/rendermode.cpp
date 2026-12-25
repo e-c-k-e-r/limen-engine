@@ -491,6 +491,8 @@ VkSubmitInfo ext::vulkan::RenderMode::queue() {
 	submitInfo.signalSemaphoreCount = 0; // 1;
 	submitInfo.pCommandBuffers = &commands[states::currentBuffer];
 	submitInfo.commandBufferCount = 1;
+	// what the frame reads was copied in on the transfer queue, which may be one of its own running beside this one: it waits for them
+	device->submitAfterUploads( submitInfo, this->uploads, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT );
 
 	return submitInfo;
 }

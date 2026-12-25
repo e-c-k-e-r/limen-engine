@@ -129,6 +129,7 @@ VkSubmitInfo ext::vulkan::BaseRenderMode::queue() {
 	submitInfo.signalSemaphoreCount = 1;
 	submitInfo.pCommandBuffers = &commands[states::currentBuffer];
 	submitInfo.commandBufferCount = 1;
+	device->submitAfterUploads( submitInfo, this->uploads, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT ); // (as RenderMode::queue)
 
 	return submitInfo;
 }
@@ -142,10 +143,8 @@ void ext::vulkan::BaseRenderMode::render() {
 	// dispatch
 	{
 		VkSubmitInfo submitInfo = this->queue();
-		VkQueue queue = device->getQueue( QueueEnum::GRAPHICS );
-		auto lock = device->lockQueue( queue );
-		VkResult res = vkQueueSubmit( queue, 1, &submitInfo, fences[states::currentBuffer]);
-		VK_CHECK_QUEUE_CHECKPOINT( queue, res );
+		Device::UploadsSubmit* uploads = &this->uploads;
+		device->submitFrame( QueueEnum::GRAPHICS, &submitInfo, &uploads, 1, fences[states::currentBuffer] );
 	}
 
 	if ( !device->surfaceless ) {
