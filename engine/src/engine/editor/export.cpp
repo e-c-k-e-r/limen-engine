@@ -1,3 +1,4 @@
+#include <limen/engine/addon/addon.h>
 #include "common.h"
 
 #if LIMEN_USE_IMGUI
@@ -296,10 +297,23 @@ namespace limen::editor::internal {
 		}
 		// everything else: with `everything`, in data/'s export layout (models exported, files as is); otherwise game-archive files are written to data/,
 		// where data/'s own already are
+		// what an add-on serves (from its mount, or a file only its loader reads), as exporter.addons says: required, left to it, which loading the
+		// export then needs; packed, in it, the add-on still needed for a file only its loader reads (a model is exported as the engine's own)
+		const bool leftToAddons = exporter.addons == "require";
+		limen::stl::vector<limen::stl::string> needed;
+		limen::stl::unordered_map<limen::stl::string, limen::stl::vector<limen::stl::string>> neededFor; // an add-on: the files that need it
+		const auto need = [&]( const limen::stl::string& addon, const limen::stl::string& file ) {
+			if ( addon.empty() ) return;
+			if ( std::find( needed.begin(), needed.end(), addon ) == needed.end() ) needed.emplace_back( addon );
+			neededFor[addon].emplace_back( file );
+		};
 		for ( const auto& at : uses ) {
+			const auto servedBy = limen::addon::mountOf( at ), readBy = limen::addon::readerOf( at );
+			if ( leftToAddons && ( !servedBy.empty() || !readBy.empty() ) ) { need( servedBy.empty() ? readBy : servedBy, at ); continue; }
 			const bool mounted = limen::vfs::layoutOf( at ).empty();
 			if ( !everything && !mounted ) continue;
 			const auto* loader = limen::asset::loaderOf( at );
+			if ( loader && loader->type != limen::asset::Type::GRAPH ) need( readBy, at );
 			if ( loader && loader->type == limen::asset::Type::GRAPH ) {
 				const auto with = ::exporterTo( exporter, everything ? false : packed, everything && packed ? into + ::directoryOf( limen::asset::exportLayoutOf( at, false ) ) : limen::stl::string(), everything ? out + limen::asset::exportLayoutOf( at, true ) : limen::asset::exportOf( at, true ) );
 				const auto to = limen::graph::exportFrom( at, descriptionOf( at ), with );
@@ -320,6 +334,14 @@ namespace limen::editor::internal {
 		limen::pack::Manifest manifest;
 		manifest.name = name;
 		manifest.scene = files.front(); // its file in its folder, where the pack is read as it is loaded
+		std::sort( needed.begin(), needed.end() );
+		manifest.addons = needed;
+		for ( const auto& addon : needed ) {
+			const auto& files = neededFor[addon];
+			limen::stl::string some;
+			for ( size_t i = 0; i < files.size() && i < 3; ++i ) some += ( i ? ", " : "" ) + files[i];
+			lines.emplace_back( FMT_FORMAT( "  needs the add-on {}: {} file(s) read through it ({}{})", addon, files.size(), some, files.size() > 3 ? ", ..." : "" ) );
+		}
 		if ( embedded ) manifest.root = "graph.json";
 		if ( packed ) {
 			const auto bytes = limen::pack::bytesOf( manifest );

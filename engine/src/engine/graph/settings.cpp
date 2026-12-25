@@ -124,6 +124,7 @@ const limen::property::Table& limen::graph::Exporter::properties() {
 		LIMEN_PROPERTY( target, "exporter.target", "platform variants: both, PC, Dreamcast" ).among( { "both", "pc", "dreamcast" } ),
 		LIMEN_PROPERTY( compression, "exporter.compression", "compression; auto = engine's, none = off" ),
 		LIMEN_PROPERTY( strips, "exporter.strips", "also write strips (PVR)" ),
+		LIMEN_PROPERTY( addons, "exporter.addons", "what an add-on serves: pack (in the export), require (left to the add-on, which loading it then needs)" ).among( { "pack", "require" } ),
 	} );
 	return table;
 }

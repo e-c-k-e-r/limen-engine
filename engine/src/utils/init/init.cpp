@@ -69,12 +69,15 @@ namespace {
 		}
 		if ( immediate ) {
 			std::function<void()> fn;
+			uint64_t owner = 0;
 			{
 				std::lock_guard<std::mutex> lock( st.mutex );
 				auto it = st.core.find( id );
-				if ( it != st.core.end() ) fn = it->second.install;
+				if ( it != st.core.end() ) fn = it->second.install, owner = it->second.owner;
 			}
-			if ( fn ) fn();
+			// a module's, as it opens: what it registers is its own (current() is its claim: an addon's loaders, readers and mounts say whose they are)
+			if ( fn && owner ) { ::Running scope( owner ); fn(); }
+			else if ( fn ) fn();
 			std::lock_guard<std::mutex> lock( st.mutex );
 			auto it = st.core.find( id );
 			if ( it != st.core.end() ) it->second.installed = true;

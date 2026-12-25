@@ -19,6 +19,7 @@
 #include <limen/utils/io/fmt.h>
 #include <limen/utils/io/vfs.h>
 #include <limen/engine/asset/pack.h>
+#include <limen/engine/addon/addon.h>
 #include <limen/engine/asset/asset.h>
 #include <limen/engine/description/description.h>
 #include <limen/engine/ext.h>
@@ -274,6 +275,14 @@ namespace {
 limen::stl::vector<limen::Scene*> limen::scene::scenes;
 bool limen::scene::printTaskCalls = false;
 
+namespace {
+	// the add-ons an export is read through that are off, named; "" none
+	limen::stl::string addonsOff( const limen::pack::Manifest& manifest ) {
+		limen::stl::string off;
+		for ( const auto& addon : manifest.addons ) if ( !limen::addon::enabled( addon ) ) off += ( off.empty() ? "" : ", " ) + addon;
+		return off;
+	}
+}
 limen::Scene& limen::scene::load( const limen::stl::string& name, const limen::stl::string& _filename, const limen::stl::string& _map ) {
 	limen::property::loading();
 	limen::Scene* scene = limen::instantiator::hasObject( name ) ? (limen::Scene*) &limen::instantiator::instantiate( name ) : new limen::Scene;
@@ -293,9 +302,14 @@ limen::Scene& limen::scene::load( const limen::stl::string& name, const limen::s
 		limen::pack::Manifest manifest;
 		if ( pack->open( packFile ) ) limen::pack::manifestOf( packFile, manifest );
 		const auto file = manifest.scene;
+		const auto off = ::addonsOff( manifest );
 		if ( file.empty() ) {
 			LIMEN_MSG_ERROR( "{} is not a scene: {}", packFile, pack->why.empty() ? limen::stl::string( "its manifest names none" ) : pack->why );
 			pack = NULL;
+		} else if ( !off.empty() ) {
+			LIMEN_MSG_ERROR( "{} is read through add-ons that are off: {} (turn them on at the start menu)", packFile, off );
+			pack = NULL;
+			filename = ""; // (its scene.json, read through the pack by its path, is not read either)
 		} else if ( file.find( "://" ) == limen::stl::string::npos ) {
 			LIMEN_MSG_ERROR( "{} is a scene pack of an older form (its manifest does not name the scene's folder): export it again", packFile );
 			pack = NULL;
@@ -305,6 +319,9 @@ limen::Scene& limen::scene::load( const limen::stl::string& name, const limen::s
 			packed.emplace_back( limen::vfs::mount( limen::pack::mount( packFolder, pack, "", 200 ) ).hash );
 			filename = file;
 		}
+	} else if ( limen::pack::Manifest manifest; limen::pack::manifestOf( limen::io::directory( filename ), manifest ) && !manifest.scene.empty() && !::addonsOff( manifest ).empty() ) {
+		LIMEN_MSG_ERROR( "{} is read through add-ons that are off: {} (turn them on at the start menu)", filename, ::addonsOff( manifest ) );
+		filename = "";
 	} else if ( limen::pack::Manifest manifest; limen::pack::manifestOf( limen::io::directory( filename ), manifest ) && !manifest.scene.empty() ) {
 		// an unpacked pack: its data/ layout mounted as the pack's would be, its root at the scene's folder as the pack's is
 		const auto unpacked = limen::vfs::resolveBase( limen::io::directory( limen::io::locate( filename ) ) ); // (on disk)

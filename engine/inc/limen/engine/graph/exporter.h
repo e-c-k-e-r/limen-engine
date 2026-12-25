@@ -20,6 +20,7 @@ namespace limen {
 			limen::stl::string target = "both"; // both, pc: no Dreamcast images or sounds, dreamcast: its images only
 			limen::stl::string compression = "auto";
 			bool strips = true; // draws as strips too, for the PVR
+			limen::stl::string addons = "pack"; // what an add-on serves (Source's items, Dark's objects, a game's files): pack, in it; require, left to it
 
 			static const limen::property::Table& properties(); // keyed `exporter.*`
 			static const limen::property::Table& ofExport(); // these plus enabled, path, into
