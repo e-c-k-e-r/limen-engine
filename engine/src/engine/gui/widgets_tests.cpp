@@ -189,6 +189,18 @@ TEST(GuiWidgets_TabsShowOnePageAndAWindowCloses, {
 	limen::gui::layout( *tabs, { 0, 0, 400, 300 } );
 	EXPECT_TRUE( !tabs->children[0]->visible && tabs->children[1]->visible && !tabs->children[2]->visible );
 	EXPECT_NEAR( tabs->children[1]->box.y, tabs->strip( limen::gui::skinOf( *tabs ) ), 1e-3f );
+	// a page not enabled has no tab, is not shown, and the active one moves off it
+	tabs->children[1]->enabled = false;
+	limen::gui::layout( *tabs, { 0, 0, 400, 300 } );
+	EXPECT_EQ( tabs->active, 0 );
+	const auto ts = tabs->tabs( limen::gui::skinOf( *tabs ), { 0, 0, 400, 300 }, 1.0f );
+	EXPECT_EQ( ts[1].z, 0.0f );
+	EXPECT_NEAR( ts[2].x, ts[0].x + ts[0].z + 2.0f, 1e-3f ); // the next tab where its would have been
+	tabs->show( 1 );
+	EXPECT_EQ( tabs->active, 0 );
+	limen::gui::Event right{ "step", {}, 1.0f };
+	tabs->fire( right );
+	EXPECT_EQ( tabs->active, 2 );
 	delete tabs;
 
 	auto* window = (limen::gui::Window*) limen::gui::make( ::parsed( R"({ "kind": "window", "size": [ 300, 200 ], "children": [ { "dock": "fill" } ] })" ) );

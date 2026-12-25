@@ -46,6 +46,10 @@ namespace limen {
 		void LIMEN_API flush();
 		// a function that draws each frame (under the perf overlay and the console), by name; an empty one takes it away
 		void LIMEN_API overlay( const limen::stl::string& name, const std::function<void()>& draw );
+		// a short notice over everything until it fades: errors and warnings in the top right corner, the rest in the bottom right; the same
+		// text again while it shows is counted, not stacked
+		enum class Notice { INFO, WARN, FAIL }; // (not ERROR: windows.h defines it)
+		void LIMEN_API notice( const limen::stl::string& text, Notice kind = Notice::INFO );
 
 		// the drop-down console (the backquote key): it has the keyboard while it is open
 		namespace console {

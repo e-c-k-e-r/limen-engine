@@ -29,6 +29,9 @@ namespace limen {
 		void LIMEN_API terminate( limen::physics::World& );
 
 		void LIMEN_API sync( limen::physics::World& );
+		// the world's queries made current without a step (a paused simulation takes none): pending bodies adopted and let go, and the BVHs bodies
+		// joined or left rebuilt. A ray cast between a body's release and the next sync would test what it held (a released graph's mesh)
+		void LIMEN_API refresh( limen::physics::World& );
 		void LIMEN_API present( limen::physics::World& );
 		void LIMEN_API step( limen::physics::World&, float dt );
 		void LIMEN_API substep( limen::physics::World&, float dt, int substeps );

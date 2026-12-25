@@ -222,11 +222,11 @@ namespace {
 		if ( p && p->kind == "row" && p->parent && p->parent->focusable() ) return p->parent;
 		return NULL;
 	}
-	// its skin's sound, as the keys or the mouse come to a control (move) or it is used (use): a menu's (a modal root's), not the editor's panels
+	// its skin's sound, as the keys or the mouse come to a control (move) or it is used (use): a menu's (a modal root's); a root that `clicks`, used only
 	void sound( limen::gui::Panel* p, bool use ) {
 		if ( !p ) return;
 		const auto* root = ::rootOf( p );
-		if ( !root || !root->modal ) return;
+		if ( !root || !( root->modal || ( use && root->clicks ) ) ) return;
 		const auto& skin = limen::gui::skinOf( *p );
 		const auto& ref = use ? skin.sounds.use : skin.sounds.move;
 		if ( ref.empty() ) return;

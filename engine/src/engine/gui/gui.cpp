@@ -19,6 +19,38 @@ namespace {
 	float fixedScale = 0.0f; // 0: auto
 	void releaseImmediate(); // the immediate layer's graphic
 
+	struct Shown { limen::stl::string text; limen::gui::Notice kind; double until = 0.0; size_t count = 1; };
+	limen::stl::vector<Shown> notices;
+	std::mutex noticing; // (a notice may come from any thread)
+	// the notices, newest nearest their corner; each fades over its last half second
+	void drawNotices() {
+		limen::stl::vector<Shown> shown;
+		{
+			std::lock_guard<std::mutex> lock( ::noticing );
+			std::erase_if( ::notices, []( const Shown& n ) { return n.until <= limen::time::current; } );
+			shown = ::notices;
+		}
+		if ( shown.empty() ) return;
+		const auto screen = limen::gui::screen();
+		const float pad = 10.0f, gap = 6.0f, margin = 12.0f, top = 48.0f, widest = std::max( 200.0f, screen.x * 0.4f );
+		const limen::gui::Style style = { .size = 17.0f };
+		float y[2] = { top, screen.y - margin }; // the top right's next top, the bottom right's next bottom
+		for ( auto it = shown.rbegin(); it != shown.rend(); ++it ) {
+			const bool high = it->kind != limen::gui::Notice::INFO;
+			const float fade = (float) std::clamp( ( it->until - limen::time::current ) / 0.5, 0.0, 1.0 );
+			const auto text = it->count > 1 ? FMT_FORMAT( "{} ({})", it->text, it->count ) : it->text;
+			const auto size = limen::gui::measure( text, style );
+			const float w = std::min( size.x, widest ) + pad * 2, h = size.y + pad * 2;
+			const pod::Vector4f box = { screen.x - margin - w, high ? y[0] : y[1] - h, w, h };
+			if ( high ) y[0] += h + gap; else y[1] -= h + gap;
+			const pod::Vector4f ground = it->kind == limen::gui::Notice::FAIL ? pod::Vector4f{ 0.45f, 0.1f, 0.1f, 0.92f } : it->kind == limen::gui::Notice::WARN ? pod::Vector4f{ 0.45f, 0.32f, 0.08f, 0.92f } : pod::Vector4f{ 0.1f, 0.11f, 0.14f, 0.92f };
+			limen::gui::rounded( box, { ground.x, ground.y, ground.z, ground.w * fade }, 4.0f );
+			limen::gui::clip( { box.x + pad, box.y, box.z - pad * 2, box.w } );
+			limen::gui::text( { box.x + pad, box.y + pad }, text, { .size = style.size, .color = { 1, 1, 1, fade } } );
+			limen::gui::unclip();
+		}
+	}
+
 	// rects, both fonts, an outline and a clipped block
 	void card() {
 		const auto size = limen::gui::screen();
@@ -99,10 +131,22 @@ void limen::gui::overlay( const limen::stl::string& name, const std::function<vo
 	if ( it != ::overlays.end() ) it->second = draw;
 	else ::overlays.emplace_back( name, draw );
 }
+void limen::gui::notice( const limen::stl::string& text, Notice kind ) {
+	if ( text.empty() ) return;
+	if ( kind == Notice::FAIL ) { LIMEN_MSG_ERROR( "{}", text ); }
+	else if ( kind == Notice::WARN ) { LIMEN_MSG_WARNING( "{}", text ); }
+	else { LIMEN_MSG_INFO( "{}", text ); }
+	const double until = limen::time::current + ( kind == Notice::INFO ? 4.0 : 7.0 );
+	std::lock_guard<std::mutex> lock( ::noticing );
+	for ( auto& n : ::notices ) if ( n.text == text && n.kind == kind ) { ++n.count; n.until = until; return; }
+	::notices.push_back( { text, kind, until } );
+	if ( ::notices.size() > 8 ) ::notices.erase( ::notices.begin() );
+}
 void limen::gui::tick() {
 	if ( !::initialized ) return;
 	limen::gui::panels();
 	for ( auto& [ _, draw ] : ::overlays ) draw();
+	::drawNotices();
 	if ( limen::time::current < ::cardUntil ) ::card();
 	limen::gui::perf::tick();
 	limen::gui::console::tick();

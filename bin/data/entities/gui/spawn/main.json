@@ -1,4 +1,4 @@
-// the spawn menu, loaded with the player and shown while Q is held (scripts/spawn.lua): the games' models by folder (or found by their names), and entities, each spawned where the player looks by a click
+// the spawn menu, loaded with the player and shown while Q is held, or from one Q to the next while editing (scripts/spawn.lua): the games' models by folder (or found by their names), and entities, each spawned where the player looks by a click
 {
 	"name": "Gui: Spawn",
 	"type": "Panel",
@@ -11,7 +11,8 @@
 			"reach": 12, // how far away from the eye a spawn may be
 			"entities": [
 				{ "name": "Citizen", "file": "/citizen.json" },
-				{ "name": "Light", "file": "/light.json" }
+				{ "name": "Light", "file": "/light.json" },
+				{ "name": "Oil drum", "file": "/oildrum001.json" }
 			]
 		},
 		"panel": { "name": "spawn", "visible": false, "size": [ "88%", "84%" ], "align": "center", "ground": true, "padding": 10, "children": [

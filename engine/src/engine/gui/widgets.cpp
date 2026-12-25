@@ -511,19 +511,34 @@ limen::stl::vector<pod::Vector4f> limen::gui::Tabs::tabs( const Skin& skin, cons
 	limen::stl::vector<pod::Vector4f> out;
 	float x = box.x;
 	const float h = strip( skin ) * scale;
+	const float gap = std::max( 1.0f, 2.0f * scale );
+	limen::stl::vector<float> texts;
+	float wide = 0.0f, padded = 0.0f;
 	for ( const auto* page : children ) {
+		if ( !page->enabled ) { texts.push_back( -1.0f ); continue; } // a page not enabled has no tab
 		const auto& t = page->title.empty() ? page->name : page->title;
-		const float w = std::round( ( limen::gui::measure( t, { .size = skin.size, .font = skin.face } ).x + skin.pad * 3.0f ) * scale );
+		texts.push_back( limen::gui::measure( t, { .size = skin.size, .font = skin.face } ).x * scale );
+		wide += texts.back() + gap;
+		padded += skin.pad * 3.0f * scale;
+	}
+	const size_t shown = (size_t) std::count_if( texts.begin(), texts.end(), []( float w ) { return w >= 0.0f; } );
+	// narrower than they would be: the padding gives way first, then all alike
+	const float room = box.z - wide, pad = box.z <= 0.0f || room >= padded ? 1.0f : std::max( 0.0f, room / std::max( padded, 1.0f ) );
+	const float squeeze = box.z > 0.0f && room < 0.0f ? std::max( 0.1f, ( box.z - gap * shown ) / std::max( wide - gap * shown, 1.0f ) ) : 1.0f;
+	for ( const float text : texts ) {
+		if ( text < 0.0f ) { out.push_back( { x, box.y, 0.0f, 0.0f } ); continue; }
+		const float w = std::round( text * squeeze + skin.pad * 3.0f * scale * pad );
 		out.push_back( { x, box.y, w, h } );
-		x += w + std::max( 1.0f, 2.0f * scale );
+		x += w + gap;
 	}
 	return out;
 }
 pod::Vector2f limen::gui::Tabs::measure( float width ) const {
 	const auto& skin = limen::gui::skinOf( *this );
 	const auto s = measureChildren( width );
-	const auto ts = tabs( skin, {}, 1.0f );
-	return { std::max( s.x, ts.empty() ? 0.0f : ts.back().x + ts.back().z ), s.y + strip( skin ) };
+	float across = 0.0f;
+	for ( const auto& t : tabs( skin, {}, 1.0f ) ) across = std::max( across, t.x + t.z );
+	return { std::max( s.x, across ), s.y + strip( skin ) };
 }
 pod::Vector4f limen::gui::Tabs::inner( const Skin& skin, const pod::Vector4f& b ) const {
 	const float h = strip( skin );
@@ -532,6 +547,8 @@ pod::Vector4f limen::gui::Tabs::inner( const Skin& skin, const pod::Vector4f& b 
 void limen::gui::Tabs::arrange() {
 	if ( children.empty() ) return;
 	active = std::clamp( active, 0, (int) children.size() - 1 );
+	// an active page not enabled gives way to the first that is
+	if ( !children[active]->enabled ) for ( size_t i = 0; i < children.size(); ++i ) if ( children[i]->enabled ) { active = (int) i; break; }
 	for ( size_t i = 0; i < children.size(); ++i ) children[i]->visible = (int) i == active;
 }
 void limen::gui::Tabs::draw( const Skin& skin, const pod::Vector4f& box, float alpha, float scale ) const {
@@ -544,6 +561,7 @@ void limen::gui::Tabs::draw( const Skin& skin, const pod::Vector4f& box, float a
 	const auto mouse = limen::gui::mouse();
 	for ( size_t i = 0; i < ts.size(); ++i ) {
 		const auto& t = ts[i];
+		if ( t.z <= 0.0f ) continue;
 		const bool on = (int) i == active, over = hovered && v::within( mouse, t );
 		if ( ( on && paint::part( skin, "tab.active", t, scale, color, alpha ) ) || paint::part( skin, "tab", t, scale, color, alpha ) ) {}
 		else if ( skin.bevel ) {
@@ -564,14 +582,18 @@ void limen::gui::Tabs::draw( const Skin& skin, const pod::Vector4f& box, float a
 void limen::gui::Tabs::show( int index ) {
 	if ( children.empty() ) return;
 	index = std::clamp( index, 0, (int) children.size() - 1 );
-	if ( index == active ) return;
+	if ( index == active || !children[index]->enabled ) return;
 	active = index;
 	arrange();
 	ext::json::Value j; j = active; tell( *this, "change", j );
 }
 bool limen::gui::Tabs::act( const Event& e ) {
 	// Left and Right on it, the tab beside (as a Win32 tab control's: no further at the ends)
-	if ( e.type == "step" ) { const int was = active; show( active + ( e.wheel > 0.0f ? 1 : -1 ) ); return active != was; }
+	if ( e.type == "step" ) {
+		const int was = active, way = e.wheel > 0.0f ? 1 : -1;
+		for ( int i = active + way; i >= 0 && i < (int) children.size(); i += way ) if ( children[i]->enabled ) { show( i ); break; } // over pages without a tab
+		return active != was;
+	}
 	if ( e.type != "press" ) return false;
 	const auto ts = tabs( limen::gui::skinOf( *this ), drawn, scaleOf( *this ) );
 	for ( size_t i = 0; i < ts.size(); ++i ) if ( v::within( e.mouse, ts[i] ) ) { show( (int) i ); return true; }

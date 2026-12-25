@@ -456,6 +456,14 @@ void limen::physics::tick( limen::physics::World& world, float dt ) {
 	limen::physics::present( world );
 	watch( world );
 }
+void limen::physics::refresh( limen::physics::World& world ) {
+	if ( inFlight.world == &world ) limen::physics::join();
+	limen::physics::sync( world );
+	std::lock_guard<std::mutex> lock( ::worldMutex );
+	const bool split = limen::physics::settings.useSplitBvhs;
+	if ( split && world.staticBvh.dirty ) impl::buildBroadphaseBVH( world.staticBvh, world.bodies, limen::physics::settings.broadphaseBvhCapacity, split, true );
+	if ( world.dynamicBvh.dirty ) impl::buildBroadphaseBVH( world.dynamicBvh, world.bodies, limen::physics::settings.broadphaseBvhCapacity, split, false );
+}
 void limen::physics::terminate() {
 	limen::physics::terminate( limen::scene::current() );
 }

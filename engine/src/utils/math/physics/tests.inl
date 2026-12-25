@@ -117,6 +117,29 @@ TEST(RaySphere_HitsABodyAtRest, {
 	EXPECT_NEAR(hit.contact.penetration, 4.0f, EPS);
 })
 
+// a body that joined after the BVH was built (no step since: the editor pauses the simulation) is in a ray's way once the world is refreshed
+TEST(RaySphere_HitsABodyAddedSinceTheLastStepOnceRefreshed, {
+	limen::physics::World world;
+	limen::Object first, added;
+	auto& old = limen::physics::create(world, first, pod::Sphere{1.0f}, 1.0f);
+	old.transform->position = {10,0,0};
+	old.bounds = impl::computeAABB( old );
+	impl::buildBroadphaseBVH( world.dynamicBvh, world.bodies );
+
+	auto& body = limen::physics::create(world, added, pod::Sphere{1.0f}, 1.0f);
+	body.transform->position = {0,0,0};
+	body.bounds = impl::computeAABB( body );
+
+	pod::Ray ray{ {0,0,-5}, limen::vector::normalize(pod::Vector3f{0,0,1}) };
+	EXPECT_FALSE(limen::physics::rayCast(ray, world, 100.0f).hit); // (the BVH built before it)
+	limen::physics::refresh( world );
+	pod::RayQuery hit = limen::physics::rayCast(ray, world, 100.0f);
+
+	EXPECT_TRUE(hit.hit);
+	EXPECT_TRUE(hit.body == &body);
+	EXPECT_NEAR(hit.contact.penetration, 4.0f, EPS);
+})
+
 TEST(SphereSphere_NoCollision, {
 	limen::physics::World world;
 	limen::Object objA, objB;

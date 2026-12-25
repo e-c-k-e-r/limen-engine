@@ -2087,6 +2087,14 @@ TEST(Editor_TheMappersOperations, {
 		}
 		if ( object.id == 14 ) EXPECT_NEAR( object.mesh.faces[1].mapping.offset.x, 65.0f - 0.5f, 1.0e-4f ); // world mapping at its origin, 65, less the move
 	}
+	// symmetry (the Cut tool's Ctrl+click): the side the normal faces kept and its mirror put in place of the other, joined at the plane
+	{
+		uint32_t id = 0;
+		EXPECT_EQ( std::sscanf( bench.run( "mesh box 80 0 0 84 1 1" ).c_str(), "block %u mapped", &id ), 1 );
+		bench.run( FMT_FORMAT( "mesh select {} face 0", id ) );
+		EXPECT_TRUE( has( bench.run( "mesh symmetry 81 0.5 0.5 -1 0 0 1" ), "mirrored" ) );
+		EXPECT_TRUE( has( counts( id ), "12 vertices, 20 edges, 10 faces" ) );
+	}
 	bench.run( "mesh element object" );
 	limen::scene::current().process( [&]( limen::Entity* e ) { if ( e->name() == "map" && limen::description::idOf( e->as<limen::Object>() ).starts_with( bench.folder ) ) e->queueDeletion(); } );
 })

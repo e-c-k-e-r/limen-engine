@@ -15,6 +15,9 @@ namespace limen {
 		// the scene's controller while editing, else NULL
 		limen::Object* LIMEN_API camera();
 		void LIMEN_API open( bool );
+		// adds what a file makes at the editor's pivot, undone and saved as any add: a model file as a model (`prop`: a game's, as its props spawn: held,
+		// or a ragdoll), else a description; the result as the console says it ("error: ..." if not)
+		limen::stl::string LIMEN_API add( const limen::stl::string& file, bool prop );
 
 		// the camera circles `pivot` at `distance`, `yaw` about world up, `pitch` about its own right, radians
 		struct LIMEN_API Orbit {

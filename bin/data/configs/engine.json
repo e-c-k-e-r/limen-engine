@@ -4,14 +4,7 @@
 			"initial buffer elements": 128,
 			"storage mode": "scene"
 		},
-		"editor": { "enabled": false, "selection": "outline", // selection: how what is selected is shown, "shape" (its body, its meshes' boxes), "outline" (the `outline` post pass), "both"
-			// what can be added (Shift+A, the bar's Add): a file imported, by the name the menu lists (an entity of the scene's own file, what is changed of it written there)
-			"add": [
-				{ "name": "Light", "file": "/light.json" },
-				{ "name": "Citizen", "file": "/citizen.json" },
-				{ "name": "Oil drum", "file": "/oildrum001.json" }
-			]
-		},
+		"editor": { "enabled": true, "selection": "outline" }, // selection: how what is selected is shown, "shape" (its body, its meshes' boxes), "outline" (the `outline` post pass), "both"
 		"gui": { "scale": "auto", "skin": "default" }, // how big the Gui is: a number, or "auto" (the height over 1080), `gui scale`; how its panels look: skins/<name>.json, `gui skin`
 		// whose native addons load (each still enabled by the user): { name: public key, hex }; `addon keygen <file>` makes a key, `addon sign <library> <file>` its signature
 		"addons": { "publishers": {} },

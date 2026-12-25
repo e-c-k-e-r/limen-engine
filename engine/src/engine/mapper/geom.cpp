@@ -168,7 +168,8 @@ void limen::geom::load( limen::graph::ImportContext& import, const limen::stl::s
 	auto& model = limen::graph::ownModel( import );
 	pod::Geom geom;
 	if ( !limen::geom::read( filename, geom ) ) { LIMEN_MSG_ERROR( "{} is not a .geom (or not read)", filename ); return; }
-	if ( limen::geom::held( filename ) ) limen::graph::builderOf( import ).set( "graph.lights.lightmap", limen::property::Toggle::OFF ); // its lightmaps belong to the saved file
+	const bool held = limen::geom::held( filename );
+	if ( held ) limen::graph::builderOf( import ).set( "graph.lights.lightmap", limen::property::Toggle::OFF ); // its lightmaps belong to the saved file
 	const limen::stl::string root = limen::io::directory( filename ), key = ( !import.model->key.empty() ? import.model->key : filename ) + "/";
 
 	// one graph material per material asset path, shared by every user; a plain one when unnamed or unreadable
@@ -241,8 +242,10 @@ void limen::geom::load( limen::graph::ImportContext& import, const limen::stl::s
 		node.mesh = (int32_t) model.meshes.size() - 1;
 	}
 	limen::asset::processIO( import.reads, false, true ); // material images queued by limen::graph::linkMaterial
-	// no STs of its own: unwrap every mesh unless the loader sets none; the stock "meshes" means all of them here
-	if ( import.importer.unwrap != limen::graph::Importer::NONE ) {
+	// no STs of its own: unwrap every mesh unless the loader sets none; the stock "meshes" means all of them here. Held, it has no lightmaps to
+	// unwrap for, and the unwrap is most of what each of the editor's edits costs
+	if ( held ) import.importer.unwrap = limen::graph::Importer::NONE;
+	else if ( import.importer.unwrap != limen::graph::Importer::NONE ) {
 		import.importer.unwrap = limen::graph::Importer::ALL;
 		limen::graph::builderOf( import ).set( "graph.exporter.unwrap", (uint8_t) limen::graph::Importer::ALL ); // (said, so its export reads back the same)
 	}

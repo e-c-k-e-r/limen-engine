@@ -68,7 +68,7 @@ TEST(Geom_BytesAndJsonHoldTheSame, {
 })
 
 // read as a graph from bytes or JSON alike: a node per object by ID, a draw per material, a plain one if unreadable, its declared body,
-// its lightmaps unwrapped
+// its lightmaps unwrapped unless it is held (the editor's, unsaved), which has none
 TEST_WHEN(Geom_ReadAsAGraph, limen::unit_test::writable(), {
 	limen::vfs::mkdir( FOLDER );
 	{
@@ -116,5 +116,18 @@ TEST_WHEN(Geom_ReadAsAGraph, limen::unit_test::writable(), {
 		EXPECT_EQ( holder.resources().primitives[model.meshes[model.nodes[0].mesh]].size(), (size_t) 2 );
 		EXPECT_EQ( holder.resources().primitives[model.meshes[model.nodes[1].mesh]].size(), (size_t) 1 );
 		EXPECT_EQ( (int) import.importer.unwrap, (int) limen::graph::Importer::ALL );
+	}
+	{
+		const auto file = FOLDER + "room.geom";
+		limen::geom::hold( file, &geom );
+		ImportHolder holder;
+		ext::json::Value keys;
+		keys["graph"]["storage"]["own"] = true;
+		keys["graph"]["exporter"]["unwrap"] = "meshes";
+		holder.import.layers = { limen::description::fromKeys( keys ) };
+		limen::graph::load( holder.import, file );
+		limen::geom::hold( file, NULL );
+		EXPECT_EQ( holder.import.model->meshes.size(), (size_t) 2 );
+		EXPECT_EQ( (int) holder.import.importer.unwrap, (int) limen::graph::Importer::NONE );
 	}
 })

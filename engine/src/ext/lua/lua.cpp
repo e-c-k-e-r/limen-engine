@@ -1,3 +1,4 @@
+#include <limen/engine/editor/editor.h>
 #include <limen/utils/debug/profile.h>
 #include <limen/ext/lua/lua.h>
 
@@ -627,6 +628,12 @@ void ext::lua::initialize() {
 	{
 		auto os = state["os"].get_or_create<sol::table>();
 		ext::lua::native::set<&::binds::os::arch>( os, "arch" );
+	}
+	// `editor` table: whether the editor is open, and an add through it (undone and saved as any: what a spawn menu spawns while editing)
+	{
+		auto editor = state["editor"].get_or_create<sol::table>();
+		ext::lua::native::set<&limen::editor::editing>( editor, "editing" );
+		ext::lua::native::set<&limen::editor::add>( editor, "add" );
 	}
 	// `inputs` table
 	{

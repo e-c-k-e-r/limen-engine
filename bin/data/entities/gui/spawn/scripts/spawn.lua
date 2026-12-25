@@ -1,4 +1,4 @@
--- the spawn menu: shown while Q is held (and once its search is typed into, until Q again or Escape), hidden otherwise; its props are the models under `spawn.models`, by folder, or found by their names
+-- the spawn menu: shown while Q is held (and once its search is typed into, until Q again or Escape; while editing, from one Q to the next), hidden otherwise; its props are the models under `spawn.models`, by folder, or found by their names
 local ent = ent
 local spec = ent:properties( "spawn", {
 	models = { "valve://models/", "where the props are found" },
@@ -25,7 +25,12 @@ local function lookedAt()
 	local at = eye.position + axes.forward * math.max( 1, distance - 0.75 )
 	return { at.x, at.y + 0.5, at.z }
 end
-local function spawn( definition )
+-- while editing, what is spawned is the editor's add (at its pivot, undone and saved as any): `file` a description or a model, `prop` a game's model
+local function spawn( definition, file, prop )
+	if editor.editing() then
+		editor.add( file, prop ) -- (what fails, the editor's notice says)
+		return
+	end
 	definition.transform = { position = lookedAt() }
 	entities.currentScene():loadChild( definition )
 end
@@ -42,7 +47,7 @@ local function prop( path )
 		metadata.holdable = true
 		metadata.physics = { type = "bounding box", mass = spec.mass or 25, ["model mass"] = true } -- (fitted to the model once it is in, its own mass when it says one)
 	end
-	spawn( { type = "Object", name = name, import = "/model.json", assets = { model }, metadata = metadata } )
+	spawn( { type = "Object", name = name, import = "/model.json", assets = { model }, metadata = metadata }, model, true )
 end
 
 -- the models, by their folders
@@ -116,15 +121,17 @@ end )
 -- the entities: a button each
 for _, entity in ipairs( spec.entities or {} ) do
 	local button = list:add( { kind = "button", text = entity.name, tooltip = entity.file } )
-	button:on( "click", function() spawn( { import = entity.file } ) end )
+	button:on( "click", function() spawn( { import = entity.file }, entity.file, false ) end )
 end
 
--- shown while Q is held, when the player has control (not over another menu); once its search is typed into it stays, until Q is pressed again or Escape
+-- shown while Q is held, when the player has control (not over another menu); once its search is typed into it stays, until Q is pressed again or Escape;
+-- while editing, a Q opens it and the next closes it
 local shown, locked, was, quiet = false, false, false, 0
 local function open( on )
 	if on == shown then return end
 	shown, locked = on, false
 	menu:set( "visible", on )
+	ent:panel( "hint" ):set( "visible", not editor.editing() ) -- (play's: where you look, Q held)
 	if on then menu:set( "alpha", 0 ); menu:animate( { alpha = 1 }, 0.12 ) end
 end
 menu:on( "back", function() open( false ) end )
@@ -138,7 +145,8 @@ ent:bind( "tick", function()
 	if quiet > 0 then quiet = quiet - 1 end
 	if not shown then
 		local state = player:getComponent( "PlayerInputBehavior::State" )
-		if held and state and state.control then open( true ) end
+		if pressed and editor.editing() then open( true ); locked = true -- (a press: the Q that closed it, still held, does not open it again)
+		elseif held and state and state.control then open( true ) end
 	elseif locked then if pressed then open( false ) end
 	elseif not held then open( false ) end
 end )

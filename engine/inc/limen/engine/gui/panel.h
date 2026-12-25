@@ -291,7 +291,7 @@ namespace limen {
 			ext::json::Value get( const limen::stl::string& key ) const override;
 		};
 
-		// pages, one shown at a time, chosen by tabs (their titles) along its top
+		// pages, one shown at a time, chosen by tabs (their titles) along its top; a page not `enabled` has no tab
 		struct LIMEN_API Tabs : public Panel {
 			int active = 0;
 			Tabs() { kind = "tabs"; }
@@ -525,7 +525,8 @@ namespace limen {
 		struct LIMEN_API Root {
 			Panel* panel = NULL;
 			int layer = 0;
-			bool modal = false; // takes the keys while it is shown (a menu): Up, Down, Enter, Escape
+			bool modal = false; // takes the keys while it is shown (a menu): Up, Down, Enter, Escape; its controls sound as they are come to and used
+			bool clicks = false; // not modal, its controls still sound as they are used (an editor's: not as the mouse comes to them)
 			// a definition's event hook goes to this, with the panel and event
 			std::function<void( Panel&, const Event&, const ext::json::Value& )> hook;
 			uint32_t selected = 0; // the panel chosen with the keys
