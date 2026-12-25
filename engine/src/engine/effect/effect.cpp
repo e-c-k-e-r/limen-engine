@@ -14,7 +14,8 @@
 #include <mutex>
 
 namespace {
-	struct Shown { limen::effect::Sprite sprite; float age = 0.0f; bool streak = false; pod::Vector3f to = {}; float seen = 0.0f; bool drawn = false; };
+	struct Shown { limen::effect::Sprite sprite; float age = 0.0f; bool streak = false; pod::Vector3f to = {}; float seen = 0.0f; bool drawn = false;
+		limen::stl::vector<std::pair<float, pod::Vector3f>> path; }; // (one held: where it was, by its age then)
 	constexpr float GLOW_FADE = 8.0f; // a glow's alpha a second as it is seen or hidden
 	constexpr float GLOW_NEAR = 0.3f; // metres before a glow's middle what is there does not hide it (its lamp)
 	limen::stl::vector<Shown> shown;
@@ -86,9 +87,11 @@ void limen::effect::hold( size_t uid, const Sprite& sprite ) {
 	if ( !uid || sprite.image.empty() ) return;
 	auto& s = ::held[uid];
 	const float age = s.age, seen = s.seen;
+	auto path = std::move( s.path );
 	s = Shown{ sprite };
 	s.age = age;
 	s.seen = seen;
+	s.path = std::move( path );
 }
 void limen::effect::release( size_t uid ) { ::held.erase( uid ); }
 size_t limen::effect::count() { return ::shown.size() + ::held.size(); }
@@ -118,6 +121,24 @@ void limen::effect::draw( float dt ) {
 		Shown s = held;
 		s.sprite.at = limen::transform::flatten( entity->getComponent<pod::Transform<>>() ).position + s.sprite.at;
 		s.sprite.seconds = 0.0f; // (held: no fade)
+		// its trail: where it was, the last `seconds` of it, each step a streak fading to the tail
+		if ( !s.sprite.trail.image.empty() && s.sprite.trail.seconds > 0.0f ) {
+			auto& path = held.path;
+			path.emplace_back( held.age, s.sprite.at );
+			std::erase_if( path, [&]( const auto& at ) { return held.age - at.first > s.sprite.trail.seconds; } );
+			for ( size_t i = 1; i < path.size(); ++i ) {
+				Shown step;
+				step.streak = true;
+				step.sprite.image = s.sprite.trail.image;
+				step.sprite.at = path[i - 1].second; step.to = path[i].second;
+				step.sprite.size = s.sprite.trail.width;
+				step.sprite.color = s.sprite.color;
+				step.sprite.color.w *= 1.0f - ( held.age - path[i].first ) / s.sprite.trail.seconds;
+				step.sprite.blend = s.sprite.blend;
+				step.sprite.seconds = 0.0f;
+				placed.emplace_back( step );
+			}
+		}
 		if ( s.sprite.glow ) {
 			const pod::Vector3f to = s.sprite.at - eye.position;
 			const float distance = limen::vector::norm( to );
@@ -161,7 +182,9 @@ void limen::effect::draw( float dt ) {
 			sprites.emplace_back( sprite );
 			continue;
 		}
-		const float half = ( s.sprite.size > 0.0f ? s.sprite.size : picture->width * s.sprite.texel ) * 0.5f;
+		float across = s.sprite.size > 0.0f ? s.sprite.size : picture->width * s.sprite.texel;
+		if ( s.sprite.grow > 0.0f && !kept ) across += ( s.sprite.grow - across ) * t; // (a ring as it spreads)
+		const float half = across * 0.5f;
 		pod::Vector3f at = s.sprite.at;
 		if ( limen::vector::dot( s.sprite.normal, s.sprite.normal ) > 0.0f ) {
 			// on its surface: any axis across its normal, turned by its roll, a little off it

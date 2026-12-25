@@ -60,6 +60,10 @@ namespace limen {
 		bool LIMEN_API muzzle( limen::Object& item, pod::Vector3f& at, float* scale = NULL );
 		// what holds it, NULL none
 		limen::Object* LIMEN_API holderOf( limen::Object& item );
+		// the player in control: its attack and attack2 are what its hand holds
+		bool LIMEN_API controls( limen::Object& holder );
+		// one of it used by its holder (its `item.use`: a hypo's health, a battery's charge): it is one less; false: nothing it does is wanted, kept
+		bool LIMEN_API use( limen::Object& holder, limen::Object& item );
 		// its name as shown, and with its count when more than one
 		limen::stl::string LIMEN_API nameOf( limen::Object& item );
 	}

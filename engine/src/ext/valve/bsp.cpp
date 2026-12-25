@@ -2263,6 +2263,28 @@ namespace impl {
 		impl::ladder( builder, lo, hi, normal );
 	}
 
+	// what moves (an item, a weapon, a physics prop) that the map starts with its middle in the world's solid (an ammo box set into a wall): Source's
+	// physics collides with the map's solid brushes, which hold it up; the engine's world is its faces, hollow, and it would fall inside. Moved to the
+	// nearest open place, 4 units clear, as that physics would settle it; its origin, in the map's units. (A compromise: the world's own solids, its
+	// PHYSCOLLIDE, would hold it; see OPEN.md)
+	pod::Vector3f unstuck( const impl::BspContext& context, const pod::Vector3f& origin, const limen::stl::string& classname ) {
+		const auto solid = [&]( const pod::Vector3f& at ) {
+			const int32_t leaf = impl::findLeaf( context, at );
+			return 0 <= leaf && leaf < (int32_t) context.leafs.size() && ( context.leafs[leaf].contents & 0x1 ) != 0; // CONTENTS_SOLID
+		};
+		const pod::Vector3f middle = { 0, 0, 4 }; // (its origin is on the floor, a little in it)
+		if ( !solid( origin + middle ) ) return origin;
+		constexpr float D = 0.70710678f;
+		const pod::Vector3f ways[] = { { 1, 0, 0 }, { -1, 0, 0 }, { 0, 1, 0 }, { 0, -1, 0 }, { D, D, 0 }, { D, -D, 0 }, { -D, D, 0 }, { -D, -D, 0 }, { 0, 0, 1 } };
+		for ( float step = 2.0f; step <= 32.0f; step += 2.0f ) for ( const auto& way : ways ) {
+			if ( solid( origin + middle + way * step ) ) continue;
+			const float clear = solid( origin + middle + way * ( step + 4.0f ) ) ? step : step + 4.0f;
+			LIMEN_MSG_DEBUG_IN( Asset, "{} at {} {} {} starts in the world's solid: moved {} units", classname, origin.x, origin.y, origin.z, clear );
+			return origin + way * clear;
+		}
+		return origin;
+	}
+
 	// compiler turns func_ladder into an info_ladder with the brush's box (mins.x .. maxs.z)
 	// a slab in front of the wall, the open side is the one not in a solid leaf
 	void attachLadderBox( const impl::BspContext& context, const ext::valve::Entity& entity, limen::description::Builder& builder ) {
@@ -2308,6 +2330,7 @@ namespace impl {
 			auto origin = entity.text( "origin" );
 			if ( origin != "" ) {
 				auto position = impl::triple( origin );
+				if ( ext::valve::describesItem( classname ) || classname.starts_with( "prop_physics" ) || classname == "item_item_crate" ) position = impl::unstuck( context, position, classname );
 				builder.position( impl::convertPos( position ) );
 			}
 

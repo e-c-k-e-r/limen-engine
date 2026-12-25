@@ -1,12 +1,14 @@
 // dark objects as engine classes, at import: doors -> Mover, button scripts -> Button, traps -> Relay/Remove/Teleport/TextMessage/AmbientSound,
 // quest bits -> QuestBit, edge triggers -> Trigger, moving terrain -> a lift on its TPath nodes, switched lights -> LightControl, TweqModels -> Flipbook,
-// Contains -> Inventory (its contents Items, stowed), FrobInfo's Move -> Item
+// Contains -> Inventory (its contents Items, stowed), FrobInfo's Move -> Item, System Shock 2's guns and melee weapons -> Weapon, its clips -> ammo
 // SwitchLink and ControlDevice carry signals; scripts of one class make one of it
 #include <limen/config.h>
 #if LIMEN_USE_LGS
 #include <limen/ext/lgs/mis.h>
 #include <limen/engine/io/io.h>
+#include <limen/engine/damage/damage.h>
 #include <limen/utils/string/ext.h>
+#include <limen/utils/io/file.h>
 #include <limen/utils/math/quaternion.h>
 
 #include <algorithm>
@@ -48,6 +50,9 @@ namespace {
 		MESSAGE = 1u << 20,
 		TAKES_USE = 1u << 21, // its frob is its own: no Button of none
 		TWEQ_TRAP = 1u << 22, // TurnOn runs its tweqs forward, TurnOff back
+		// System Shock 2's: what a use of an item does (the manual's: a med hypo heals ten, a medical kit to full, a portable battery fully replenishes
+		// one item), and a recharging station, which recharges all powered weapons
+		HEAL = 1u << 23, HEAL_FULL = 1u << 24, BATTERY = 1u << 25, RECHARGER = 1u << 26,
 	};
 	// dark's scripts, case-insensitive; unlisted ones have no role
 	struct Script { const char* name; uint32_t roles; };
@@ -67,6 +72,7 @@ namespace {
 		{ "baselight", LIGHT | TAKES_USE }, { "lightsoundon", LIGHT | HUM | TAKES_USE },
 		{ "trapsound", SOUND_TRAP }, { "trapsoundamb", SOUND_TRAP },
 		{ "trapmessage", MESSAGE | TAKES_USE },
+		{ "medpatchscript", HEAL }, { "medkitscript", HEAL_FULL }, { "battery", BATTERY }, { "energystation", RECHARGER | TAKES_USE },
 	};
 	uint32_t rolesOf( const limen::stl::vector<limen::stl::string>& scripts ) {
 		uint32_t roles = 0;
@@ -127,6 +133,101 @@ bool ext::lgs::describeClass( limen::graph::ImportContext& import, const pod::No
 		builder.behavior( "ItemBehavior" );
 		wrote = true;
 	}
+	// what stacks: its kind and how many it is, all of a kind one (the game's stacks have no most but its inventory's room)
+	if ( dark.stack && !::isSet( builder, "item.kind" ) ) {
+		builder.set( "item.kind", dark.stack->kind );
+		builder.set( "item.count", (uint32_t) std::max<int32_t>( 1, dark.stack->count ) );
+		builder.set( "item.stack", 9999u );
+		wrote = true;
+	}
+	// what a use of it does, its slot's key taking it in hand (the game uses them from its inventory grid): healing 8, batteries 9
+	{
+		const uint32_t uses = ::rolesOf( dark.scripts );
+		if ( ( uses & ( HEAL | HEAL_FULL | BATTERY ) ) && !::isSet( builder, "item.use.heal" ) && !::isSet( builder, "item.use.full" ) && !::isSet( builder, "item.use.charge" ) ) {
+			if ( uses & HEAL ) builder.set( "item.use.heal", 10.0f );
+			if ( uses & HEAL_FULL ) builder.set( "item.use.full", true );
+			if ( uses & BATTERY ) builder.set( "item.use.charge", 1.0f );
+			builder.set( "item.slot", (uint32_t) ( uses & BATTERY ? 9 : 8 ) );
+			builder.set( "item.use.sound", ::tagged( dark.tags, "Event Activate" ) );
+			wrote = true;
+		}
+		// a recharging station: a use fills the user's charged weapons
+		if ( ( uses & RECHARGER ) && !::isSet( builder, "charger.weapons" ) ) {
+			builder.behavior( "ChargerBehavior" );
+			builder.set( "charger.weapons", true );
+			builder.set( "charger.sounds.start", ::tagged( dark.tags, "Event Activate" ) );
+			wrote = true;
+		}
+	}
+	// a weapon: its settings its triggers (the second fires from the first's clip, as the game's modes share it), each bullets where its projectile hurts
+	// (its others: none yet); in hand by its kind's slot (melee 1, then conventional, energy, heavy, annelid, psi); its hand model what the eye sees
+	if ( dark.weapon && !::isSet( builder, "weapon.primary.kind" ) ) {
+		const auto& weapon = *dark.weapon;
+		builder.behavior( "WeaponBehavior" );
+		builder.set( "item.slot", (uint32_t) ( weapon.melee ? 1 : std::clamp<int32_t>( weapon.type + 2, 2, 9 ) ) );
+		// its hand model faces the game's forward, x, which is the engine's right: turned a quarter (as a heading of 90 degrees is)
+		if ( !weapon.hand.empty() ) {
+			builder.set( "item.view.model", weapon.hand );
+			builder.set( "item.view.offset", weapon.offset );
+			builder.set( "item.view.orientation", limen::quaternion::axisAngle( pod::Vector3f{ 0, 1, 0 }, -1.5707963f ) );
+			// its muzzle: its flash's vhot on the hand model (the model's node is its file's name)
+			if ( weapon.muzzled ) { builder.set( "item.view.muzzle.node", limen::io::basename( weapon.hand ) ); builder.set( "item.view.muzzle.offset", weapon.muzzle ); }
+		}
+		builder.set( "weapon.deploy", 0.5f );
+		if ( weapon.melee ) {
+			// (its reach and swing are the game's code's, not its data: a crowbar's)
+			builder.set( "weapon.primary.kind", limen::stl::string( "melee" ) );
+			builder.set( "weapon.primary.damage", weapon.damage );
+			builder.set( "weapon.primary.hurts", (uint32_t) limen::damage::CLUB );
+			builder.set( "weapon.primary.range", 1.6f );
+			builder.set( "weapon.primary.rate", 0.8f );
+			builder.set( "weapon.primary.sound", ::tagged( dark.tags, "PlyrMelee 2, PlyrMeleeSwing 1, Event Motion" ) ); // (a swing's schema: swing_wrench1)
+			// what it hits: flesh (hit_wre_flesh); the world as metal on metal (hmetmet: the station's walls; its textures' own materials are not read yet)
+			builder.set( "weapon.primary.hit", ::tagged( dark.tags, "Material Flesh, Event Collision" ) );
+			builder.set( "weapon.primary.hitWorld", ::tagged( dark.tags, "Material Metal, Material2 Metal, Event Collision" ) );
+		}
+		for ( size_t i = 0; i < weapon.settings.size() && i < 2; ++i ) {
+			const auto& setting = weapon.settings[i];
+			const limen::stl::string name = i ? "weapon.secondary." : "weapon.primary.";
+			// the first's clip, ammo and reload: the gun's
+			if ( i == 0 ) {
+				if ( setting.clip > 0 ) builder.set( name + "clip", setting.clip );
+				if ( !setting.ammo.empty() ) builder.set( name + "ammo", setting.ammo );
+				// its other ammo, switched to in turn (AP, HE)
+				if ( !setting.alternates.empty() ) { builder.set( name + "alternates", setting.alternates ); builder.set( name + "alternateDamage", setting.alternateDamage ); }
+				if ( setting.reload > 0.0f ) builder.set( "weapon.reload", setting.reload );
+			} else builder.set( name + "shares", true );
+			if ( !setting.hits && !setting.projectile ) continue;
+			// a burst's rounds at once; held: one a round's time
+			const bool held = setting.burst < 0;
+			const int32_t rounds = held ? 1 : std::max<int32_t>( 1, setting.burst );
+			// one that leaves a corpse is launched (its description the game's archetype's: dark-object://<id>.json), the rest are bullets
+			if ( setting.projectile ) {
+				builder.set( name + "kind", limen::stl::string( "projectile" ) );
+				builder.set( name + "projectile", FMT_FORMAT( "dark-object://{}.json", setting.projectile ) );
+				builder.set( name + "speed", setting.speed );
+			} else builder.set( name + "kind", limen::stl::string( "hitscan" ) );
+			builder.set( name + "damage", setting.damage );
+			builder.set( name + "bullets", (uint32_t) ( rounds * setting.pellets ) );
+			builder.set( name + "uses", (uint32_t) ( rounds * setting.uses ) );
+			if ( held ) builder.set( name + "automatic", true );
+			builder.set( name + "rate", held && setting.held > 0.0f ? setting.held : setting.rate );
+			if ( setting.pellets > 1 ) builder.set( name + "spread", 8.0f ); // (its pellets' cone is the game's code's)
+			// its jolt as the view's kick (the game's moves the aim for good; this springs back, as Source's)
+			if ( setting.joltMin.x != 0.0f || setting.joltMax.x != 0.0f || setting.joltMin.y != 0.0f || setting.joltMax.y != 0.0f ) {
+				builder.set( name + "kick.min", pod::Vector3f{ setting.joltMin.x, setting.joltMin.y, 0.0f } );
+				builder.set( name + "kick.max", pod::Vector3f{ setting.joltMax.x, setting.joltMax.y, 0.0f } );
+			}
+			// heard by its gun's, its projectile's and its mode's tags (fire_pistol_std: WeaponType Pistol, AmmoType Std, WeaponMode [0-1])
+			const auto shot = setting.tags.empty() ? dark.tags : dark.tags.empty() ? setting.tags : dark.tags + ", " + setting.tags;
+			builder.set( name + "sound", ::tagged( shot, FMT_FORMAT( "WeaponMode {}, Event Shoot", i ).c_str() ) );
+			if ( !weapon.flash.empty() ) { builder.set( name + "muzzle.images", limen::stl::vector<limen::stl::string>{ weapon.flash } ); builder.set( name + "muzzle.size", weapon.flashSize ); }
+		}
+		builder.set( "weapon.sounds.reload", ::tagged( dark.tags, "Event Reload" ) );
+		builder.set( "weapon.sounds.empty", ::tagged( dark.tags, "Event OutOfAmmo" ) );
+		wrote = true;
+	}
+
 	const uint32_t roles = ::rolesOf( dark.scripts );
 	const auto runs = [&]( uint32_t role ) { return ( roles & role ) != 0; };
 	const auto& tags = dark.tags;

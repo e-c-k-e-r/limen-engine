@@ -15,6 +15,7 @@ namespace {
 		{ "name": "door_any_open", "tags": [ [ "event", "statechange" ], [ "doortype", "gen" ], [ "openstate", "opening" ] ], "waves": [ "game://snd/b.wav" ] },
 		{ "name": "door_shut_b", "tags": [ [ "event", "statechange" ], [ "openstate", "closed|closing" ] ], "waves": [ "game://snd/d.wav" ] },
 		{ "name": "door_shut_a", "tags": [ [ "event", "statechange" ], [ "openstate", "closed|closing" ] ], "waves": [ "game://snd/c.wav" ] },
+		{ "name": "fire_pistol", "tags": [ [ "event", "shoot" ], [ "weapontype", "pistol" ], [ "weaponmode", "[0-1]" ] ], "waves": [ "game://snd/f.wav" ] },
 		{ "name": "cardfail", "tags": [], "waves": [ "game://snd/e.wav" ], "once": true }
 	] } })";
 	std::shared_ptr<const limen::description::Description> schemas() { ext::json::Value keys; ext::json::decode( keys, limen::stl::string( SCHEMAS ) ); return limen::description::fromKeys( keys ); }
@@ -38,6 +39,9 @@ TEST(Schemas_ASchemaIsFoundByNameOrByTheTagsItsQueryMatchesBest, {
 	EXPECT_TRUE( limen::sound::resolve( "tags:Event StateChange, OpenState Closing", &door, found ) );
 	EXPECT_EQ( found.name, limen::stl::string( "door_shut_a" ) ); // a tie: the first by name
 	EXPECT_FALSE( limen::sound::resolve( "tags:Event Activate", &door, found ) );
+	// an integer tag's range (Dark's WeaponMode [0-1]): a number in it
+	EXPECT_TRUE( limen::sound::resolve( "tags:WeaponType Pistol, WeaponMode 1, Event Shoot", &door, found ) && found.name == "fire_pistol" );
+	EXPECT_FALSE( limen::sound::resolve( "tags:WeaponType Pistol, WeaponMode 2, Event Shoot", &door, found ) );
 	EXPECT_TRUE( limen::sound::resolve( "schema:cardfail", &door, found ) );
 	EXPECT_EQ( found.waves.size(), (size_t) 1 );
 	EXPECT_EQ( found.loop, 0 ); // plays once
@@ -53,7 +57,7 @@ TEST(Schemas_AnExportRoundTripsThemAsBytesAndJson, {
 	const auto description = ::schemas();
 	const auto& table = limen::sound::GraphSounds::properties();
 	limen::description::load( { description.get() }, table, &loaded );
-	EXPECT_EQ( loaded.schemas.size(), (size_t) 5 );
+	EXPECT_EQ( loaded.schemas.size(), (size_t) 6 );
 	const auto bytes = limen::description::fromStream( limen::description::toStream( *description ) );
 	limen::description::load( { &bytes }, table, &again );
 	const auto json = limen::description::fromJson( limen::description::toJson( *description ) );
@@ -73,6 +77,6 @@ TEST(Schemas_AnExportRoundTripsThemAsBytesAndJson, {
 	EXPECT_EQ( loaded.schemas[0].tags.size(), (size_t) 3 );
 	EXPECT_EQ( loaded.schemas[0].tags[1].first, limen::stl::string( "doortype" ) );
 	EXPECT_EQ( loaded.schemas[0].tags[1].second, limen::stl::string( "metal" ) );
-	EXPECT_EQ( loaded.schemas[4].name, limen::stl::string( "cardfail" ) );
+	EXPECT_EQ( loaded.schemas[5].name, limen::stl::string( "cardfail" ) );
 })
 

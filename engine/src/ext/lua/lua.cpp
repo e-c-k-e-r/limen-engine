@@ -250,6 +250,7 @@ namespace binds {
 		uint32_t add( limen::Object& holder, const limen::stl::string& kind, uint32_t n ) { return limen::inventory::add( holder, kind, n ); }
 		uint32_t spend( limen::Object& holder, const limen::stl::string& kind, uint32_t n ) { return limen::inventory::spend( holder, kind, n ); }
 		bool animate( limen::Object& item, const limen::stl::string& what ) { return limen::inventory::animate( item, what ); }
+		bool use( limen::Object& holder, limen::Object& item ) { return limen::inventory::use( holder, item ); }
 		// where its shots leave its view model, as the eye sees it; nil none
 		sol::optional<pod::Vector3f> muzzle( limen::Object& item ) { pod::Vector3f at; if ( limen::inventory::muzzle( item, at ) ) return at; return sol::nullopt; }
 	}
@@ -272,6 +273,11 @@ namespace binds {
 		int32_t clip( limen::Object& weapon, sol::optional<uint32_t> which ) { return limen::weapon::clip( weapon, which && *which > 1 ? 1 : 0 ); }
 		uint32_t ammo( limen::Object& weapon, sol::optional<uint32_t> which ) { return limen::weapon::ammo( weapon, which && *which > 1 ? 1 : 0 ); }
 		bool is( limen::Object& weapon ) { return limen::weapon::is( weapon ); }
+		// its next kind of ammo, its kind now
+		bool switchAmmo( limen::Object& weapon ) { return limen::weapon::switchAmmo( weapon ); }
+		limen::stl::string ammoKind( limen::Object& weapon, sol::optional<uint32_t> which ) { return limen::weapon::ammoKind( weapon, which && *which > 1 ? 1 : 0 ); }
+		// an energy gun's charge, 0 to 1 (-1 none); filled by a share
+		float charged( limen::Object& weapon ) { return limen::weapon::charged( weapon ); }
 	}
 	namespace entities {
 		limen::Object* get( const uint& uid ) { auto* found = limen::Entity::globalFindByUid( uid ); return found ? &found->as<limen::Object>() : NULL; } // nil when there is none
@@ -701,6 +707,7 @@ void ext::lua::initialize() {
 		ext::lua::native::set<&::binds::inventory::add>( inventory, "add" );
 		ext::lua::native::set<&::binds::inventory::spend>( inventory, "spend" );
 		ext::lua::native::set<&::binds::inventory::animate>( inventory, "animate" );
+		ext::lua::native::set<&::binds::inventory::use>( inventory, "use" );
 		ext::lua::native::set<&::binds::inventory::muzzle>( inventory, "muzzle" );
 	}
 	// `effect` table: pictures in the world (limen::effect)
@@ -717,6 +724,9 @@ void ext::lua::initialize() {
 		ext::lua::native::set<&::binds::weapon::clip>( weapon, "clip" );
 		ext::lua::native::set<&::binds::weapon::ammo>( weapon, "ammo" );
 		ext::lua::native::set<&::binds::weapon::is>( weapon, "is" );
+		ext::lua::native::set<&::binds::weapon::switchAmmo>( weapon, "switchAmmo" );
+		ext::lua::native::set<&::binds::weapon::ammoKind>( weapon, "ammoKind" );
+		ext::lua::native::set<&::binds::weapon::charged>( weapon, "charged" );
 	}
 	// `inputs` table
 	{

@@ -17,6 +17,7 @@
 #include <limen/engine/property/entity.h>
 #include <limen/utils/math/physics.h>
 #include <limen/utils/init/init.h>
+#include <limen/utils/io/inputs.h>
 
 LIMEN_BEHAVIOR_REGISTER_CPP(limen::ItemBehavior)
 LIMEN_BEHAVIOR_TRAITS_CPP(limen::ItemBehavior, ticks = true, renders = false, thread = "")
@@ -107,10 +108,10 @@ namespace {
 		// in the eye's own axes; turned as it bobs (Source's pitch down less 0.4 of it, yaw left less 0.3 across, roll 0.5)
 		auto& transform = view.getComponent<pod::Transform<>>();
 		transform.position = m.view.offset + limen::quaternion::rotate( limen::quaternion::inverse( eye.orientation ), offset );
-		transform.orientation = limen::quaternion::multiply( limen::quaternion::multiply(
+		transform.orientation = limen::quaternion::multiply( limen::quaternion::multiply( limen::quaternion::multiply(
 			limen::quaternion::axisAngle( pod::Vector3f{ 1, 0, 0 }, -vertical * 0.4f * RAD ),
 			limen::quaternion::axisAngle( pod::Vector3f{ 0, 1, 0 }, lateral * 0.3f * RAD ) ),
-			limen::quaternion::axisAngle( pod::Vector3f{ 0, 0, 1 }, vertical * 0.5f * RAD ) );
+			limen::quaternion::axisAngle( pod::Vector3f{ 0, 0, 1 }, vertical * 0.5f * RAD ) ), m.view.orientation );
 	}
 
 	void changed( limen::Entity& entity, const limen::property::Property& ) { entity.wake(); }
@@ -155,6 +156,7 @@ void limen::ItemBehavior::view( limen::Object& self, limen::Object* holder ) {
 	auto& transform = entity.getComponent<pod::Transform<>>();
 	transform.reference = &holder->getComponent<pod::Camera>().transform; // (where the eye is, as it moves)
 	transform.position = m.view.offset;
+	transform.orientation = m.view.orientation;
 	entity.initialize();
 	m.run.view = entity.uid();
 	self.wake();
@@ -166,11 +168,16 @@ bool limen::inventory::muzzle( limen::Object& item, pod::Vector3f& at, float* sc
 	auto* holder = limen::inventory::holderOf( item );
 	if ( !view || !holder || m.view.muzzle.node.empty() || !holder->hasComponent<pod::Camera>() ) return false;
 	auto& root = view->as<limen::Object>();
-	if ( !limen::animator::of( root ) ) return false;
 	const auto& model = limen::graph::modelOf( root );
 	const auto* node = limen::graph::find( model, m.view.muzzle.node );
 	if ( !node ) return false;
-	const pod::Vector3f place = limen::matrix::multiply<float>( limen::animator::worldOf( root, (int32_t) ( node - model.nodes.data() ) ), m.view.muzzle.offset, 1.0f );
+	// its node's place: posed by its animator, else its entity's, else its root's (a model that does not move: System Shock 2's hand models)
+	const int32_t index = (int32_t) ( node - model.nodes.data() );
+	pod::Matrix4f world;
+	if ( limen::animator::of( root ) ) world = limen::animator::worldOf( root, index );
+	else if ( auto* entity = limen::graph::entityOf( root, index ) ) world = limen::transform::model( entity->getComponent<pod::Transform<>>(), true );
+	else world = limen::transform::model( root.getComponent<pod::Transform<>>(), true );
+	const pod::Vector3f place = limen::matrix::multiply<float>( world, m.view.muzzle.offset, 1.0f );
 	// its view's lens (as the renderer's: the eye's projection, across scaled by the view's over the eye's) puts it further across the eye by that
 	const auto& camera = holder->getComponent<pod::Camera>();
 	float fov = m.view.fov;
@@ -219,6 +226,15 @@ void limen::ItemBehavior::initialize( limen::Object& self ) {
 void limen::ItemBehavior::tick( limen::Object& self ) {
 	const uint32_t token = this->wakeToken();
 	auto& m = this->getComponent<State>();
+	// in the hand of the player in control, one that is used: an attack's press uses one (it ticks while in hand)
+	const bool usable = m.run.hand && ( m.use.heal > 0.0f || m.use.full || m.use.charge > 0.0f );
+	if ( usable ) {
+		auto* holder = limen::inventory::holderOf( self );
+		const bool down = holder && limen::inventory::controls( *holder ) && limen::inputs::action( "attack" );
+		const bool pressed = down && !m.run.attack;
+		m.run.attack = down;
+		if ( pressed ) limen::inventory::use( *holder, self );
+	}
 	// in the player's hand with no view (as a load gives it back): its view made
 	if ( m.run.hand && !m.run.view && !m.view.model.empty() ) if ( auto* holder = limen::inventory::holderOf( self ) ) view( self, holder );
 	// its view: idle once its model is in and nothing plays (it ticks while it has one)
@@ -230,7 +246,7 @@ void limen::ItemBehavior::tick( limen::Object& self ) {
 		settle( self );
 		return;
 	}
-	if ( settle( self ) ) this->sleepAt( limen::scene::SLEEP_MOVER, token );
+	if ( settle( self ) && !usable ) this->sleepAt( limen::scene::SLEEP_MOVER, token );
 }
 static limen::init::Registration ItemBehaviorSleeper( []{ limen::scene::registerSleeper( &limen::ItemBehavior::tick, limen::scene::SLEEP_MOVER ); } );
 void limen::ItemBehavior::render( limen::Object& self ) {}
@@ -253,10 +269,15 @@ const limen::property::Table& limen::ItemBehavior::State::properties() {
 		LIMEN_PROPERTY( armor, "item.armor", "armour given to who takes it, up to its most, and it is gone" ).min( 0 ),
 		LIMEN_PROPERTY( keep, "item.keep", "never let go: not dropped, not given on" ),
 		LIMEN_PROPERTY( stowed, "item.stowed", "in something from its start: out of the world until taken in" ),
+		LIMEN_PROPERTY( use.heal, "item.use.heal", "a use of it: health given; none used at full health" ).min( 0 ),
+		LIMEN_PROPERTY( use.full, "item.use.full", "a use of it: all of its holder's health given" ),
+		LIMEN_PROPERTY( use.charge, "item.use.charge", "a use of it: the emptiest charged weapon's charge filled by so much of it (1 full)" ).min( 0 ),
+		LIMEN_PROPERTY( use.sound, "item.use.sound", "heard as it is used" ),
 		LIMEN_PROPERTY( view.model, "item.view.model", "what it is in hand, seen from the player's eye (a view model): a model; none: nothing" ).file(),
 		LIMEN_PROPERTY( view.prefab, "item.view.prefab", "what its view is made from under its model" ).file(),
 		LIMEN_PROPERTY( view.fov, "item.view.fov", "its view's field of view, degrees up and down as the camera's; 0 the eye's" ).min( 0 ),
 		LIMEN_PROPERTY( view.offset, "item.view.offset", "its view from the eye, metres: right, up, forward" ),
+		LIMEN_PROPERTY( view.orientation, "item.view.orientation", "its view turned so in the eye's axes (a model that faces another way)" ),
 		LIMEN_PROPERTY( view.muzzle.node, "item.view.muzzle.node", "where its shots leave its view: a node of its model (a bone)" ),
 		LIMEN_PROPERTY( view.muzzle.offset, "item.view.muzzle.offset", "where from that node, metres" ),
 		LIMEN_PROPERTY( view.animations, "item.view.animations", "its view's clips by what it does (idle, draw, fire, fire2, empty, reload, hit, miss), one picked" ),

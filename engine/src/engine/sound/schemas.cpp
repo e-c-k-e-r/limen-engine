@@ -7,6 +7,7 @@
 #include <limen/utils/init/init.h>
 
 #include <algorithm>
+#include <cstdlib>
 
 const limen::property::Table& limen::sound::Schema::properties() {
 	using Self = limen::sound::Schema;
@@ -60,9 +61,17 @@ namespace {
 		for ( const auto& tag : tags ) if ( tag.first == key ) return &tag;
 		return nullptr;
 	}
-	// a schema's value matches a query's: the same, one of its `a|b`, or the schema's key alone
+	// a schema's value matches a query's: the same, one of its `a|b`, a number in its `[a-b]` (Dark's integer tags), or the schema's key alone
 	bool matches( const limen::stl::string& schema, const limen::stl::string& query ) {
 		if ( schema.empty() || schema == query ) return true;
+		if ( schema.size() > 2 && schema.front() == '[' && schema.back() == ']' && !query.empty() ) {
+			const auto dash = schema.find( '-', 2 ); // (after a leading minus)
+			if ( dash == limen::stl::string::npos ) return false;
+			char* end = nullptr;
+			const long at = std::strtol( query.c_str(), &end, 10 );
+			if ( !end || *end ) return false;
+			return std::atol( schema.substr( 1, dash - 1 ).c_str() ) <= at && at <= std::atol( schema.substr( dash + 1, schema.size() - dash - 2 ).c_str() );
+		}
 		for ( const auto& piece : limen::string::split( schema, "|" ) ) if ( limen::string::trim( piece ) == query ) return true;
 		return false;
 	}

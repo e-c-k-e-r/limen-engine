@@ -222,6 +222,47 @@ namespace impl {
 		char auxSchema2[16];
 	};
 
+	// P$BaseGunDe (System Shock 2's BaseGunDesc): a gun's settings (its modes; two used), each: rounds a pull (-1 held: automatic), its clip,
+	// the stimulus' multiplier, milliseconds between a burst's rounds and from a pull to the next, ammo a shot, the projectile's speed's
+	// multiplier, milliseconds a reload takes
+	struct PropertyGunSetting {
+		int32_t burst, clip, spray;
+		float stim;
+		int32_t burstInterval, shotInterval, ammoUsage;
+		float speed;
+		int32_t reload, wear;
+	};
+	struct PropertyBaseGunDesc { PropertyGunSetting settings[3]; };
+	static_assert( sizeof( PropertyBaseGunDesc ) == 120, "BaseGunDesc is 120 bytes in the files" );
+	// P$PlayerGun: its hand model (seen from the eye) and where it is from the eye, the game's axes (forward, left, up) and units
+	struct PropertyPlayerGun {
+		uint32_t flags;
+		char hand[16];
+		char flash[16];
+		float offset[3];
+	};
+	// P$GunKick (shkgnbas.h sGunKick), per setting: the gun model's kick (pitch, its most, heading, return rate; back, its most, return rate), and
+	// the jolt of the player's view (pitch, heading; angles of 65536 a turn) a shot gives
+	#pragma pack(push, 2)
+	struct PropertyGunKickSetting {
+		float preKick;
+		uint16_t kickPitch, kickPitchMax, kickHeading, kickReturn;
+		float kickBack, kickBackMax, kickBackReturn;
+		int16_t joltPitch, joltHeading;
+		float joltBack;
+	};
+	#pragma pack(pop)
+	struct PropertyGunKick { PropertyGunKickSetting settings[3]; };
+	static_assert( sizeof( PropertyGunKick ) == 96, "GunKick is 96 bytes in the files" );
+	// GunFlash link data: on which vhot of its hand model, and its flags (1: thrown out, a shell; else a flash)
+	struct LinkGunFlash { int32_t vhot, flags; };
+	// Projectile link data: which ammo (its order: 1 the first) and setting (-1 any) a gun's projectile is
+	struct LinkProjectile { int32_t order, setting; };
+
+	// P$CfgTweqDe (sTweqBaseConfig): its type, curve, animation and misc flags, a pad, then its rate, milliseconds until it is gone
+	struct PropertyTweqDelete { uint8_t type, curve, animation, misc; uint16_t pad, rate; };
+	static_assert( sizeof( PropertyTweqDelete ) == 8, "CfgTweqDelete is 8 bytes in the files" );
+
 	struct PropertyFrobInfo {
 		uint32_t world_action;
 		uint32_t inv_action;
@@ -533,6 +574,17 @@ namespace impl {
 			limen::stl::unordered_map<int32_t, PropertyDoor> rotDoor;
 			limen::stl::unordered_map<int32_t, PropertyDoor> transDoor;
 			limen::stl::unordered_map<int32_t, PropertyFrobInfo> frobInfo;
+			limen::stl::unordered_map<int32_t, PropertyBaseGunDesc> baseGunDesc;
+			limen::stl::unordered_map<int32_t, PropertyPlayerGun> playerGun;
+			limen::stl::unordered_map<int32_t, PropertyGunKick> gunKick;
+			limen::stl::unordered_map<int32_t, int32_t> stackCount; // P$StackCoun: how many one is (a clip's rounds)
+			limen::stl::unordered_map<int32_t, limen::stl::string> combineType; // P$CombineTy: what it stacks with (StdClip, nanite, MedicalKit)
+			limen::stl::unordered_map<int32_t, uint16_t> spray; // P$Projectil: a projectile's at once (a shotgun's pellets)
+			limen::stl::unordered_map<int32_t, int32_t> meleeType; // P$Melee Typ: a melee weapon
+			limen::stl::unordered_map<int32_t, int32_t> weaponType; // P$ShockWeap: 0 conventional, 1 energy, 2 heavy, 3 annelid, 4 psi
+			limen::stl::unordered_map<int32_t, pod::Vector3f> initialVelocity; // P$PhysInitV: what it is launched at, the game's units a second (forward first)
+			limen::stl::unordered_map<int32_t, int32_t> collision; // P$Collision: as it hits (1 bounce, 2 destroyed, 4 slain: its corpse made)
+			limen::stl::unordered_map<int32_t, PropertyTweqDelete> tweqDelete; // P$CfgTweqDe: slain after its rate, milliseconds
 			limen::stl::unordered_map<int32_t, PropertyPhysType> physType;
 			limen::stl::unordered_map<int32_t, PropertyPhysAttr> physAttr;
 			limen::stl::unordered_map<int32_t, PropertyPhysDims> physDims;
@@ -572,6 +624,16 @@ namespace impl {
 		limen::stl::unordered_map<int32_t, DarkSchema> schemas;
 		limen::stl::vector<DarkLinkData> links;
 		limen::stl::unordered_map<uint32_t, PropertyTerrainPath> terrainPaths; // by link id
+		limen::stl::unordered_map<uint32_t, LinkProjectile> projectileLinks; // LD$Projecti by link id
+		limen::stl::unordered_map<uint32_t, LinkGunFlash> gunFlashLinks; // LD$GunFlash by link id
+		limen::stl::unordered_map<uint32_t, float> stimIntensity; // LD$arSrcDes by link id: a stimulus source's intensity
+		limen::stl::unordered_map<uint32_t, float> stimRadius; // and its radius, a radius propagator's (its first word 2), the game's units
+		// weapons' links by their source: a gun's projectiles, a projectile's stimuli and the ammo it is in (Clip), and by an ammo what is in it
+		struct {
+			bool built = false;
+			limen::stl::unordered_map<int32_t, limen::stl::vector<DarkLinkData>> projectiles, stimuli, flashes;
+			limen::stl::unordered_map<int32_t, limen::stl::vector<int32_t>> clips, fed, corpses;
+		} weaponLinks;
 		limen::stl::unordered_map<limen::stl::string, ext::lgs::Skeleton> skeletons;
 		limen::stl::unordered_map<int32_t, DarkCreature> creatures; // by object
 		impl::MotionDatabase motions;
@@ -657,6 +719,10 @@ namespace impl {
 	std::shared_ptr<DarkGame> darkGame();
 	void parseWorld( limen::graph::ImportContext& import, impl::DarkContext& ctx, const impl::DarkDBInvItem& item );
 	void loadObjects( limen::graph::ImportContext& import, impl::DarkContext& ctx );
+	// a weapon's or ammo's (System Shock 2's guns, melee weapons and clips) into its object (mis_weapons.cpp)
+	void bindWeapon( impl::DarkContext& ctx, int32_t objectID, ext::lgs::DarkObject& object );
+	// a projectile archetype as a description (dark-object://<id>.json), JSON text; "" none (mis_weapons.cpp)
+	limen::stl::string projectileDescription( impl::DarkContext& ctx, int32_t id );
 	void parseCreatures( impl::DarkContext& ctx, const impl::DarkDBInvItem& item );
 	int32_t actorOfCreature( int32_t type ); // the database's actor for a creature type
 

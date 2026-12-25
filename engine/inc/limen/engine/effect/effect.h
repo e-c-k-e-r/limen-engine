@@ -22,6 +22,9 @@ namespace limen {
 			bool depth = true; // hidden behind what is in front of it
 			bool glow = false; // one held: drawn over what is in front of it while its middle is seen from the eye, fading in and out (Source's glows)
 			std::function<bool( pod::Vector3f& )> follow; // where it is as it is drawn (a muzzle's flash on its moving gun); false: where it last was
+			float grow = 0.0f; // metres across at its end, from its size at its start (a shock ring); 0 none
+			// one held: its path behind it for `seconds`, a streak of this picture `width` across, fading to its tail (Source's SpriteTrail); none none
+			struct { limen::stl::string image; float seconds = 0.0f, width = 0.0f; } trail;
 		};
 		constexpr size_t DECALS = 128; // the most lying on surfaces at once: the oldest go first
 		void LIMEN_API add( const Sprite& );

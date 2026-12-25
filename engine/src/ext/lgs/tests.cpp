@@ -9,6 +9,7 @@
 #include <limen/ext/zlib/zlib.h>
 #include <limen/utils/io/vfs.h>
 #include <limen/utils/io/file.h>
+#include <limen/ext/json/json.h>
 #include <limen/engine/animation/animator.h>
 #include <limen/engine/graph/manifest.h>
 #include <limen/engine/description/description.h>
@@ -556,6 +557,63 @@ TEST(Lgs_Medsci1sObjectsHaveTheirDonorsInOrder, {
 	// a schema's waves once each
 	size_t odd = 0; for ( const auto& [ id, schema ] : ctx.schemas ) odd += schema.wavs.size() % 2;
 	EXPECT_GE( odd, (size_t) 1 );
+})
+// System Shock 2's weapons as the game has them: the pistol's settings (its clip, a standard bullet's 4, a burst of 3 from any setting's projectile, its
+// ammo the standard clips'), the shotgun's slugs (8; 16 doubled), the wrench's bash, a small AP clip's kind and rounds; a shot of the pistol's heard;
+// what stacks; the grenade launcher's grenade and its explosion
+TEST(Lgs_ShockWeaponsAreTheGamesOwn, {
+	if ( !limen::vfs::exists( "game://Data/MEDSCI1.MIS" ) || !limen::vfs::exists( "game://Data/SHOCK2.GAM" ) ) return;
+	impl::DarkContext ctx;
+	impl::loadGam( ctx, "game://Data/SHOCK2.GAM" );
+	if ( !limen::io::readAsBuffer( ctx.buffer, "game://Data/MEDSCI1.MIS" ) ) return;
+	impl::readInventory( ctx, *reinterpret_cast<const impl::DarkDBHeader*>( ctx.buffer.data() ) );
+	const auto idOf = [&]( const char* name ) { for ( const auto& [ id, named ] : ctx.archetypes ) if ( named == name && id < 0 ) return id; return 0; };
+	ext::lgs::DarkObject pistol, shotgun, wrench, clip;
+	impl::bindWeapon( ctx, idOf( "Pistol" ), pistol );
+	impl::bindWeapon( ctx, idOf( "Shotgun" ), shotgun );
+	impl::bindWeapon( ctx, idOf( "Wrench" ), wrench );
+	impl::bindWeapon( ctx, idOf( "Small AP Clip" ), clip );
+	EXPECT_TRUE( pistol.weapon.has_value() && pistol.weapon->settings.size() == 2 );
+	if ( pistol.weapon && pistol.weapon->settings.size() == 2 ) {
+		const auto& a = pistol.weapon->settings[0], & b = pistol.weapon->settings[1];
+		EXPECT_EQ( a.clip, 12 ); EXPECT_NEAR( a.damage, 4.0f, 1.0e-4f ); EXPECT_NEAR( a.rate, 0.5f, 1.0e-4f ); EXPECT_TRUE( a.hits );
+		EXPECT_EQ( a.ammo, limen::stl::string( "StdClip" ) ); // (its CombineType)
+		EXPECT_EQ( b.burst, 3 ); EXPECT_NEAR( b.damage, 4.0f, 1.0e-4f );
+		EXPECT_EQ( pistol.weapon->hand, limen::stl::string( "OBJ://atek_h.bin" ) );
+		EXPECT_TRUE( a.alternates.size() == 2 && a.alternates[0] == "APClip" && a.alternates[1] == "HEClip" ); // (its AP, then HE rounds)
+	}
+	EXPECT_TRUE( shotgun.weapon.has_value() && shotgun.weapon->settings.size() == 2 );
+	if ( shotgun.weapon && shotgun.weapon->settings.size() == 2 ) {
+		EXPECT_NEAR( shotgun.weapon->settings[0].damage, 8.0f, 1.0e-4f );
+		EXPECT_NEAR( shotgun.weapon->settings[1].damage, 16.0f, 1.0e-4f );
+		EXPECT_EQ( shotgun.weapon->settings[0].ammo, limen::stl::string( "RifledSlug" ) );
+	}
+	EXPECT_TRUE( wrench.weapon.has_value() && wrench.weapon->melee );
+	if ( wrench.weapon ) EXPECT_NEAR( wrench.weapon->damage, 6.0f, 1.0e-4f );
+	EXPECT_TRUE( clip.stack.has_value() );
+	if ( clip.stack ) { EXPECT_EQ( clip.stack->kind, limen::stl::string( "APClip" ) ); EXPECT_EQ( clip.stack->count, 6 ); }
+	// a med hypo and nanites stack by what they combine with
+	ext::lgs::DarkObject hypo, nanites;
+	impl::bindWeapon( ctx, idOf( "Med Patch" ), hypo );
+	impl::bindWeapon( ctx, idOf( "10 Nanites" ), nanites );
+	EXPECT_TRUE( hypo.stack && hypo.stack->kind == "MedPatch" && hypo.stack->count == 1 );
+	EXPECT_TRUE( nanites.stack && nanites.stack->kind == "nanite" && nanites.stack->count == 10 );
+	EXPECT_EQ( pistol.weapon ? pistol.weapon->settings[0].tags : limen::stl::string(), limen::stl::string( "AmmoType Std" ) );
+	// its shot's schema's tags as the game has them: Event 0 is Shoot, WeaponMode a range (fire_pistol_std)
+	bool heard = false;
+	for ( const auto& [ id, schema ] : ctx.schemas ) heard = heard || ( schema.name == "fire_pistol_std" && schema.classTag == "Event Shoot, WeaponType Pistol, AmmoType Std, WeaponMode [0-1]" );
+	EXPECT_TRUE( heard );
+	// the grenade launcher's first setting launches its first grenade (impact: slain as it hits), its Standard Explosion's 20 over 10 feet
+	ext::lgs::DarkObject launcher;
+	impl::bindWeapon( ctx, idOf( "Gren Launcher" ), launcher );
+	EXPECT_TRUE( launcher.weapon && !launcher.weapon->settings.empty() && launcher.weapon->settings[0].projectile == idOf( "Normal Grenade Proj" ) );
+	if ( launcher.weapon && !launcher.weapon->settings.empty() ) EXPECT_GT( launcher.weapon->settings[0].speed, 1.0f );
+	ext::json::Value grenade;
+	ext::json::decode( grenade, impl::projectileDescription( ctx, idOf( "Normal Grenade Proj" ) ) );
+	const auto& explosive = grenade["metadata"]["explosive"];
+	EXPECT_NEAR( explosive["damage"].as<float>( 0.0f ), 20.0f, 1.0e-4f );
+	EXPECT_NEAR( explosive["radius"].as<float>( 0.0f ), 10.0f * 0.3048f, 1.0e-3f );
+	EXPECT_TRUE( explosive["contact"].as<bool>( false ) );
 })
 // a Dark object as the engine's classes, from what its importer read: doors, button scripts, the default frob, and its signals (`test DarkClass`)
 #include <limen/ext/lgs/mis.h>

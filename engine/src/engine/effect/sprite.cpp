@@ -27,6 +27,7 @@ namespace limen {
 			bool glow = false; // over what is in front of it while its middle is seen (Source's glows)
 			bool on = true;
 			pod::Vector3f offset = {}; // from its place
+			struct { limen::stl::string image; float seconds = 0.0f, width = 0.0f; } trail; // its path behind it, a streak (Source's SpriteTrail)
 			static const limen::property::Table& properties();
 		);
 	}
@@ -47,6 +48,7 @@ namespace {
 		limen::effect::Sprite sprite;
 		sprite.image = m.image; sprite.at = m.offset; sprite.size = m.size; sprite.texel = m.texel; sprite.color = m.color;
 		sprite.fps = m.fps; sprite.blend = m.blend; sprite.depth = m.depth; sprite.glow = m.glow;
+		sprite.trail.image = m.trail.image; sprite.trail.seconds = m.trail.seconds; sprite.trail.width = m.trail.width;
 		limen::effect::hold( self.uid(), sprite );
 	}
 	void show( limen::Object& self, bool on ) {
@@ -85,6 +87,9 @@ const limen::property::Table& limen::SpriteBehavior::State::properties() {
 		LIMEN_PROPERTY( glow, "sprite.glow", "drawn over what is in front of it while its middle is seen from the eye, fading in and out (a lamp's glow)" ),
 		LIMEN_PROPERTY( on, "sprite.on", "it is shown (ShowSprite, HideSprite, ToggleSprite)" ),
 		LIMEN_PROPERTY( offset, "sprite.offset", "where it is from its entity's place, metres" ),
+		LIMEN_PROPERTY( trail.image, "sprite.trail.image", "its path behind it, a streak of this picture; none none" ).file(),
+		LIMEN_PROPERTY( trail.seconds, "sprite.trail.seconds", "how much of its path, seconds of it" ).min( 0 ),
+		LIMEN_PROPERTY( trail.width, "sprite.trail.width", "its trail's width, metres" ).min( 0 ),
 	} );
 	return table;
 }

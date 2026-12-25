@@ -15,7 +15,7 @@
 			"W": "+forward", "S": "+back", "A": "+moveleft", "D": "+moveright",
 			"Space": "+jump", "LControl": "+duck", "LShift": "+speed", "LAlt": "+walk",
 			"E": "+use", "V": "+noclip", "F": "+flashlight", "Q": "+spawnmenu", "C": "+context",
-			"Mouse1": "+attack", "Mouse2": "+attack2", "Mouse3": "+attack3", "R": "+reload", "G": "drop",
+			"Mouse1": "+attack", "Mouse2": "+attack2", "Mouse3": "+attack3", "R": "+reload", "G": "drop", "T": "ammo",
 			"Num1": "slot 1", "Num2": "slot 2", "Num3": "slot 3", "Num4": "slot 4", "Num5": "slot 5", "Num6": "slot 6", "Num7": "slot 7", "Num8": "slot 8", "Num9": "slot 9",
 			"left_hand": { "trigger": "+attack2", "a": "+duck", "b": "+flashlight" },
 			"right_hand": { "trigger": "+attack", "a": "+jump", "b": "+use" }

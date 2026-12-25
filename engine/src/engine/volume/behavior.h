@@ -114,6 +114,7 @@ namespace limen {
 			float armor = 0.0f; // of armour
 			float rate = 10.0f; // points a second
 			float reach = 2.0f; // metres from the user's eye, still using it
+			bool weapons = false; // a use fills its user's charged weapons at once, as often as it is used (System Shock 2's recharging station)
 			struct { limen::stl::string start, loop, deny; } sounds;
 
 			// runtime state, not properties

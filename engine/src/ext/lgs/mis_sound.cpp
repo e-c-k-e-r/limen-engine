@@ -38,14 +38,17 @@ namespace impl {
 			limen::stl::string tagName = tagMap.count(key->type) ? tagMap.at(key->type) : FMT_FORMAT("UnknownTag_{}", key->type);
 			limen::stl::string valueNames = "";
 
-			bool isEnum = false;
+			// its values: an enum's, up to eight, the slots unused 255 (0 is one: Event's Shoot); else an integer range (WeaponMode, Damage), two
+			// small numbers, no byte 255
+			bool unused = false;
 			for (int v = 0; v < 8; ++v) {
-				if (key->aEnum[v] == 255) isEnum = true;
+				if (key->aEnum[v] == 255) unused = true;
 			}
+			const bool ranged = !unused && 0 <= key->minVal && key->minVal <= key->maxVal && key->maxVal < 65536;
 
-			if (isEnum || valueMap.count(key->aEnum[0])) {
+			if (!ranged) {
 				for (int v = 0; v < 8; ++v) {
-					if (key->aEnum[v] != 255 && key->aEnum[v] != 0) {
+					if (key->aEnum[v] != 255) {
 						if (!valueNames.empty()) valueNames += "|";
 						valueNames += valueMap.count(key->aEnum[v]) ? valueMap.at(key->aEnum[v]) : TO_STRING(key->aEnum[v]);
 					}

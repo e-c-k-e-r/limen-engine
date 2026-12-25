@@ -43,6 +43,10 @@ namespace {
 			return e;
 		}
 		limen::Object& item( const char* name, const limen::stl::string& settings ) { return make( name, FMT_FORMAT( R"("item": {{ {} }})", settings ), { "ItemBehavior" } ); }
+		// the engine took it to free (queued for deletion: a used item's last): the bench lets go of it
+		void gone( limen::Object& e ) {
+			for ( auto it = entities.begin(); it != entities.end(); ++it ) if ( it->get() == &e ) { limen::io::detach( e ); it->release(); entities.erase( it ); return; }
+		}
 		limen::Object& holder( const char* name, const limen::stl::string& settings, bool health = false ) {
 			auto& e = make( name, FMT_FORMAT( R"("inventory": {{ {} }}{})", settings, health ? R"(, "health": { "health": 10 })" : "" ), health ? std::initializer_list<const char*>{ "HealthBehavior", "InventoryBehavior" } : std::initializer_list<const char*>{ "InventoryBehavior" } );
 			limen::io::tick( *state );
@@ -258,4 +262,66 @@ TEST(Inventory_AChargedTriggerFiresAsItsChargeIsDone, {
 	limen::inventory::select( player, -1 );
 	EXPECT_FALSE( m.run.charged > 0.0 );
 	EXPECT_EQ( limen::weapon::clip( gun, 1 ), 1 );
+})
+
+// a used item does what it does and is one less: health (none used at full health), all of it, the emptiest charged weapon's charge (none used
+// with none to fill); a charger of weapons fills them all
+TEST(Inventory_AUseHealsOrChargesAndIsOneLess, {
+	Bench b( 0x1A70000B );
+	auto& player = b.holder( "player", R"("takes": true)", true ); // (10 health)
+	auto& health = player.getComponent<limen::HealthBehavior::State>();
+	auto& hypo = b.item( "hypo", R"("slot": 8, "kind": "MedPatch", "count": 2, "stack": 99, "use": { "heal": 3 })" );
+	auto& kit = b.item( "kit", R"("slot": 8, "kind": "MedicalKit", "use": { "full": true })" );
+	auto& battery = b.item( "battery", R"("slot": 9, "kind": "Battery", "use": { "charge": 1 })" );
+	auto& laser = b.make( "laser", R"("item": { "slot": 3, "kind": "laser" }, "weapon": { "primary": { "kind": "projectile", "clip": 10, "rate": 0.1 }, "deploy": 0 })", { "ItemBehavior", "WeaponBehavior" } );
+	for ( auto* item : { &hypo, &kit, &battery, &laser } ) limen::inventory::give( player, *item );
+	EXPECT_FALSE( limen::inventory::use( player, hypo ) ); // (full health)
+	EXPECT_EQ( of( hypo ).count, (uint32_t) 2 );
+	limen::damage::apply( player, 6.0f );
+	EXPECT_TRUE( limen::inventory::use( player, hypo ) );
+	EXPECT_NEAR( health.health, 7.0f, 1.0e-4f );
+	EXPECT_EQ( of( hypo ).count, (uint32_t) 1 );
+	EXPECT_TRUE( limen::inventory::use( player, kit ) );
+	EXPECT_NEAR( health.health, 10.0f, 1.0e-4f );
+	EXPECT_TRUE( limen::inventory::holderOf( kit ) == nullptr ); // (its last: gone)
+	b.gone( kit );
+	EXPECT_NEAR( limen::weapon::charged( laser ), 1.0f, 1.0e-4f );
+	EXPECT_FALSE( limen::inventory::use( player, battery ) ); // (nothing to charge)
+	laser.getComponent<limen::WeaponBehavior::State>().run.clip[0] = 2;
+	EXPECT_TRUE( limen::inventory::use( player, battery ) );
+	EXPECT_EQ( limen::weapon::clip( laser ), 10 );
+	EXPECT_TRUE( limen::inventory::holderOf( battery ) == nullptr );
+	b.gone( battery );
+	// a charger of weapons
+	auto& station = b.make( "station", R"("charger": { "weapons": true })", {} );
+	limen::instantiator::attach( "ChargerBehavior", station );
+	limen::ChargerBehavior::initialize( station );
+	laser.getComponent<limen::WeaponBehavior::State>().run.clip[0] = 0;
+	limen::io::use( station, player.uid() );
+	limen::io::tick( *b.state );
+	EXPECT_EQ( limen::weapon::clip( laser ), 10 );
+})
+
+// a weapon's other ammo: switched to, its clip's rounds go back to its holder and it is filled with the other's; its damage the other's; a kind its
+// holder has none of is passed over
+TEST(Inventory_AnotherAmmoIsSwitchedToAndItsRoundsGoBack, {
+	Bench b( 0x1A70000C );
+	auto& player = b.holder( "player", R"("takes": true)" );
+	auto& standard = b.item( "standard", R"("count": 10, "stack": 99, "kind": "StdClip")" );
+	auto& ap = b.item( "ap", R"("count": 4, "stack": 99, "kind": "APClip")" );
+	auto& gun = b.make( "gun", R"("item": { "slot": 2, "kind": "pistol" }, "weapon": { "primary": { "kind": "hitscan", "damage": 4, "clip": 3, "ammo": "StdClip", "alternates": [ "HEClip", "APClip" ], "alternateDamage": [ 9, 6 ] }, "reload": 1, "deploy": 0 })", { "ItemBehavior", "WeaponBehavior" } );
+	for ( auto* item : { &standard, &ap, &gun } ) limen::inventory::give( player, *item );
+	auto& m = gun.getComponent<limen::WeaponBehavior::State>();
+	EXPECT_EQ( limen::weapon::clip( gun ), 3 );
+	EXPECT_TRUE( limen::weapon::switchAmmo( gun ) ); // (HE none: AP)
+	EXPECT_EQ( limen::weapon::ammoKind( gun ), limen::stl::string( "APClip" ) );
+	EXPECT_EQ( limen::inventory::count( player, "StdClip" ), (uint32_t) 13 );
+	EXPECT_EQ( limen::weapon::clip( gun ), 0 );
+	m.run.loaded = 1.0e-9; // (its reload's time is up)
+	limen::WeaponBehavior::tick( gun );
+	EXPECT_EQ( limen::weapon::clip( gun ), 3 );
+	EXPECT_EQ( limen::inventory::count( player, "APClip" ), (uint32_t) 1 );
+	EXPECT_TRUE( limen::weapon::switchAmmo( gun ) ); // (back to its own)
+	EXPECT_EQ( limen::weapon::ammoKind( gun ), limen::stl::string( "StdClip" ) );
+	EXPECT_EQ( limen::inventory::count( player, "APClip" ), (uint32_t) 4 );
 })

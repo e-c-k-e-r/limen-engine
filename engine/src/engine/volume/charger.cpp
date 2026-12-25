@@ -13,6 +13,8 @@
 #include <limen/utils/time/time.h>
 #include <limen/utils/init/init.h>
 #include "../player/input/behavior.h"
+#include <limen/engine/inventory/inventory.h>
+#include <limen/engine/inventory/weapon.h>
 
 #include <algorithm>
 #include <cmath>
@@ -61,6 +63,14 @@ void limen::ChargerBehavior::initialize( limen::Object& self ) {
 		auto& self = e.as<limen::Object>();
 		auto& m = e.getComponent<State>();
 		auto* user = limen::Entity::find( msg.activator );
+		// its user's charged weapons, filled at once
+		if ( m.weapons ) {
+			bool filled = false;
+			if ( user ) for ( auto* item : limen::inventory::items( user->as<limen::Object>() ) ) filled = limen::weapon::charge( *item, 1.0f ) || filled;
+			const auto& sound = filled ? m.sounds.start : m.sounds.deny;
+			if ( !sound.empty() ) limen::sound::play( self, sound );
+			if ( filled || m.health + m.armor < 1.0f ) return; // (one that also gives health goes on to it)
+		}
 		if ( m.run.user ) return;
 		if ( !user || !::wants( m, *user ) ) { if ( !m.sounds.deny.empty() ) limen::sound::play( self, m.sounds.deny ); return; }
 		m.run.user = user->uid();
@@ -102,6 +112,7 @@ const limen::property::Table& limen::ChargerBehavior::State::properties() {
 		LIMEN_PROPERTY( armor, "charger.armor", "armour it has left to give" ).min( 0 ),
 		LIMEN_PROPERTY( rate, "charger.rate", "points a second" ).min( 0 ),
 		LIMEN_PROPERTY( reach, "charger.reach", "metres from the user's eye, still using it" ).min( 0 ),
+		LIMEN_PROPERTY( weapons, "charger.weapons", "a use fills its user's charged weapons (an energy gun's charge) at once" ),
 		LIMEN_PROPERTY( sounds.start, "charger.sounds.start", "as a use starts it" ),
 		LIMEN_PROPERTY( sounds.loop, "charger.sounds.loop", "while it gives, looped" ),
 		LIMEN_PROPERTY( sounds.deny, "charger.sounds.deny", "a use it has nothing for" ),

@@ -33,12 +33,19 @@ namespace {
 		}
 		return limen::transform::flatten( self.getComponent<pod::Transform<>>() ).position;
 	}
+	// what is touched is a thing, not a volume (a trigger, a Dark room's box): what it is in sets nothing off
+	limen::Entity* solid( size_t uid ) {
+		auto* other = limen::Entity::find( uid );
+		if ( !other || !other->hasComponent<pod::PhysicsBody>() ) return other;
+		const auto category = other->getComponent<pod::PhysicsBody>().collider.category;
+		return category == pod::Collider::CATEGORY_NONE || ( category & pod::Collider::CATEGORY_TRIGGER ) ? nullptr : other;
+	}
 	// something touches it but its owner
 	bool touched( limen::Object& self, const State& m ) {
 		if ( !self.hasComponent<pod::PhysicsBody>() ) return false;
 		const auto& body = self.getComponent<pod::PhysicsBody>();
 		if ( !body.world ) return false;
-		for ( const size_t uid : limen::physics::getTouching( body ) ) if ( uid != m.run.attacker && uid != self.uid() ) return true;
+		for ( const size_t uid : limen::physics::getTouching( body ) ) if ( uid != m.run.attacker && uid != self.uid() && ::solid( uid ) ) return true;
 		return false;
 	}
 
@@ -50,7 +57,8 @@ namespace {
 		auto touching = limen::physics::getTouching( body );
 		for ( const size_t uid : touching ) {
 			if ( uid == m.run.attacker || uid == self.uid() || std::find( m.run.touching.begin(), m.run.touching.end(), uid ) != m.run.touching.end() ) continue;
-			auto* other = limen::Entity::find( uid );
+			auto* other = ::solid( uid );
+			if ( !other ) continue;
 			const bool hurtable = other && other->hasComponent<limen::HealthBehavior::State>() && !other->getComponent<limen::HealthBehavior::State>().run.dead;
 			if ( hurtable && std::find( m.run.struck.begin(), m.run.struck.end(), uid ) == m.run.struck.end() ) {
 				m.run.struck.emplace_back( uid );
@@ -79,6 +87,13 @@ bool limen::ExplosiveBehavior::explode( limen::Object& self ) {
 		fire.seconds = m.sprite.seconds; fire.blend = limen::renderer::WorldSprite::ADDITIVE;
 		limen::effect::add( fire );
 	}
+	for ( const auto& each : m.rings ) {
+		if ( each.image.empty() || each.size <= 0.0f || each.seconds <= 0.0f ) continue;
+		limen::effect::Sprite ring;
+		ring.image = each.image; ring.at = at; ring.size = 0.2f; ring.grow = each.size; // (turned to the eye: Source's beam ring)
+		ring.seconds = each.seconds; ring.color = { 1, 1, 1, each.alpha }; ring.blend = limen::renderer::WorldSprite::ADDITIVE;
+		limen::effect::add( ring );
+	}
 	limen::damage::radius( at, m.radius, m.damage, m.kind, self.uid(), m.run.attacker ? m.run.attacker : self.uid(), &self );
 	limen::io::fire( self, "OnExplode", {}, m.run.attacker );
 	if ( m.gone ) self.queueDeletion();
@@ -106,8 +121,14 @@ void limen::ExplosiveBehavior::tick( limen::Object& self ) {
 	const bool burnt = m.fuse > 0.0f && limen::time::current - m.run.since >= m.fuse;
 	if ( dead || burnt || ( m.contact && ::touched( self, m ) ) ) { explode( self ); return; }
 	if ( m.strike.damage > 0.0f ) ::strike( self, m );
+	// its speed held: what it bounces off turns it, not slows it
+	if ( m.speed > 0.0f && this->hasComponent<pod::PhysicsBody>() ) {
+		auto& body = this->getComponent<pod::PhysicsBody>();
+		const float now = limen::vector::norm( body.velocity );
+		if ( body.world && now > 1.0e-3f && std::abs( now - m.speed ) > 1.0e-3f ) limen::physics::setVelocity( body, body.velocity * ( m.speed / now ) );
+	}
 	// nothing to wait on: it sleeps until it dies (its health wakes it) or is told
-	if ( m.fuse <= 0.0f && !m.contact && m.strike.damage <= 0.0f ) this->sleepAt( limen::scene::SLEEP_MOVER, token );
+	if ( m.fuse <= 0.0f && !m.contact && m.strike.damage <= 0.0f && m.speed <= 0.0f ) this->sleepAt( limen::scene::SLEEP_MOVER, token );
 }
 static limen::init::Registration ExplosiveBehaviorSleeper( []{ limen::scene::registerSleeper( &limen::ExplosiveBehavior::tick, limen::scene::SLEEP_MOVER ); } );
 void limen::ExplosiveBehavior::render( limen::Object& self ) {}
@@ -128,10 +149,22 @@ const limen::property::Table& limen::ExplosiveBehavior::State::properties() {
 		LIMEN_PROPERTY( sprite.image, "explosive.sprite.image", "its fire, a picture (a sprite's frames), added to what is behind" ).file(),
 		LIMEN_PROPERTY( sprite.size, "explosive.sprite.size", "its fire's size, metres across; 0 from its radius" ).min( 0 ),
 		LIMEN_PROPERTY( sprite.seconds, "explosive.sprite.seconds", "how long its fire shows" ).min( 0 ),
+		LIMEN_PROPERTY( rings, "explosive.rings", "its shock rings, each a picture turned to the eye, spreading as it fades: image, size (metres across), seconds, alpha" ),
+		LIMEN_PROPERTY( speed, "explosive.speed", "its speed held as it bounces, m/s; 0 its own" ).min( 0 ),
 		LIMEN_PROPERTY( strike.damage, "explosive.strike.damage", "until it goes off: damage to each thing with health it touches, once; 0 none" ).min( 0 ),
 		LIMEN_PROPERTY( strike.kind, "explosive.strike.kind", "its strike's damage's kinds (limen::damage bits)" ),
 		LIMEN_PROPERTY( strike.sound, "explosive.strike.sound", "heard where it strikes something" ),
 		LIMEN_PROPERTY( strike.bounce, "explosive.strike.bounce", "heard as it touches anything it does not strike" ),
+	} );
+	return table;
+}
+const limen::property::Table& limen::ExplosiveBehavior::State::Ring::properties() {
+	using Self = limen::ExplosiveBehavior::State::Ring;
+	static const auto table = limen::property::table<Self>( "explosive ring", {
+		LIMEN_PROPERTY( image, "image", "a picture, added to what is behind" ).file(),
+		LIMEN_PROPERTY( size, "size", "how far it spreads, metres across" ).min( 0 ),
+		LIMEN_PROPERTY( seconds, "seconds", "how long it spreads and fades" ).min( 0 ),
+		LIMEN_PROPERTY( alpha, "alpha", "how bright" ).min( 0 ),
 	} );
 	return table;
 }
