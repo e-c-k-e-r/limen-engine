@@ -68,7 +68,8 @@ namespace ext {
 			};
 			std::optional<Weapon> weapon;
 			// what can be hurt (HitPoints): its health, and how much of each kind of damage it takes (its vulnerability's receptrons: limen::damage names)
-			struct Vitals { float health = 0; limen::stl::unordered_map<limen::stl::string, float> takes; limen::stl::string death; }; // death: its dying clip
+			// death: its dying clip; corpses: what it leaves as it dies (Corpse links' archetypes: a robot's explosion, a turret's wreck)
+			struct Vitals { float health = 0; limen::stl::unordered_map<limen::stl::string, float> takes; limen::stl::string death; limen::stl::vector<int32_t> corpses; };
 			std::optional<Vitals> vitals;
 			// what stacks (StackCount): its kind, what it stacks with (CombineType: StdClip, nanite, MedicalKit; a clip without one its family's, those a
 			// gun's projectiles take alike), and how many it is (a clip's rounds)

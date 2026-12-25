@@ -10,9 +10,14 @@
 #include <limen/ext/json/json.h>
 #include <limen/utils/tests/tests.h>
 #include <limen/utils/io/fmt.h>
+#include <limen/utils/io/file.h>
+#include <limen/utils/io/vfs.h>
+#include <limen/utils/math/quaternion.h>
+#include <limen/engine/damage/damage.h>
 
 #include <algorithm>
 #include <memory>
+#include <filesystem>
 
 namespace {
 	ext::json::Value json( const limen::stl::string& text ) { ext::json::Value v; ext::json::decode( v, text ); return v; }
@@ -143,3 +148,32 @@ TEST(Breakable_ARecordKeepsThatItIsBroken, {
 	b.send( again, "Break" );
 	EXPECT_EQ( b.count( "OnBreak" ), (size_t) 1 );
 })
+
+// what it leaves is made where it breaks, turned as it was, once (a wreck, an explosion)
+#if !LIMEN_ENV_DREAMCAST
+TEST_WHEN(Breakable_LeavesWhatItSaysWhereItBreaks, limen::unit_test::writable(), {
+	const limen::stl::string file = "user://tmp/breakable_test/wreck.json";
+	EXPECT_TRUE( limen::vfs::mkdir( "user://tmp/breakable_test" ) );
+	const limen::stl::string text = R"({ "name": "wreck" })";
+	limen::io::write( file, limen::stl::vector<uint8_t>( text.begin(), text.end() ) );
+	Bench b( 0x42520004 );
+	auto& crate = b.make( "crate", FMT_FORMAT( R"({{ "io": {{ "name": "crate" }}, "health": {{ "health": 5 }}, "breakable": {{ "leaves": [ "{}" ] }} }})", file ), { "HealthBehavior", "BreakableBehavior" } );
+	auto& transform = crate.getComponent<pod::Transform<>>();
+	transform.position = { 1, 2, 3 };
+	transform.orientation = limen::quaternion::axisAngle( pod::Vector3f{ 0, 1, 0 }, 0.5f );
+	const auto wrecks = [&]() { limen::stl::vector<limen::Entity*> out; for ( auto* child : crate.getChildren() ) if ( child && child->name() == "wreck" ) out.emplace_back( child ); return out; };
+	EXPECT_TRUE( wrecks().empty() );
+	limen::damage::apply( crate, 10.0f );
+	const auto made = wrecks();
+	EXPECT_EQ( made.size(), (size_t) 1 ); // (no scene above it: made under it)
+	if ( made.size() == 1 ) {
+		const auto& at = made[0]->getComponent<pod::Transform<>>();
+		EXPECT_NEAR( at.position.y, 2.0f, 1.0e-5f ); EXPECT_NEAR( at.position.z, 3.0f, 1.0e-5f );
+		EXPECT_NEAR( at.orientation.y, transform.orientation.y, 1.0e-5f );
+		EXPECT_TRUE( limen::description::spawned( *made[0] ) );
+	}
+	b.send( crate, "Break" );
+	EXPECT_EQ( wrecks().size(), (size_t) 1 ); // broken once
+	std::filesystem::remove_all( limen::vfs::resolveBase( "user://tmp/breakable_test" ).c_str() );
+})
+#endif

@@ -362,8 +362,8 @@ namespace impl {
 					LIMEN_MSG_DEBUG_IN( Asset, "Creature {} ({}): posed from {}, {} rotations, {}", objectID, builder.draft().name, hasCretPose ? "a motion" : "what the mission saved", rotations.size(), meshPath );
 					impl::buildCreature( import, (int32_t) nodeID, ctx.skeletons.at( meshPath ), rotations );
 					if ( !idle.empty() && !clip.rotations.empty() ) impl::playCreature( import, (int32_t) nodeID, ctx.skeletons.at( meshPath ), clip, idle, (float) ( objectID % 97 ) * 0.173f );
-					// one that can die: its death, the game's for its tags and Crumple, Die (aideath.cpp), falling as the motion moves its root
-					if ( object.vitals && hasSaved ) {
+					// one that can die and leaves nothing: its death, the game's for its tags and Crumple, Die (aideath.cpp), falling as the motion moves its root
+					if ( object.vitals && object.vitals->corpses.empty() && hasSaved ) {
 						limen::stl::string tags, death;
 						impl::MotionClip dying;
 						ctx.findInheritedProperty( objectID, ctx.properties.motActorTags, tags );

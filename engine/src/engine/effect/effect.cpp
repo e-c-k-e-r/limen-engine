@@ -29,9 +29,13 @@ namespace {
 		auto& picture = ::pictures[file];
 		if ( picture.tried ) return picture.frames.empty() ? nullptr : &picture;
 		picture.tried = true;
-		auto payload = limen::asset::resolveToPayload( file, "" );
+		// (`file#selector`: a part its importer reads alone, a Dark bitmap animation's frames; kept under the whole name)
+		const size_t hash = file.find( '#' );
+		auto payload = limen::asset::resolveToPayload( hash == limen::stl::string::npos ? file : file.substr( 0, hash ), "" );
+		if ( hash != limen::stl::string::npos ) payload.selector = file.substr( hash + 1 );
 		payload.type = limen::asset::Type::IMAGE;
-		const auto loaded = limen::asset::load( payload );
+		auto loaded = limen::asset::load( payload );
+		if ( !loaded.empty() && !payload.selector.empty() ) loaded += "#" + payload.selector;
 		if ( loaded.empty() || !limen::asset::has( loaded ) ) { LIMEN_MSG_WARNING( "effect: no picture at {}", file ); return nullptr; }
 		const auto& image = limen::asset::get<pod::Image>( loaded );
 		// its frames, one after another in its pixels (a VTF's)

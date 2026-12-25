@@ -8,6 +8,8 @@
 #include <limen/engine/damage/damage.h>
 #include <limen/ext/json/json.h>
 #include <limen/ext/lgs/bin.h>
+#include <limen/ext/lgs/pcx.h>
+#include <limen/utils/io/file.h>
 
 #include <algorithm>
 #include <climits>
@@ -129,6 +131,8 @@ void impl::bindWeapon( impl::DarkContext& ctx, int32_t objectID, ext::lgs::DarkO
 			if ( coeff == ctx.receptronDamage.end() || kind.empty() || coeff->second < 0.0f || vitals.takes.count( kind ) ) continue;
 			vitals.takes[kind] = coeff->second;
 		}
+		// what it leaves as it dies (a robot its explosion, a turret its wreck): its line's nearest Corpse links
+		if ( const auto* corpses = ::firstOf( line, w.corpses ) ) vitals.corpses = *corpses;
 	}
 	// what stacks: ammo (what a projectile is fed from) by its kind, else what has a StackCount by what it stacks with
 	for ( const int32_t id : line ) if ( w.fed.count( id ) ) { object.stack = ext::lgs::DarkObject::Stack{ ::kindOf( ctx, id ), ::stackOf( ctx, objectID ) }; break; }
@@ -301,6 +305,67 @@ limen::stl::string impl::projectileDescription( impl::DarkContext& ctx, int32_t 
 	}
 	limen::stl::string tags;
 	if ( corpse && ctx.findInheritedProperty( corpse, ctx.properties.classTag, tags ) && !tags.empty() ) b.set( "explosive.sound", "tags:" + tags + ", Event Create" ); // (exp_std: Event Create, ExplosionType ExpStd)
+	return ext::json::encode( limen::description::toJson( b.build() ) );
+}
+
+limen::stl::string impl::corpseDescription( impl::DarkContext& ctx, int32_t id ) {
+	::indexLinks( ctx );
+	// one that is nothing itself and sends out one thing once (a Delayed Explosion: DebrisExp, 75 ms on): that one, that much later
+	float delay = 0.0f;
+	limen::stl::string model;
+	for ( int32_t hop = 0; hop < 4; ++hop ) {
+		impl::PropertyTweqEmit emit{};
+		if ( ctx.findInheritedProperty( id, ctx.modelNames, model ) && !model.empty() ) break;
+		if ( !ctx.findInheritedProperty( id, ctx.properties.tweqEmit, emit ) || emit.frames != 1 ) break;
+		const limen::stl::string emittee( emit.emittee, strnlen( emit.emittee, sizeof( emit.emittee ) ) );
+		int32_t next = 0;
+		for ( const auto& [ other, named ] : ctx.archetypes ) if ( other < 0 && named == emittee ) { next = other; break; }
+		if ( !next ) break;
+		delay += emit.base.rate * 0.001f;
+		id = next;
+	}
+	if ( model.empty() ) return "";
+	model = limen::string::lowercase( model );
+	limen::description::Builder b;
+	b.name( ::nameOf( ctx, id ) );
+	// a bitmap animation (an explosion): it goes off as it is made, its frames over its seconds (16 texels a foot, as its scale tweq grows it: objshape.cpp),
+	// its sound, its stimulus' damage; then it is gone
+	size_t frames = 0;
+	pod::Vector2ui pixels = {};
+	if ( ext::lgs::frameInfo( "OBJ://" + model + ".pcx", frames, pixels ) ) {
+		impl::PropertyFrameAnimation animation{};
+		impl::PropertyTweqScale scale{};
+		const float fps = ctx.findInheritedProperty( id, ctx.properties.frameAnimation, animation ) && animation.fps > 0.0f ? animation.fps : 10.0f;
+		const float grown = ctx.findInheritedProperty( id, ctx.properties.tweqScale, scale ) && scale.axes[0].z > 0.0f ? scale.axes[0].z : 1.0f;
+		float radius = 0.0f;
+		const float damage = ::intensityOf( ctx, id, &radius );
+		b.behavior( "ExplosiveBehavior" );
+		b.set( "explosive.damage", damage );
+		if ( const uint32_t kind = ::hurtsOf( ctx, id ) ) b.set( "explosive.kind", kind );
+		b.set( "explosive.radius", radius * impl::darkToMeters );
+		b.set( "explosive.fuse", std::max( 0.01f, delay ) );
+		b.set( "explosive.gone", true );
+		b.set( "explosive.flash", 100.0f );
+		b.set( "explosive.sprite.image", "OBJ://" + model + ".pcx#frames" );
+		b.set( "explosive.sprite.size", (float) std::max( pixels.x, pixels.y ) / 16.0f * grown * impl::darkToMeters );
+		b.set( "explosive.sprite.seconds", (float) frames / fps );
+		limen::stl::string tags;
+		if ( ctx.findInheritedProperty( id, ctx.properties.classTag, tags ) && !tags.empty() ) b.set( "explosive.sound", "tags:" + tags + ", Event Create" ); // (exp_he_debris)
+		return ext::json::encode( limen::description::toJson( b.build() ) );
+	}
+	// a wreck: its model, a box of it that falls (its PhysAttr's mass and gravity)
+	const auto file = "OBJ://" + model + ".bin";
+	ext::lgs::BinInfo info;
+	if ( !ext::lgs::binInfo( file, info ) ) return "";
+	b.asset( file ).set( "graph.key", file );
+	impl::PropertyPhysAttr attr{};
+	const bool attributed = ctx.findInheritedProperty( id, ctx.properties.physAttr, attr );
+	b.set( "physics.type", limen::stl::string( "obb" ) );
+	b.set( "physics.center", ( info.min + info.max ) * 0.5f );
+	b.set( "physics.extent", limen::vector::max( ( info.max - info.min ) * 0.5f, pod::Vector3f{ 0.02f, 0.02f, 0.02f } ) );
+	b.set( "physics.mass", attributed && attr.mass > 0.0f ? attr.mass : 1.0f );
+	b.set( "physics.gravity", pod::Vector3f{ 0.0f, -impl::darkGravity * ( attributed ? attr.gravity : 100.0f ), 0.0f } ); // (hundredths)
+	if ( attributed ) b.set( "physics.friction", attr.base_friction ).set( "physics.restitution", attr.elasticity );
 	return ext::json::encode( limen::description::toJson( b.build() ) );
 }
 #endif

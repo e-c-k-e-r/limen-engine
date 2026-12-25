@@ -262,6 +262,15 @@ namespace impl {
 	// P$CfgTweqDe (sTweqBaseConfig): its type, curve, animation and misc flags, a pad, then its rate, milliseconds until it is gone
 	struct PropertyTweqDelete { uint8_t type, curve, animation, misc; uint16_t pad, rate; };
 	static_assert( sizeof( PropertyTweqDelete ) == 8, "CfgTweqDelete is 8 bytes in the files" );
+	// CfgTweqEmit: after its rate (ms) an emittee, up to `frames` of them, sent at `velocity` (feet a second) (tweqbase.h sTweqEmitterConfig)
+	struct PropertyTweqEmit { PropertyTweqDelete base; int32_t frames; char emittee[16]; pod::Vector3f velocity, random; };
+	static_assert( sizeof( PropertyTweqEmit ) == 52, "CfgTweqEmit is 52 bytes in the files" );
+	// CfgTweqScale: its scale by axis, each a rate, its low and its high (sTweqVectorConfig)
+	struct PropertyTweqScale { PropertyTweqDelete base; pod::Vector3f axes[3]; uint8_t primary, pad[3]; };
+	static_assert( sizeof( PropertyTweqScale ) == 48, "CfgTweqScale is 48 bytes in the files" );
+	// FrameAniConfig: a bitmap animation's frames a second
+	struct PropertyFrameAnimation { float fps; uint8_t clamp, bounce, kill, pad; };
+	static_assert( sizeof( PropertyFrameAnimation ) == 8, "FrameAniConfig is 8 bytes in the files" );
 
 	struct PropertyFrobInfo {
 		uint32_t world_action;
@@ -586,6 +595,9 @@ namespace impl {
 			limen::stl::unordered_map<int32_t, pod::Vector3f> initialVelocity; // P$PhysInitV: what it is launched at, the game's units a second (forward first)
 			limen::stl::unordered_map<int32_t, int32_t> collision; // P$Collision: as it hits (1 bounce, 2 destroyed, 4 slain: its corpse made)
 			limen::stl::unordered_map<int32_t, PropertyTweqDelete> tweqDelete; // P$CfgTweqDe: slain after its rate, milliseconds
+			limen::stl::unordered_map<int32_t, PropertyTweqEmit> tweqEmit; // P$CfgTweqEm: what it sends out (a Delayed Explosion its DebrisExp, a turret's wreck its top)
+			limen::stl::unordered_map<int32_t, PropertyTweqScale> tweqScale; // P$CfgTweqSc: how it grows (an explosion's sprite: twice)
+			limen::stl::unordered_map<int32_t, PropertyFrameAnimation> frameAnimation; // P$FrameAniC: a bitmap animation's rate
 			limen::stl::unordered_map<int32_t, PropertyPhysType> physType;
 			limen::stl::unordered_map<int32_t, PropertyPhysAttr> physAttr;
 			limen::stl::unordered_map<int32_t, PropertyPhysDims> physDims;
@@ -727,6 +739,8 @@ namespace impl {
 	uint32_t damageKindOf( const impl::DarkContext& ctx, int32_t stimulus );
 	// a projectile archetype as a description (dark-object://<id>.json), JSON text; "" none (mis_weapons.cpp)
 	limen::stl::string projectileDescription( impl::DarkContext& ctx, int32_t id );
+	// what something leaves as it breaks or dies (a Corpse link's archetype) as a description, "" none (dark-object://corpse/<id>.json)
+	limen::stl::string corpseDescription( impl::DarkContext& ctx, int32_t id );
 	void parseCreatures( impl::DarkContext& ctx, const impl::DarkDBInvItem& item );
 	int32_t actorOfCreature( int32_t type ); // the database's actor for a creature type
 
