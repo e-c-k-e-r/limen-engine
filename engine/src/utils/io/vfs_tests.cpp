@@ -1,5 +1,6 @@
 // The virtual file system's directories (`test Vfs`)
 #include <limen/utils/io/file.h>
+#include <limen/utils/init/init.h>
 #include <limen/utils/tests/tests.h>
 
 TEST(Io_DirectoryOfAName, {
@@ -96,5 +97,18 @@ TEST_WHEN(Vfs_AnOverlayAnswersForItsFilesAndTakesNoWrite, limen::unit_test::writ
 	}
 	EXPECT_FALSE( limen::vfs::exists( "data://zz_overlay_only.json" ) );
 	std::filesystem::remove_all( limen::vfs::resolveBase( over ).c_str() );
+})
+
+// a mount says what mounted it (an addon's service, as its library's mountAll runs): the add-on a file is served by
+TEST(Vfs_AMountSaysWhatMountedIt, {
+	limen::vfs::Mount mounted;
+	limen::init::Service service( "test:Vfs.Owner" );
+	service.add( [&]{ mounted = limen::vfs::mount( limen::vfs::createDiskMount( "zzowned://" + limen::vfs::resolveBase( "data://" ), 300 ) ); }, [&]{ limen::vfs::unmount( mounted ); } );
+	const auto handle = limen::init::install( std::move( service ) );
+	EXPECT_EQ( limen::vfs::ownerOf( "zzowned://scenes/dctest/scene.json" ), handle.id );
+	EXPECT_EQ( limen::vfs::ownerOf( "data://scenes/dctest/scene.json" ), (uint64_t) 0 ); // (the engine's)
+	EXPECT_EQ( limen::vfs::ownerOf( "zzowned://no/such/file" ), (uint64_t) 0 );
+	EXPECT_TRUE( limen::init::remove( handle ) );
+	EXPECT_FALSE( limen::vfs::exists( "zzowned://scenes/dctest/scene.json" ) );
 })
 #endif

@@ -6,6 +6,7 @@
 #include <limen/utils/module/module.h>
 #include <limen/utils/io/file.h>
 #include <limen/utils/io/vfs.h>
+#include <limen/engine/asset/asset.h>
 #include <limen/utils/io/fmt.h>
 #include <limen/utils/io/console.h>
 #if LIMEN_ENV_DREAMCAST
@@ -107,7 +108,7 @@ namespace {
 		bool started = false; // limen::addon::initialize has run: one loaded or enabled after is initialized then
 		bool busy = false; // an addon is being changed (its script may run): another change meanwhile is refused
 		limen::stl::string refused; // why the last change was refused
-		uint64_t nextToken = 1;
+		uint64_t nextToken = 1ull << 48; // (apart from the init services' ids: an owner is one or the other, limen::addon::mountOf)
 		limen::stl::vector<Entry> entries;
 		limen::stl::vector<Loaded> loaded;
 		limen::stl::vector<limen::stl::string> linked; // natives built into the engine: their folders are content
@@ -645,6 +646,19 @@ limen::stl::vector<pod::Addon> limen::addon::list() {
 	return out;
 }
 
+namespace {
+	// the loaded native add-on of an owner (its library's claim, or its service's handle); "" none
+	limen::stl::string ownedBy( uint64_t owner ) {
+		if ( !owner ) return "";
+		for ( const auto& item : registry().loaded ) if ( item.kind == Kind::NATIVE && ( owner == item.token || owner == item.handle.id ) ) return item.name;
+		return "";
+	}
+}
+limen::stl::string limen::addon::mountOf( const limen::stl::string& uri ) { return ::ownedBy( limen::vfs::ownerOf( uri ) ); }
+limen::stl::string limen::addon::readerOf( const limen::stl::string& uri ) {
+	const auto* loader = limen::asset::loaderOf( uri );
+	return loader ? ::ownedBy( loader->owner ) : "";
+}
 void limen::addon::linked( const limen::stl::string& name ) {
 	auto& linked = registry().linked;
 	if ( std::find( linked.begin(), linked.end(), name ) == linked.end() ) linked.emplace_back( name );

@@ -88,6 +88,19 @@ TEST(Init_RegistrationsMadeUnderAClaimAreCountedWhenTheyCannotBeUndone, {
 	EXPECT_EQ( installs, 2 );
 })
 
+// a module's statics run as its own as they install (what an addon's library registers says whose it is: a loader's, a mount's owner)
+TEST(Init_AClaimedRegistrationRunsAsItsOwner, {
+	constexpr uint64_t OWNER = 0x7e58;
+	uint64_t during = 0;
+	{
+		limen::init::claim( OWNER );
+		limen::init::Registration claimed( [&]{ during = limen::init::current().id; }, []{} );
+		limen::init::claim( 0 );
+		EXPECT_EQ( during, OWNER );
+	}
+	EXPECT_FALSE( limen::init::current().valid() );
+})
+
 // while a service's registration runs, it is the current one: a registry keeps whose entry is whose by it
 TEST(Init_TheServiceBeingInstalledIsCurrent, {
 	uint64_t during = 0, undoing = 0;

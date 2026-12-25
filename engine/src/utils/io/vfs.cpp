@@ -3,6 +3,7 @@
 #endif
 #include <limen/utils/io/vfs.h>
 #include <limen/utils/io/file.h>
+#include <limen/utils/init/init.h>
 #include <limen/utils/string/ext.h>
 #include <limen/utils/string/hash.h>
 #include <limen/utils/math/hash.h>
@@ -573,6 +574,7 @@ limen::vfs::Mount limen::vfs::mount( const pod::Mount& mount, bool temp ) {
 	}
 
 	mounts.emplace_back( mount );
+	if ( !mounts.back().owner ) mounts.back().owner = limen::init::current().id; // (whose it is: an addon's, as it opens)
 	std::stable_sort( mounts.begin(), mounts.end(), [](const pod::Mount& a, const pod::Mount& b) {
 		return a.priority > b.priority;
 	});
@@ -918,6 +920,14 @@ limen::stl::string limen::vfs::resolveBase( const limen::stl::string& path ) {
 	return mount ? ::onDisk( *mount, relative ) : path;
 }
 
+uint64_t limen::vfs::ownerOf( const limen::stl::string& path ) {
+	limen::stl::string prefix, relative;
+	limen::io::splitUri(path, prefix, relative);
+	if ( auto* c = ::containerFor( prefix, relative ) ) return c->owner;
+	limen::vfs::Lock lock;
+	const auto* mount = ::mountOf( prefix, relative );
+	return mount && mount->exists && mount->exists( const_cast<pod::Mount&>( *mount ), relative ) ? mount->owner : 0;
+}
 int limen::vfs::priorityOf( const limen::stl::string& path ) {
 	limen::stl::string prefix, relative;
 	limen::io::splitUri(path, prefix, relative);

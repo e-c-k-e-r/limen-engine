@@ -44,6 +44,7 @@ namespace pod {
 		bool   (*readRanges)(pod::Mount&, const limen::stl::string&, const limen::stl::vector<pod::Range>&, limen::stl::vector<uint8_t>&) = nullptr;
 		// how a file is encoded when its name does not say ("json", "msgpack"; "": by its name)
 		limen::stl::string (*format)(pod::Mount&, const limen::stl::string&) = nullptr;
+		uint64_t owner = 0; // what mounted it: limen::init::current() as it was (an addon's library or its service), 0 the engine
 	};
 
 }
@@ -86,6 +87,8 @@ namespace limen {
 		// where a path is on disk, and whether it is (by the mount that has it, or, when none does yet, the first of its prefix)
 		limen::stl::string LIMEN_API resolveBase( const limen::stl::string& path );
 		bool LIMEN_API isPhysical( const limen::stl::string& path );
+		// what mounted where a path is read from (pod::Mount::owner), 0 the engine's or none
+		uint64_t LIMEN_API ownerOf( const limen::stl::string& path );
 		// the priority of the mount a path is read from (INT_MIN: none has it)
 		int LIMEN_API priorityOf( const limen::stl::string& path );
 

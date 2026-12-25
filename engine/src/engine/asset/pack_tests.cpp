@@ -283,6 +283,7 @@ TEST_WHEN(Pack_AManifestIsBytesInAPackAndJsonInAFolder, limen::unit_test::writab
 	limen::pack::Manifest manifest;
 	manifest.name = "office"; manifest.scene = "scene.json"; manifest.root = "graph.json"; manifest.size = { 2, 3 };
 	manifest.dtex = { "albedo:RGB565" };
+	manifest.addons = { "dark", "source" }; // (an export read through add-ons: loading it needs them on)
 	const limen::stl::string file = "user://tmp/manifest_test.pack";
 	limen::pack::Writer writer;
 	writer.add( "pack.json", limen::pack::bytesOf( manifest ), limen::pack::Format::NATIVE );
@@ -291,6 +292,7 @@ TEST_WHEN(Pack_AManifestIsBytesInAPackAndJsonInAFolder, limen::unit_test::writab
 	EXPECT_TRUE( limen::pack::manifestOf( file, read ) );
 	EXPECT_TRUE( read.name == "office" && read.scene == "scene.json" && read.root == "graph.json" );
 	EXPECT_TRUE( read.size.x == 2 && read.size.y == 3 && read.dtex.size() == 1 && read.dtex[0] == "albedo:RGB565" );
+	EXPECT_TRUE( read.addons.size() == 2 && read.addons[0] == "dark" && read.addons[1] == "source" );
 	std::filesystem::remove( limen::vfs::resolveBase( file ).c_str() );
 	const limen::stl::string folder = "user://tmp/manifest_test";
 	limen::io::mkdir( folder );
@@ -298,6 +300,7 @@ TEST_WHEN(Pack_AManifestIsBytesInAPackAndJsonInAFolder, limen::unit_test::writab
 	limen::io::write( folder + "/pack.json", text.data(), text.size() );
 	limen::pack::Manifest unpacked;
 	EXPECT_TRUE( limen::pack::manifestOf( folder, unpacked ) && unpacked.scene == "scene.json" && unpacked.size.y == 3 );
+	EXPECT_TRUE( unpacked.addons.size() == 2 && unpacked.addons[1] == "source" );
 	std::filesystem::remove_all( limen::vfs::resolveBase( folder ).c_str() );
 })
 // a pack unpacks into its folder, descriptions and manifest as JSON with sibling paths relative to them, and the folder packs back

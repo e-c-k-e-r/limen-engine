@@ -52,5 +52,9 @@ namespace limen {
 		// a native addon built into the engine (make GAMES_LINKED=1: the Source and Dark game modes): its library is never loaded, its folder is
 		// its content; said before the addons are found (a static registration of the linked code)
 		void LIMEN_API linked( const limen::stl::string& name );
+		// the add-on whose mount a file is read from (Source's valve-item://, Dark's dark-object://, a game's archives); "" the engine's or none
+		limen::stl::string LIMEN_API mountOf( const limen::stl::string& uri );
+		// the add-on whose loader reads a file (a .mdl, .vtf, .pcx); "" the engine's or none
+		limen::stl::string LIMEN_API readerOf( const limen::stl::string& uri );
 	}
 }

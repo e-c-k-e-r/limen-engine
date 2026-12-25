@@ -154,7 +154,7 @@ const limen::property::Table& limen::BreakableBehavior::State::properties() {
 		LIMEN_PROPERTY( scale, "breakable.scale", "impact damage scale (speed x mass)" ).min( 0 ),
 		LIMEN_PROPERTY( immediate, "breakable.immediate", "first impact breaks it" ),
 		LIMEN_PROPERTY( sound, "breakable.sound", "break sound (file, script:, schema:, tags:)" ).file(),
-		LIMEN_PROPERTY( leaves, "breakable.leaves", "what it leaves where it breaks: descriptions made there, turned as it was, moving as it moved" ),
+		LIMEN_PROPERTY( leaves, "breakable.leaves", "what it leaves where it breaks: descriptions made there, turned as it was, moving as it moved" ).file(),
 	} );
 	return table;
 }

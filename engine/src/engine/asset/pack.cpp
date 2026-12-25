@@ -870,6 +870,7 @@ const limen::property::Table& limen::pack::Manifest::properties() {
 		LIMEN_PROPERTY( time, "time", "a save's: when, seconds since 1970" ),
 		LIMEN_PROPERTY( size, "size", "a material's repeat, metres" ),
 		LIMEN_PROPERTY( dtex, "dtex", "a material's slots' Dreamcast formats" ),
+		LIMEN_PROPERTY( addons, "addons", "the add-ons it is read through: loading it needs them on" ),
 	} );
 	return table;
 }

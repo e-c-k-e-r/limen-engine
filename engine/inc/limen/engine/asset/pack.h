@@ -189,6 +189,7 @@ namespace limen {
 			uint64_t time = 0; // a save's: when, seconds since 1970
 			pod::Vector2f size = { 1, 1 }; // a material's repeat, metres
 			limen::stl::vector<limen::stl::string> dtex; // a material's slots' Dreamcast formats: <slot>:<format>
+			limen::stl::vector<limen::stl::string> addons; // the add-ons it is read through (their readers, what they serve): loading it needs them on
 			static const limen::property::Table& properties();
 		};
 		// a pack's, or a folder's; false: it has none
