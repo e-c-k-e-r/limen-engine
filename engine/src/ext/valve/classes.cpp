@@ -5,9 +5,11 @@
 #if LIMEN_USE_VALVE
 #include <limen/ext/valve/classes.h>
 #include <limen/ext/valve/common.h>
+#include <limen/ext/valve/items.h>
 #include <limen/engine/io/io.h>
 #include <limen/utils/string/ext.h>
 #include <limen/utils/math/quaternion.h>
+#include <limen/utils/renderer/backend.h>
 #include "../../engine/light/behavior.h"
 
 #include <algorithm>
@@ -183,7 +185,7 @@ bool ext::valve::describesClass( const limen::stl::string& classname ) {
 		|| classname.starts_with( "trigger_" ) || classname == "filter_activator_name" || classname == "filter_activator_class" || classname == "filter_multi"
 		|| classname == "func_tracktrain" || classname == "func_train" || classname == "path_track" || classname == "path_corner"
 		|| classname == "light" || classname == "light_spot" || classname == "light_dynamic" || classname == "light_environment" || classname == "ambient_generic"
-		|| classname == "func_breakable" || classname.starts_with( "prop_physics" );
+		|| classname == "func_breakable" || classname.starts_with( "prop_physics" ) || classname == "env_sprite" || classname == "env_glow";
 }
 
 bool ext::valve::describeClass( limen::graph::ImportContext& import, const pod::Node& node, Entity& keys, const pod::AABB* bounds, bool touched ) {
@@ -230,6 +232,28 @@ bool ext::valve::describeClass( limen::graph::ImportContext& import, const pod::
 		b.set( "ambientSound.pitchUnits", 0.01f );
 		b.behavior( "AmbientSoundBehavior" );
 		b.behavior( "AudioEmitterBehavior" );
+		return true;
+	}
+	// a sprite (env_sprite; env_glow its other name): its picture (a .spr is its material sprites/<name>.vmt), `scale` a texel's units, `rendercolor` and
+	// `renderamt` its colour and alpha, `framerate` its frames a second; rendermode 3, 5, 9 added to what is behind, 3 and 9 (glows) over what is in front
+	// of them while their middle is seen (Source's pixel visibility); on unless named without flag 1
+	if ( classname == "env_sprite" || classname == "env_glow" ) {
+		auto model = limen::string::lowercase( limen::string::replace( keys.text( "model" ), "\\", "/" ) );
+		if ( model.empty() ) return false;
+		if ( model.ends_with( ".spr" ) ) model = model.substr( 0, model.size() - 4 ) + ".vmt";
+		if ( !model.starts_with( "materials/" ) ) model = "materials/" + model;
+		const float scale = (float) keys.number( "scale", 1.0 );
+		pod::Vector4f color = { 1, 1, 1, std::clamp( (float) keys.number( "renderamt", 255.0 ) / 255.0f, 0.0f, 1.0f ) };
+		if ( const auto rgb = limen::string::split( keys.text( "rendercolor" ), " " ); rgb.size() >= 3 ) for ( size_t i = 0; i < 3; ++i ) color[i] = std::clamp( (float) std::atof( rgb[i].c_str() ) / 255.0f, 0.0f, 1.0f );
+		const int mode = (int) keys.number( "rendermode", 0.0 );
+		b.set( "sprite.image", "valve://" + model );
+		b.set( "sprite.texel", ( scale > 0.0f ? scale : 1.0f ) * units );
+		b.set( "sprite.color", color );
+		b.set( "sprite.fps", std::max( 0.0f, (float) keys.number( "framerate", 10.0 ) ) );
+		b.set( "sprite.blend", (uint8_t) ( mode == 3 || mode == 5 || mode == 9 ? limen::renderer::WorldSprite::ADDITIVE : limen::renderer::WorldSprite::ALPHA ) );
+		if ( mode == 3 || mode == 9 ) b.set( "sprite.glow", true );
+		b.set( "sprite.on", keys.text( "targetname" ).empty() || ( flags & 1 ) != 0 );
+		b.behavior( "SpriteBehavior" );
 		return true;
 	}
 	// breakables: health, none or flag 1 breaks only by Break; impacts hurt unless 0x400, 0x200 breaks on the first, scaled by physdamagescale
@@ -660,6 +684,28 @@ void ext::valve::describeEntity( limen::graph::ImportContext& import, int32_t in
 		keys.bodied = true;
 		if ( !keys.holdable ) { b.set( "holdable", mass > 0.0f && mass <= 35.0f && !preventPickup ); keys.holdable = true; } // a still prop's mass is 0
 	}
+	// a weapon or an item: an item of the inventory's, a body that moves, its model's mass (ext::valve::describeItem)
+	else if ( ( ext::valve::describesItem( classname ) || classname == "item_item_crate" ) && 0 <= node.mesh && node.mesh < (int32_t) import.model->meshes.size() ) {
+		const auto& model = keys.model;
+		b.set( "physics.type", limen::graph::colliderOf( *import.model, import.model->meshes[node.mesh] ).empty() ? "obb" : "hull" );
+		if ( model.centered ) { b.set( "physics.center", model.center ); b.set( "physics.offset", model.center ); }
+		b.set( "physics.mass", model.read && model.mass > 0.0f ? model.mass : 1.0f );
+		b.set( "physics.category", "dynamic" );
+		keys.bodied = keys.holdable = true;
+		if ( classname == "item_item_crate" ) ext::valve::describeCrate( b, keys.text( "ItemClass" ), (uint32_t) std::max( 1.0, keys.number( "ItemCount", 1.0 ) ) );
+		else ext::valve::describeItem( b, classname );
+	}
+	// a wall charger: still, its model's body (ext::valve::describeCharger)
+	else if ( ext::valve::describesCharger( classname ) && node.mesh >= 0 ) {
+		b.set( "physics.type", limen::graph::colliderOf( *import.model, import.model->meshes[node.mesh] ).empty() ? "mesh" : "hull" );
+		b.set( "physics.mass", 0.0f );
+		b.set( "physics.category", "static" );
+		keys.bodied = true;
+		ext::valve::describeCharger( b, classname, flags );
+	}
+	// what the player needs, chosen as it starts (ext::valve::resupplyFor)
+	// (a master, flag 2, only holds what others are to give: it makes nothing)
+	else if ( classname == "item_dynamic_resupply" ) { if ( !( flags & 2 ) ) b.behavior( "ResupplyBehavior" ); }
 	// one of the game's four characters
 	else if ( classname == "hostage_entity" ) fromAsset( "ent://hostage.json", FMT_FORMAT( "valve://models/characters/hostage_0{}.mdl", 1 + index % 4 ) );
 	// a ladder: a climbed volume, its medium from its brush, no body

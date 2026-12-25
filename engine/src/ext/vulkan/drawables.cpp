@@ -316,6 +316,7 @@ limen::renderer::DrawableId ext::vulkan::addDrawable( limen::renderer::SceneId s
 	graphic.descriptor.frontFace = state.clockwise ? ext::vulkan::enums::Face::CW : ext::vulkan::enums::Face::CCW;
 	graphic.descriptor.cullMode = ::cullOf( state.cull );
 	if ( state.sky ) graphic.descriptor.aux = 1;
+	else if ( state.view > 0.0f ) graphic.descriptor.aux = 2; // a view model: drawn last, nearest of all, with its own field of view
 	if ( state.forward ) graphic.descriptor.renderTarget = 1;
 	::attachShaders( *d, mesh );
 	::bindBuffers( *d, mesh );

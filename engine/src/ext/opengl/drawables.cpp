@@ -133,6 +133,7 @@ limen::renderer::DrawableId ext::opengl::addDrawable( limen::renderer::SceneId s
 	graphic.descriptor.frontFace = state.clockwise ? ext::opengl::enums::Face::CW : ext::opengl::enums::Face::CCW;
 	graphic.descriptor.cullMode = ::cullOf( state.cull );
 	if ( state.sky ) graphic.descriptor.aux = 1;
+	else if ( state.view > 0.0f ) { graphic.descriptor.aux = 2; graphic.view = state.view; } // a view model: nearest of all, with its own field of view
 	if ( state.forward ) graphic.descriptor.renderTarget = 1;
 	::bindTextures( *d );
 	graphic.material.metadata.autoInitializeUniformBuffers = false;

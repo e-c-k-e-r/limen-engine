@@ -72,6 +72,13 @@ namespace {
 	ext::opengl::CommandBuffer worldCommands;
 	pod::Matrix4f worldView = limen::matrix::identity(), worldProjection = limen::matrix::identity(); // the frame's eye's, which the draws point at
 	bool worldOverlaid = false;
+
+	// pictures in the world (limen::effect): their corners given, blended or added, drawn as world text is, before it
+	limen::stl::vector<FlatVertex> spriteVertices;
+	limen::stl::vector<uint32_t> spriteIndices;
+	ext::opengl::CommandBuffer spriteCommands;
+	pod::Matrix4f spriteView = limen::matrix::identity(), spriteProjection = limen::matrix::identity();
+	bool spritesOverlaid = false;
 }
 
 // debug lines and labels: scene graphics (labels as they are laid out, not turned to the eye)
@@ -179,6 +186,8 @@ void ext::opengl::destroyOverlay() {
 	::overlaid = false; ::flatVertices.clear(); ::flatIndices.clear();
 	if ( ::worldOverlaid ) ::worldCommands.destroy();
 	::worldOverlaid = false; ::worldVertices.clear(); ::worldIndices.clear();
+	if ( ::spritesOverlaid ) ::spriteCommands.destroy();
+	::spritesOverlaid = false; ::spriteVertices.clear(); ::spriteIndices.clear();
 	::debugLines.clear(); ::debugLabels.clear(); ::debugLinesNone = false; ::debugLabelsNone = true; ::debugBound = 0;
 	{
 		std::lock_guard<std::mutex> lock( ::texturesMutex );
@@ -330,6 +339,71 @@ void ext::opengl::worldText( const limen::renderer::WorldText& frame ) {
 		}
 	}
 	::worldCommands.end();
+}
+void ext::opengl::worldSprites( const limen::renderer::WorldSprites& frame ) {
+	if ( frame.sprites.empty() && !::spritesOverlaid ) return;
+	if ( !::gui || !::gui->device ) return;
+	if ( !::spritesOverlaid ) {
+		::spriteCommands.initialize( ext::opengl::device );
+		::gui->overlays.insert( ::gui->overlays.begin(), []{ ::spriteCommands.submit(); } );
+		::spritesOverlaid = true;
+		ext::opengl::states::rebuild = true;
+	}
+	::spriteView = frame.view;
+	::spriteProjection = frame.projection;
+	::spriteVertices.clear(); ::spriteIndices.clear();
+	struct Run { uint32_t first = 0, count = 0; limen::renderer::TextureId texture = 0; bool additive = false, depth = true; };
+	limen::stl::vector<Run> runs;
+	for ( const auto& sprite : frame.sprites ) {
+		if ( sprite.blend == limen::renderer::WorldSprite::MODULATE ) continue; // (fixed function blends no product: not drawn, rather than grey)
+		const bool additive = sprite.blend == limen::renderer::WorldSprite::ADDITIVE;
+		if ( runs.empty() || runs.back().texture != sprite.texture || runs.back().additive != additive || runs.back().depth != sprite.depth ) runs.emplace_back( Run{ (uint32_t) ::spriteIndices.size(), 0, sprite.texture, additive, sprite.depth } );
+		const pod::Vector2f uvs[4] = { { sprite.uv.x, sprite.uv.w }, { sprite.uv.x, sprite.uv.y }, { sprite.uv.z, sprite.uv.y }, { sprite.uv.z, sprite.uv.w } };
+		const uint32_t i = (uint32_t) ::spriteVertices.size();
+		for ( int k = 0; k < 4; ++k ) ::spriteVertices.emplace_back( FlatVertex{ sprite.corners[k], uvs[k], sprite.color } );
+		::spriteIndices.insert( ::spriteIndices.end(), { i, i + 1, i + 2, i, i + 2, i + 3 } );
+		runs.back().count += 6;
+	}
+	// recorded again each frame: their pointers are into the vertices above, kept until the next
+	::spriteCommands.start();
+	std::lock_guard<std::mutex> lock( ::texturesMutex );
+	if ( !runs.empty() ) {
+		ext::opengl::CommandBuffer::InfoDraw base = {};
+		base.type = ext::opengl::enums::Command::DRAW;
+		base.descriptor.depth.write = false;
+		base.descriptor.depth.min = 0.0f;
+		base.descriptor.depth.max = 1.0f;
+		base.descriptor.depth.operation = ext::opengl::enums::Compare::LESS_OR_EQUAL; // the command buffer flips it for reverse depth, as the scene's
+		base.descriptor.cullMode = ext::opengl::enums::CullMode::NONE;
+		base.descriptor.inputs.vertex.count = ::spriteVertices.size();
+		const auto attribute = []( const char* name, size_t components, size_t offset ) {
+			limen::Mesh::Attribute a;
+			a.descriptor.name = name; a.descriptor.components = components; a.descriptor.type = limen::renderer::enums::Type::FLOAT;
+			a.descriptor.size = components * sizeof( float ); a.descriptor.offset = offset;
+			a.stride = sizeof( FlatVertex ); a.length = ::spriteVertices.size() * sizeof( FlatVertex );
+			a.pointer = (uint8_t*) ::spriteVertices.data() + offset;
+			return a;
+		};
+		base.attributes.position = attribute( "position", 3, offsetof( FlatVertex, position ) );
+		base.attributes.uv = attribute( "uv", 2, offsetof( FlatVertex, uv ) );
+		base.attributes.color = attribute( "color", 4, offsetof( FlatVertex, color ) );
+		base.attributes.index.pointer = (uint8_t*) ::spriteIndices.data();
+		base.attributes.index.stride = sizeof( uint32_t );
+		base.attributes.index.length = ::spriteIndices.size() * sizeof( uint32_t );
+		base.matrices.view = &::spriteView;
+		base.matrices.projection = &::spriteProjection;
+		for ( const auto& run : runs ) {
+			if ( !::valid( run.texture ) ) continue;
+			auto draw = base;
+			draw.textures.primary = ::textures[run.texture].texture.descriptor;
+			draw.blend.modeAlpha = run.additive ? 4 : 1; // (added by its alpha, or blended)
+			draw.descriptor.depth.test = run.depth;
+			draw.descriptor.inputs.index.first = run.first;
+			draw.descriptor.inputs.index.count = run.count;
+			::spriteCommands.record( draw );
+		}
+	}
+	::spriteCommands.end();
 }
 void ext::opengl::debug( const limen::renderer::Debug& frame ) {
 	if ( limen::scene::scenes.empty() ) return;

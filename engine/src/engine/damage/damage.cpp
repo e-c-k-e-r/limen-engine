@@ -5,6 +5,7 @@
 #include "../volume/behavior.h"
 
 #include <algorithm>
+#include <cmath>
 
 bool limen::damage::apply( limen::Entity& target, float amount, uint32_t kind, size_t inflictor, size_t attacker ) {
 	if ( amount == 0.0f || !target.hasComponent<limen::HealthBehavior::State>() ) return false;
@@ -23,5 +24,51 @@ size_t limen::damage::contacts( limen::Object& self, float amount, uint32_t kind
 	}
 	size_t took = 0;
 	for ( auto* entity : hit ) took += apply( *entity, amount, kind, self.uid(), self.uid() ) ? 1 : 0;
+	return took;
+}
+float limen::damage::push( float amount, float most ) {
+	constexpr float UNIT = 0.0254f; // (Source's units are inches)
+	return std::min( std::abs( amount ) * 75.0f * 4.0f, 75.0f * most ) * UNIT;
+}
+size_t limen::damage::radius( const pod::Vector3f& center, float radius, float amount, uint32_t kind, size_t inflictor, size_t attacker, const limen::Entity* spared ) {
+	if ( radius <= 0.0f || amount == 0.0f ) return 0;
+	auto& world = limen::physics::getWorld();
+	const pod::PhysicsBody* sparedBody = spared && spared->hasComponent<pod::PhysicsBody>() ? &spared->getComponent<pod::PhysicsBody>() : NULL;
+	struct Hit { limen::Entity* entity; pod::PhysicsBody* body; float distance; pod::Vector3f middle; };
+	limen::stl::vector<Hit> hits;
+	for ( auto* body : world.bodies ) {
+		if ( !body || !body->object || body->object == spared || body->collider.category == pod::Collider::CATEGORY_NONE ) continue;
+		const bool moves = body->inverseMass > 0.0f, hurts = body->object->hasComponent<limen::HealthBehavior::State>();
+		if ( !moves && !hurts ) continue;
+		const auto& bounds = body->bounds;
+		const pod::Vector3f nearest = { std::clamp( center.x, bounds.min.x, bounds.max.x ), std::clamp( center.y, bounds.min.y, bounds.max.y ), std::clamp( center.z, bounds.min.z, bounds.max.z ) };
+		const float distance = limen::vector::norm( nearest - center );
+		if ( distance >= radius ) continue;
+		// seen from the centre: nothing else before its middle
+		const pod::Vector3f middle = ( bounds.min + bounds.max ) * 0.5f;
+		const pod::Vector3f toward = middle - center;
+		const float far = limen::vector::norm( toward );
+		if ( far > 1.0e-4f ) {
+			pod::Ray ray; ray.origin = center; ray.direction = toward / far;
+			const auto query = limen::physics::rayCast( ray, world, sparedBody, far );
+			if ( query.hit && query.body && query.body != body && query.body->object != body->object && query.contact.penetration < far ) continue;
+		}
+		hits.push_back( { body->object, body, distance, middle } );
+	}
+	size_t took = 0;
+	limen::stl::vector<limen::Entity*> hurt;
+	for ( auto& hit : hits ) {
+		const float given = amount * ( 1.0f - hit.distance / radius );
+		if ( hit.body->inverseMass > 0.0f ) {
+			pod::Vector3f away = hit.middle - center;
+			const float length = limen::vector::norm( away );
+			away = length > 1.0e-4f ? away / length : pod::Vector3f{ 0, 1, 0 };
+			limen::physics::applyImpulse( *hit.body, away * limen::damage::push( given ) );
+		}
+		if ( std::find( hurt.begin(), hurt.end(), hit.entity ) != hurt.end() ) continue;
+		hurt.emplace_back( hit.entity );
+		took += apply( *hit.entity, given, kind, inflictor, attacker ) ? 1 : 0;
+		hit.entity->as<limen::Object>().wake();
+	}
 	return took;
 }

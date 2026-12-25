@@ -35,12 +35,23 @@ void limen::HealthBehavior::set( limen::Object& self, float health, size_t activ
 	m.run.dead = true;
 	limen::io::fire( self, "OnDeath", {}, activator );
 	if ( m.run.died ) m.run.died( self, activator );
-	self.wake(); // (what it holds falls: its inventory looks)
+	self.callHook( "health:Died.%UID%" ); // (what it holds falls: its inventory hears it, frozen or not)
+	self.wake();
 }
 bool limen::HealthBehavior::hurt( limen::Object& self, float amount, uint32_t kind, size_t inflictor, size_t attacker ) {
 	auto& m = this->getComponent<State>();
 	if ( m.run.dead || m.health <= 0.0f || amount == 0.0f ) return false; // dead, or nothing to take
 	const size_t by = attacker ? attacker : inflictor;
+	// armour takes 80% of it, a point of armour for a point of damage, as long as it lasts (Source's ARMOR_RATIO 0.2, ARMOR_BONUS 1, at least a point);
+	// not a fall's
+	if ( amount > 0.0f && m.armor > 0.0f && !( kind & limen::damage::FALL ) ) {
+		float health = amount * 0.2f, armor = std::max( 1.0f, amount - health );
+		if ( armor > m.armor ) { armor = m.armor; health = amount - armor; }
+		m.armor -= armor;
+		amount = std::max( 0.0f, health );
+		limen::io::fire( self, "OnArmorChanged", limen::io::Parameter::of( m.armor ), by );
+		if ( amount <= 0.0f ) return true;
+	}
 	if ( amount > 0.0f ) limen::io::fire( self, "OnDamaged", limen::io::Parameter::of( amount ), by );
 	set( self, m.health - amount, by );
 	return true;
@@ -60,6 +71,7 @@ void limen::HealthBehavior::initialize( limen::Object& self ) {
 	limen::io::declare( self, limen::io::Output{ "OnDamaged", Kind::FLOAT, "it is hurt (how much)" } );
 	limen::io::declare( self, limen::io::Output{ "OnHealthChanged", Kind::FLOAT, "its health changes (its share of its most)" } );
 	limen::io::declare( self, limen::io::Output{ "OnDeath", Kind::NONE, "it has none left" } );
+	limen::io::declare( self, limen::io::Output{ "OnArmorChanged", Kind::FLOAT, "its armour took some of a hurt (what is left)" } );
 }
 void limen::HealthBehavior::tick( limen::Object& self ) {}
 void limen::HealthBehavior::render( limen::Object& self ) {}
@@ -71,6 +83,8 @@ const limen::property::Table& limen::HealthBehavior::State::properties() {
 	static const auto table = limen::property::table<Self>( "health", {
 		LIMEN_PROPERTY( health, "health.health", "health; 0 at start = invulnerable" ).min( 0 ),
 		LIMEN_PROPERTY( max, "health.max", "max health; 0 = starting health" ).min( 0 ).derive(),
+		LIMEN_PROPERTY( armor, "health.armor", "armour: takes 80% of a hurt, point for point, while it lasts" ).min( 0 ),
+		LIMEN_PROPERTY( armorMax, "health.armorMax", "the most armour it holds; 0 none" ).min( 0 ),
 	} );
 	return table;
 }

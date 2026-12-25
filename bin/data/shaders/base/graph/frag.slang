@@ -133,7 +133,7 @@ float4 main( FragmentInput input, float4 fragCoord : SV_Position, uint primitive
 		if ( !surface.material.lightmapped ) surface.light.rgb += surface.material.albedo.rgb * surface.material.occlusion;
 	// lit as the deferred shading lights it (directLighting, indirectLighting), an unlit one as its colour
 	} else if ( !surfaceUnlit ) {
-		const bool sky = surface.object.flags.x != 0;
+		const bool sky = surface.object.flags.x == 1u;
 		bool reflects = false; // the grid gives its reflection (GI_REFLECTIONS 1), else its probe
 		if ( !sky && giStaticPresent() ) {
 			giDynBegin();
@@ -154,7 +154,7 @@ float4 main( FragmentInput input, float4 fragCoord : SV_Position, uint primitive
 	float4 outFragColor = float4( surface.light.rgb, surface.material.albedo.a );
 	// fogged by its distance as the deferred pass fogs what is behind it (a map's fog), but the sky's; what is added fades to nothing
 	float fogged = 0.0;
-	if ( ubo.settings.fog.distance.z > 0.0 && surface.object.flags.x == 0 ) {
+	if ( ubo.settings.fog.distance.z > 0.0 && surface.object.flags.x != 1u ) {
 		const float3 distance = ubo.settings.fog.distance;
 		const uint packed = ubo.settings.fog.distanceColor;
 		const float3 colour = additive ? float3( 0.0 ) : float3( packed & 255u, ( packed >> 8 ) & 255u, ( packed >> 16 ) & 255u ) / 255.0;

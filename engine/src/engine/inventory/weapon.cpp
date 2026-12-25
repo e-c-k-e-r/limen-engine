@@ -1,0 +1,494 @@
+#include "behavior.h"
+#include <limen/engine/description/description.h>
+#include <limen/engine/inventory/weapon.h>
+
+#include <limen/engine/io/io.h>
+#include <limen/engine/graph/graph.h>
+#include <limen/engine/sound/sound.h>
+#include <limen/engine/light/flash.h>
+#include <limen/engine/effect/effect.h>
+#include <limen/utils/renderer/backend.h>
+#include <limen/engine/object/object.h>
+#include <limen/engine/record/record.h>
+#include <limen/engine/record/entity.h>
+#include <limen/engine/property/entity.h>
+#include <limen/utils/math/physics.h>
+#include <limen/utils/math/transform.h>
+#include <limen/utils/camera/camera.h>
+#include <limen/utils/io/inputs.h>
+#include <limen/utils/time/time.h>
+#include <limen/utils/init/init.h>
+
+#include "../damage/behavior.h"
+#include <limen/engine/object/behavior.h>
+#include "../player/input/behavior.h"
+#include "../player/camera/behavior.h"
+
+#include <algorithm>
+#include <cmath>
+#include <random>
+
+LIMEN_BEHAVIOR_REGISTER_CPP(limen::WeaponBehavior)
+LIMEN_BEHAVIOR_TRAITS_CPP(limen::WeaponBehavior, ticks = true, renders = false, thread = "")
+#define this (&self)
+
+namespace {
+	using State = limen::WeaponBehavior::State;
+	using Fire = limen::WeaponBehavior::Fire;
+	using Item = limen::ItemBehavior::State;
+	namespace Kind = limen::WeaponBehavior;
+	constexpr float RAD = 3.14159265358979f / 180.0f;
+
+	std::mt19937& rng() { static std::mt19937 engine{ 0x5eedu }; return engine; }
+	float uniform() { return std::uniform_real_distribution<float>( 0.0f, 1.0f )( ::rng() ); }
+
+	const Fire& fireOf( const State& m, uint32_t which ) { return which ? m.secondary : m.primary; }
+	limen::Object* holderOf( limen::Object& self ) { return limen::inventory::holderOf( self ); }
+	// in its holder's hand
+	bool inHand( limen::Object& self, limen::Object* holder ) { return holder && limen::inventory::held( *holder ) == &self; }
+	// where its holder looks from: its camera's eye, else its place and facing
+	pod::Transform<> eyeOf( limen::Object& holder ) {
+		if ( holder.hasComponent<pod::Camera>() ) return limen::transform::flatten( holder.getComponent<pod::Camera>().transform );
+		return limen::transform::flatten( holder.getComponent<pod::Transform<>>() );
+	}
+	const pod::PhysicsBody* bodyOf( limen::Object& entity ) {
+		if ( !entity.hasComponent<pod::PhysicsBody>() ) return nullptr;
+		const auto& body = entity.getComponent<pod::PhysicsBody>();
+		return body.world ? &body : nullptr;
+	}
+	// the player in control, its triggers its attack and attack2
+	bool driven( limen::Object& holder ) {
+		if ( limen::scene::scenes.empty() ) return false;
+		auto& scene = limen::scene::current();
+		if ( &scene.getPlayer() != &holder || !holder.hasComponent<limen::PlayerInputBehavior::State>() ) return false;
+		return holder.getComponent<limen::PlayerInputBehavior::State>().control;
+	}
+	// the clip a trigger fires from: its own, or the first's when it shares it
+	uint32_t clipOf( const State& m, uint32_t which ) { return which == 1 && m.secondary.shares ? 0 : which; }
+	// what it has to fire: its clip's, else its holder's ammo
+	bool loaded( limen::Object& holder, const State& m, uint32_t which ) {
+		const auto& fire = ::fireOf( m, which );
+		const uint32_t from = ::clipOf( m, which );
+		if ( ::fireOf( m, from ).clip > 0 ) return m.run.clip[from] >= (int32_t) fire.uses;
+		if ( fire.ammo.empty() ) return true;
+		return limen::inventory::count( holder, fire.ammo ) >= fire.uses;
+	}
+	void spend( limen::Object& holder, State& m, uint32_t which ) {
+		const auto& fire = ::fireOf( m, which );
+		const uint32_t from = ::clipOf( m, which );
+		if ( ::fireOf( m, from ).clip > 0 ) m.run.clip[from] = std::max<int32_t>( 0, m.run.clip[from] - (int32_t) fire.uses );
+		else if ( !fire.ammo.empty() ) limen::inventory::spend( holder, fire.ammo, fire.uses );
+	}
+	// its holder told what it holds changed (its rounds)
+	void told( limen::Object& holder, limen::Object& self ) {
+		limen::inventory::Changed payload;
+		payload.holder = holder.uid();
+		payload.item = self.uid();
+		payload.held = limen::inventory::heldIndex( holder );
+		holder.callHook( "inventory:Changed.%UID%", payload );
+	}
+	// a direction in a cone about `forward` `degrees` across
+	pod::Vector3f spread( const pod::Transform<>& eye, float degrees ) {
+		const auto axes = limen::transform::axes( eye );
+		if ( degrees <= 0.0f ) return axes.forward;
+		const float radius = std::tan( degrees * 0.5f * RAD ) * std::sqrt( ::uniform() ), turn = ::uniform() * 6.28318530718f;
+		return limen::vector::normalize( axes.forward + axes.right * ( radius * std::cos( turn ) ) + axes.up * ( radius * std::sin( turn ) ) );
+	}
+	// where a shot leaves from in the world: before the eye, a little to the right and down (a gun held)
+	pod::Vector3f muzzleOf( const pod::Transform<>& eye ) { const auto axes = limen::transform::axes( eye ); return eye.position + axes.forward * 0.8f + axes.right * 0.15f - axes.up * 0.1f; }
+	// a ray from the eye: what it hits is hurt and pushed, a bullet's impact heard there, its mark left on what does not move, its streak from the muzzle;
+	// false it hit nothing
+	bool strike( limen::Object& self, limen::Object& holder, const pod::Vector3f& from, const pod::Vector3f& direction, const Fire& fire, bool streaked = false, const pod::Vector3f& muzzle = {} ) {
+		pod::Ray ray; ray.origin = from; ray.direction = direction;
+		const auto query = limen::physics::rayCast( ray, limen::physics::getWorld(), ::bodyOf( holder ), fire.range );
+		const bool hit = query.hit && query.body && query.contact.penetration < fire.range;
+		if ( streaked && !fire.tracer.empty() ) limen::effect::streak( muzzle, from + direction * ( hit ? query.contact.penetration : std::min( fire.range, 64.0f ) ), fire.tracer, 0.03f, { 1, 0.9f, 0.6f, 1 }, 0.05f );
+		if ( !hit ) return false;
+		const pod::Vector3f point = from + direction * query.contact.penetration;
+		auto* body = const_cast<pod::PhysicsBody*>( query.body );
+		const float push = fire.kind == Kind::MELEE ? limen::damage::push( fire.damage ) : fire.impulse;
+		if ( body->inverseMass > 0.0f && push > 0.0f ) limen::physics::applyImpulseAtPoint( *body, direction * push, point );
+		if ( body->object ) {
+			limen::damage::apply( *body->object, fire.damage, fire.hurts, self.uid(), holder.uid() );
+			body->object->wake();
+		}
+		const int32_t material = limen::graph::materialAt( *body, query.contact.featureA );
+		if ( fire.kind == Kind::MELEE ) { if ( !fire.hit.empty() ) limen::sound::playAt( point, fire.hit ); }
+		else limen::sound::playAt( point, limen::sound::waveOf( material, "bulletimpact" ) );
+		// its mark, on what does not move (what moves would leave it behind)
+		if ( !fire.decals.empty() && body->inverseMass == 0.0f ) {
+			auto found = fire.decals.find( limen::sound::surfaceOf( material ) );
+			if ( found == fire.decals.end() || found->second.empty() ) found = fire.decals.find( "default" );
+			if ( found != fire.decals.end() && !found->second.empty() ) {
+				limen::effect::Sprite mark;
+				mark.image = found->second[(size_t) ( ::uniform() * found->second.size() ) % found->second.size()];
+				pod::Vector3f normal = query.contact.normal;
+				if ( limen::vector::dot( normal, direction ) > 0.0f ) normal = -normal; // (toward where it came from)
+				mark.at = point; mark.normal = normal; mark.size = fire.decal; mark.roll = ::uniform() * 6.28318530718f;
+				mark.seconds = 600.0f; mark.blend = limen::renderer::WorldSprite::MODULATE;
+				limen::effect::add( mark );
+			}
+		}
+		return true;
+	}
+	// its projectile made ahead of the eye, flying as it was sent and as its holder moves, its owner's; a thrown one turns
+	bool launch( limen::Object& self, limen::Object& holder, const pod::Transform<>& eye, const Fire& fire ) {
+		if ( fire.projectile.empty() ) return false;
+		auto& scene = holder.getRootParent<limen::Object>();
+		const auto* description = limen::description::load( limen::io::resolveURI( fire.projectile, self.getComponent<limen::ObjectBehavior::State>().system.root ) );
+		if ( !description ) return false;
+		auto& thing = scene.makeChild( *description, false );
+		limen::description::spawn( thing ); // (in flight, a save makes it again)
+		const auto axes = limen::transform::axes( eye );
+		auto& transform = thing.getComponent<pod::Transform<>>();
+		transform.position = eye.position + axes.forward * 0.6f - axes.up * 0.1f;
+		transform.orientation = eye.orientation;
+		const pod::Vector3f carried = holder.hasComponent<pod::PhysicsBody>() ? holder.getComponent<pod::PhysicsBody>().velocity : pod::Vector3f{};
+		const pod::Vector3f velocity = axes.forward * fire.speed + ( fire.kind == Kind::THROWN ? carried : pod::Vector3f{} );
+		const pod::Vector3f spin = fire.kind == Kind::THROWN ? axes.right * ( 10.0f + 10.0f * ::uniform() ) : pod::Vector3f{};
+		thing.initialize();
+		if ( thing.hasComponent<limen::ObjectBehavior::State>() ) {
+			auto& physics = thing.getComponent<limen::ObjectBehavior::State>().physics;
+			physics.velocity = velocity;
+			physics.angularVelocity = spin;
+		}
+		if ( thing.hasComponent<pod::PhysicsBody>() ) {
+			auto& body = thing.getComponent<pod::PhysicsBody>();
+			if ( body.world ) { limen::physics::setVelocity( body, velocity ); body.angularVelocity = spin; }
+		}
+		limen::ExplosiveBehavior::own( thing, holder.uid() );
+		return true;
+	}
+	// its holder's view kicked by a shot, more the longer it is held
+	void kick( limen::Object& holder, const State& m, uint32_t which ) {
+		const auto& k = ::fireOf( m, which ).kick;
+		const auto between = [&]( float a, float b ) { return a + ( b - a ) * ::uniform(); };
+		const auto either = []() { return ::uniform() < 0.5f ? -1.0f : 1.0f; };
+		const float held = k.climbs > 0.0f ? std::min( 1.0f, (float) ( limen::time::current - m.run.since[which] ) / k.climbs ) : 0.0f;
+		const float climb = k.climb * held;
+		const pod::Vector3f degrees = { between( k.min.x, k.max.x ) + climb, between( k.min.y, k.max.y ) + either() * climb / 3.0f, between( k.min.z, k.max.z ) + either() * climb / 8.0f };
+		if ( degrees.x != 0.0f || degrees.y != 0.0f || degrees.z != 0.0f ) limen::PlayerCameraBehavior::kick( holder, degrees );
+	}
+	// a shot: its sound, its view model's animation, then what it does
+	void shoot( limen::Object& self, limen::Object& holder, State& m, uint32_t which ) {
+		const auto& fire = ::fireOf( m, which );
+		::kick( holder, m, which );
+		const auto eye = ::eyeOf( holder );
+		// its muzzle: its view's, where the eye sees it, else before the eye
+		pod::Vector3f muzzle; float scale = 1.0f;
+		if ( !limen::inventory::muzzle( self, muzzle, &scale ) ) muzzle = ::muzzleOf( eye );
+		// its flash there, over its view; its light: Source's, 256 units about, warm, for a twentieth of a second
+		if ( !fire.muzzle.images.empty() && fire.muzzle.size > 0.0f ) {
+			limen::effect::Sprite flash;
+			flash.image = fire.muzzle.images[(size_t) ( ::uniform() * fire.muzzle.images.size() ) % fire.muzzle.images.size()];
+			flash.at = muzzle; flash.size = fire.muzzle.size * scale; flash.roll = ::uniform() * 6.28318530718f; flash.seconds = 0.05f;
+			flash.blend = limen::renderer::WorldSprite::ADDITIVE; flash.depth = false;
+			flash.color = { 3, 3, 3, 1 }; // (Source's FX_MuzzleEffect stacks eight along the barrel: seen down it, about three over one another)
+			flash.follow = [item = self.uid()]( pod::Vector3f& at ) { auto* gun = limen::Entity::find( item ); return gun && limen::inventory::muzzle( gun->as<limen::Object>(), at ); }; // (on its gun as it kicks)
+			limen::effect::add( flash );
+		}
+		if ( fire.flash > 0.0f ) limen::light::flash( muzzle, { 1.0f, 0.6f, 0.2f }, fire.flash, 6.5f, 0.05f );
+		if ( !fire.sound.empty() ) limen::sound::play( holder, fire.sound );
+		bool struck = false;
+		switch ( fire.kind ) {
+			case Kind::HITSCAN: for ( uint32_t i = 0; i < std::max<uint32_t>( 1, fire.bullets ); ++i ) {
+				const bool streaked = fire.tracers > 0 && ( m.run.bullets++ % fire.tracers ) == 0;
+				::strike( self, holder, eye.position, ::spread( eye, fire.spread ), fire, streaked, muzzle );
+			} break;
+			case Kind::MELEE: struck = ::strike( self, holder, eye.position, limen::transform::axes( eye ).forward, fire ); break;
+			case Kind::PROJECTILE: case Kind::THROWN: ::launch( self, holder, eye, fire ); break;
+			default: break;
+		}
+		limen::inventory::animate( self, fire.kind == Kind::MELEE ? ( struck ? "hit" : "miss" ) : !fire.animation.empty() ? fire.animation : which ? "fire2" : "fire" );
+		limen::io::fire( self, which ? "OnFire2" : "OnFire", {}, holder.uid() );
+	}
+	// its clip's rounds from its holder's ammo: all it can take, or one for one that loads a round at a time
+	void fill( limen::Object& holder, State& m ) {
+		for ( uint32_t which = 0; which < 2; ++which ) {
+			const auto& fire = ::fireOf( m, which );
+			if ( fire.clip <= 0 || fire.ammo.empty() || m.run.clip[which] >= fire.clip ) continue;
+			const uint32_t room = (uint32_t) ( fire.clip - m.run.clip[which] );
+			m.run.clip[which] += (int32_t) limen::inventory::spend( holder, fire.ammo, m.single ? 1u : room );
+		}
+	}
+	// a clip with room and ammo to fill it
+	bool fillable( limen::Object& holder, const State& m ) {
+		for ( uint32_t which = 0; which < 2; ++which ) {
+			const auto& fire = ::fireOf( m, which );
+			if ( fire.clip > 0 && !fire.ammo.empty() && m.run.clip[which] < fire.clip && limen::inventory::count( holder, fire.ammo ) > 0 ) return true;
+		}
+		return false;
+	}
+	bool startReload( limen::Object& self, limen::Object& holder, State& m ) {
+		if ( m.run.loaded > 0.0 || !::fillable( holder, m ) ) return false;
+		m.run.after = 0.0;
+		// one that loads a round at a time: its start first, its rounds' animation looping on from it
+		const bool starts = m.single && !m.run.reloading;
+		m.run.loaded = limen::time::current + m.reload + ( starts ? m.reloadStart : 0.0f );
+		m.run.next = std::max( m.run.next, m.run.loaded );
+		if ( !m.sounds.reload.empty() ) limen::sound::play( holder, m.sounds.reload );
+		if ( starts ) { m.run.reloading = true; if ( !limen::inventory::animate( self, "reload start", "reload" ) ) limen::inventory::animate( self, "reload", "reload" ); }
+		else if ( !m.single ) limen::inventory::animate( self, "reload" );
+		return true;
+	}
+	// one that loads a round at a time is done: its end
+	void endReload( limen::Object& self, State& m ) {
+		if ( !m.run.reloading ) return;
+		m.run.reloading = false;
+		m.run.next = std::max( m.run.next, limen::time::current + m.reloadEnd );
+		if ( !limen::inventory::animate( self, "reload end" ) ) limen::inventory::animate( self, "idle" );
+	}
+
+	void propertiesChanged( limen::Entity& entity, const limen::property::Property& ) { entity.wake(); }
+	static limen::init::Registration weaponProperties( []{ limen::property::bind<limen::WeaponBehavior::State>( ::propertiesChanged ); } );
+}
+
+int limen::WeaponBehavior::taken( limen::Object& holder, limen::Object& item ) {
+	if ( !item.hasComponent<State>() || !item.hasComponent<Item>() ) return 0;
+	auto& m = item.getComponent<State>();
+	const auto& kind = limen::ItemBehavior::kindOf( item );
+	bool had = false;
+	for ( auto* other : limen::inventory::items( holder ) ) had = had || ( other != &item && other->hasComponent<State>() && limen::ItemBehavior::kindOf( *other ) == kind );
+	// the first: what it brings given as ammo, once, to one that takes (not a container: it stays with the weapon)
+	if ( !had ) {
+		const bool takes = holder.hasComponent<limen::InventoryBehavior::State>() && holder.getComponent<limen::InventoryBehavior::State>().takes;
+		if ( !takes ) return 0;
+		if ( !m.run.brought ) for ( uint32_t which = 0; which < 2; ++which ) {
+			const auto& fire = ::fireOf( m, which );
+			if ( fire.brings > 0 && !fire.ammo.empty() ) limen::inventory::add( holder, fire.ammo, fire.brings, fire.most );
+		}
+		m.run.brought = true;
+		return 0;
+	}
+	// another of its kind: its clips' rounds (full, as it was made) and what it brings given as ammo, as much as fits; none taken leaves it
+	uint32_t took = 0;
+	for ( uint32_t which = 0; which < 2; ++which ) {
+		const auto& fire = ::fireOf( m, which );
+		if ( fire.ammo.empty() || ( which == 1 && fire.shares ) ) continue;
+		uint32_t rounds = m.run.brought ? 0 : fire.brings;
+		if ( fire.clip > 0 ) rounds += (uint32_t) ( m.run.clip[which] < 0 ? fire.clip : m.run.clip[which] );
+		took += limen::inventory::add( holder, fire.ammo, rounds, fire.most );
+	}
+	if ( took == 0 ) return -1;
+	limen::io::fire( item, "OnTaken", {}, holder.uid() );
+	item.queueDeletion();
+	return 1;
+}
+
+void limen::weapon::trigger( limen::Object& weapon, uint32_t which, bool down ) {
+	if ( !weapon.hasComponent<State>() || which > 1 ) return;
+	weapon.getComponent<State>().run.down[which] = down;
+	weapon.wake();
+}
+bool limen::weapon::reload( limen::Object& weapon ) {
+	if ( !weapon.hasComponent<State>() ) return false;
+	auto* holder = ::holderOf( weapon );
+	return holder && ::inHand( weapon, holder ) && ::startReload( weapon, *holder, weapon.getComponent<State>() );
+}
+int32_t limen::weapon::clip( limen::Object& weapon, uint32_t which ) {
+	if ( !weapon.hasComponent<State>() || which > 1 ) return -1;
+	const auto& m = weapon.getComponent<State>();
+	return ::fireOf( m, which ).clip > 0 ? std::max<int32_t>( 0, m.run.clip[which] ) : -1;
+}
+uint32_t limen::weapon::ammo( limen::Object& weapon, uint32_t which ) {
+	if ( !weapon.hasComponent<State>() || which > 1 ) return 0;
+	const auto& m = weapon.getComponent<State>();
+	const auto& fire = ::fireOf( m, which );
+	if ( which == 1 && fire.ammo == m.primary.ammo ) return 0; // (the first's)
+	auto* holder = ::holderOf( weapon );
+	return holder && !fire.ammo.empty() ? limen::inventory::count( *holder, fire.ammo ) : 0;
+}
+bool limen::weapon::is( limen::Object& weapon ) { return weapon.hasComponent<State>(); }
+
+void limen::WeaponBehavior::initialize( limen::Object& self ) {
+	auto& m = this->getComponent<State>();
+	limen::description::load( self, m );
+	LIMEN_BEHAVIOR_STATE_BIND_RECORD_HOOKS( m );
+	// full as it starts
+	for ( uint32_t which = 0; which < 2; ++which ) if ( m.run.clip[which] < 0 && ::fireOf( m, which ).clip > 0 ) m.run.clip[which] = ::fireOf( m, which ).clip;
+	limen::io::attach( self );
+	limen::io::declare( self, limen::io::Output{ "OnFire", limen::io::Kind::NONE, "its first trigger fired (its holder the activator)" } );
+	limen::io::declare( self, limen::io::Output{ "OnFire2", limen::io::Kind::NONE, "its second trigger fired (its holder the activator)" } );
+	// taken in hand: drawn, it fires once it is ready; put away, its reload is dropped
+	this->addHook( "item:Equip.%UID%", [&]( limen::inventory::Hand& hand ) {
+		auto& m = this->getComponent<State>();
+		m.run.next = std::max( m.run.next, limen::time::current + m.deploy );
+		m.run.down[0] = m.run.down[1] = m.run.was[0] = m.run.was[1] = false;
+		if ( auto* holder = limen::Entity::find( hand.holder ) ) if ( !m.sounds.deploy.empty() ) limen::sound::play( *holder, m.sounds.deploy );
+		limen::inventory::animate( self, "draw" );
+	} );
+	this->addHook( "item:Holster.%UID%", [&]( limen::inventory::Hand& ) {
+		auto& m = this->getComponent<State>();
+		m.run.loaded = 0.0;
+		m.run.after = 0.0;
+		m.run.charged = 0.0;
+		m.run.reloading = false;
+		m.run.down[0] = m.run.down[1] = false;
+	} );
+}
+void limen::WeaponBehavior::tick( limen::Object& self ) {
+	const uint32_t token = this->wakeToken();
+	auto& m = this->getComponent<State>();
+	auto* holder = ::holderOf( self );
+	// out of hand: nothing (its item freezes it while stowed)
+	if ( !::inHand( self, holder ) ) { m.run.hand = false; this->sleepAt( limen::scene::SLEEP_MOVER, token ); return; }
+	m.run.hand = true;
+	const double now = limen::time::current;
+	const bool wasDown[2] = { m.run.was[0], m.run.was[1] };
+	bool reloadPressed = false;
+	if ( ::driven( *holder ) ) {
+		m.run.down[0] = limen::inputs::action( "attack" );
+		m.run.down[1] = limen::inputs::action( "attack2" );
+		const bool reloadHeld = limen::inputs::action( "reload" );
+		reloadPressed = reloadHeld && !m.run.reloadHeld;
+		m.run.reloadHeld = reloadHeld;
+	}
+	// its reload done: its clip filled; one that loads a round at a time goes on until it is full or a trigger is pulled
+	if ( m.run.loaded > 0.0 && now >= m.run.loaded ) {
+		m.run.loaded = 0.0;
+		::fill( *holder, m );
+		::told( *holder, self );
+		if ( m.single && !m.run.down[0] && !m.run.down[1] && ::fillable( *holder, m ) ) ::startReload( self, *holder, m );
+		else if ( m.single ) ::endReload( self, m );
+	}
+	if ( reloadPressed ) ::startReload( self, *holder, m );
+	// a shot, its ammo spent
+	const auto release = [&]( uint32_t which ) {
+		const auto& fire = ::fireOf( m, which );
+		::spend( *holder, m, which );
+		::shoot( self, *holder, m, which );
+		m.run.next = now + fire.rate;
+		if ( !fire.after.animation.empty() || !fire.after.sound.empty() ) { m.run.after = now + fire.after.delay; m.run.afterOf = which; }
+		::told( *holder, self );
+	};
+	// a charged one goes, if it still has what to fire
+	if ( m.run.charged > 0.0 && now >= m.run.charged ) {
+		m.run.charged = 0.0;
+		if ( ::loaded( *holder, m, m.run.chargeOf ) ) release( m.run.chargeOf );
+	}
+	for ( uint32_t which = 0; which < 2; ++which ) {
+		const auto& fire = ::fireOf( m, which );
+		const bool down = m.run.down[which], pressed = down && !wasDown[which], released = !down && wasDown[which];
+		if ( !down ) m.run.dry[which] = false;
+		if ( pressed ) m.run.since[which] = now;
+		if ( fire.kind == Kind::NONE ) continue;
+		// one that loads a round at a time stops loading for a pull
+		if ( pressed && m.single && m.run.loaded > 0.0 && ::loaded( *holder, m, which ) ) { m.run.loaded = 0.0; m.run.next = now; m.run.reloading = false; }
+		// a thrown one goes as its trigger is let go, others as it is pulled (or held, automatic)
+		const bool wants = fire.kind == Kind::THROWN ? released : ( pressed || ( down && fire.automatic ) );
+		const double ready = pressed && fire.tap > 0.0f ? m.run.next - ( fire.rate - fire.tap ) : m.run.next;
+		if ( !wants || now < ready || m.run.loaded > 0.0 || m.run.charged > 0.0 ) continue;
+		if ( !::loaded( *holder, m, which ) ) {
+			// nothing to fire: a click, and a reload where there is ammo to fill it with
+			if ( !m.run.dry[which] ) {
+				m.run.dry[which] = true;
+				if ( !m.sounds.empty.empty() ) limen::sound::play( *holder, m.sounds.empty );
+				limen::inventory::animate( self, "empty" );
+				m.run.next = now + std::max( 0.2f, fire.tap > 0.0f ? fire.tap : 0.0f );
+			}
+			::startReload( self, *holder, m );
+			continue;
+		}
+		// one that charges: its charge, its shot once that is done
+		if ( fire.charge.delay > 0.0f ) {
+			m.run.charged = m.run.next = now + fire.charge.delay;
+			m.run.chargeOf = which;
+			if ( !fire.charge.sound.empty() ) limen::sound::play( *holder, fire.charge.sound );
+			if ( !fire.charge.animation.empty() ) limen::inventory::animate( self, fire.charge.animation );
+			continue;
+		}
+		release( which );
+	}
+	// an empty clip fills itself once it can (Source's)
+	if ( m.run.loaded <= 0.0 && now >= m.run.next ) {
+		const auto& fire = m.primary;
+		if ( fire.clip > 0 && !fire.ammo.empty() && m.run.clip[0] == 0 && !m.run.down[0] ) ::startReload( self, *holder, m );
+	}
+	// a shot's after (a pump), once its animation is done
+	if ( m.run.after > 0.0 && now >= m.run.after ) {
+		const auto& after = ::fireOf( m, m.run.afterOf ).after;
+		m.run.after = 0.0;
+		if ( !after.sound.empty() ) limen::sound::play( *holder, after.sound );
+		if ( !after.animation.empty() ) limen::inventory::animate( self, after.animation );
+	}
+	m.run.was[0] = m.run.down[0]; m.run.was[1] = m.run.down[1];
+	// (in hand it ticks: its triggers are read each frame)
+}
+static limen::init::Registration WeaponBehaviorSleeper( []{ limen::scene::registerSleeper( &limen::WeaponBehavior::tick, limen::scene::SLEEP_MOVER ); } );
+void limen::WeaponBehavior::render( limen::Object& self ) {}
+void limen::WeaponBehavior::destroy( limen::Object& self ) {}
+#undef this
+
+const limen::property::Table& limen::WeaponBehavior::State::properties() {
+	using Self = limen::WeaponBehavior::State;
+	using K = limen::WeaponBehavior::Kind;
+	#define LIMEN_WEAPON_FIRE( TRIGGER, NAME ) \
+		LIMEN_PROPERTY( TRIGGER.kind, "weapon." NAME ".kind", "what it does: hitscan (bullets), projectile (launched), melee (a strike), thrown (as it is let go); none" ).named( { { "none", K::NONE }, { "hitscan", K::HITSCAN }, { "projectile", K::PROJECTILE }, { "melee", K::MELEE }, { "thrown", K::THROWN } } ), \
+		LIMEN_PROPERTY( TRIGGER.damage, "weapon." NAME ".damage", "a bullet's or a strike's damage" ), \
+		LIMEN_PROPERTY( TRIGGER.hurts, "weapon." NAME ".hurts", "its damage's kinds (limen::damage bits)" ), \
+		LIMEN_PROPERTY( TRIGGER.bullets, "weapon." NAME ".bullets", "bullets a shot (pellets)" ).min( 1 ), \
+		LIMEN_PROPERTY( TRIGGER.spread, "weapon." NAME ".spread", "degrees across the cone bullets leave in" ).min( 0 ), \
+		LIMEN_PROPERTY( TRIGGER.range, "weapon." NAME ".range", "metres a bullet goes, a strike reaches" ).min( 0 ), \
+		LIMEN_PROPERTY( TRIGGER.rate, "weapon." NAME ".rate", "seconds from a shot to the next" ).min( 0 ), \
+		LIMEN_PROPERTY( TRIGGER.tap, "weapon." NAME ".tap", "seconds from a shot to one pressed for again, sooner than its rate; 0 none" ).min( 0 ), \
+		LIMEN_PROPERTY( TRIGGER.automatic, "weapon." NAME ".automatic", "held, it fires again" ), \
+		LIMEN_PROPERTY( TRIGGER.impulse, "weapon." NAME ".impulse", "N s a bullet pushes what it hits" ).min( 0 ), \
+		LIMEN_PROPERTY( TRIGGER.ammo, "weapon." NAME ".ammo", "the kind of item it uses; none: it needs none" ), \
+		LIMEN_PROPERTY( TRIGGER.uses, "weapon." NAME ".uses", "ammo a shot" ).min( 0 ), \
+		LIMEN_PROPERTY( TRIGGER.clip, "weapon." NAME ".clip", "rounds its clip holds; -1 none, it fires from its holder's ammo" ).min( -1 ), \
+		LIMEN_PROPERTY( TRIGGER.shares, "weapon." NAME ".shares", "it fires from the first trigger's clip" ), \
+		LIMEN_PROPERTY( TRIGGER.brings, "weapon." NAME ".brings", "rounds its first holder is given as ammo" ).min( 0 ), \
+		LIMEN_PROPERTY( TRIGGER.most, "weapon." NAME ".most", "the most of its ammo one holds, for what it gives; 0 no limit" ).min( 0 ), \
+		LIMEN_PROPERTY( TRIGGER.projectile, "weapon." NAME ".projectile", "what it launches, a description" ).file(), \
+		LIMEN_PROPERTY( TRIGGER.speed, "weapon." NAME ".speed", "its projectile's speed, m/s" ).min( 0 ), \
+		LIMEN_PROPERTY( TRIGGER.sound, "weapon." NAME ".sound", "a shot's sound, a strike's that misses" ), \
+		LIMEN_PROPERTY( TRIGGER.hit, "weapon." NAME ".hit", "a strike's sound where it hits" ), \
+		LIMEN_PROPERTY( TRIGGER.animation, "weapon." NAME ".animation", "its view model's animation; fire (fire2 the second's) when none" ), \
+		LIMEN_PROPERTY( TRIGGER.kick.min, "weapon." NAME ".kick.min", "its holder's view thrown a shot, degrees up, right, rolled: at least" ), \
+		LIMEN_PROPERTY( TRIGGER.kick.max, "weapon." NAME ".kick.max", "its holder's view thrown a shot: at most" ), \
+		LIMEN_PROPERTY( TRIGGER.kick.climb, "weapon." NAME ".kick.climb", "degrees more up as it is held (a third across, an eighth rolled)" ), \
+		LIMEN_PROPERTY( TRIGGER.kick.climbs, "weapon." NAME ".kick.climbs", "seconds held until it climbs all of that" ).min( 0 ), \
+		LIMEN_PROPERTY( TRIGGER.flash, "weapon." NAME ".flash", "its muzzle's light at a shot, its power; 0 none" ).min( 0 ), \
+		LIMEN_PROPERTY( TRIGGER.muzzle.images, "weapon." NAME ".muzzle.images", "its muzzle's flash at a shot, one of these pictures; none none" ), \
+		LIMEN_PROPERTY( TRIGGER.muzzle.size, "weapon." NAME ".muzzle.size", "its muzzle's flash, metres across as its view is drawn" ).min( 0 ), \
+		LIMEN_PROPERTY( TRIGGER.after.animation, "weapon." NAME ".after.animation", "its view's animation once its shot's is done (a pump)" ), \
+		LIMEN_PROPERTY( TRIGGER.after.sound, "weapon." NAME ".after.sound", "a sound then" ), \
+		LIMEN_PROPERTY( TRIGGER.after.delay, "weapon." NAME ".after.delay", "seconds after the shot" ).min( 0 ), \
+		LIMEN_PROPERTY( TRIGGER.charge.delay, "weapon." NAME ".charge.delay", "seconds from the pull to its shot (a charge); 0 none" ).min( 0 ), \
+		LIMEN_PROPERTY( TRIGGER.charge.sound, "weapon." NAME ".charge.sound", "a sound as it charges" ), \
+		LIMEN_PROPERTY( TRIGGER.charge.animation, "weapon." NAME ".charge.animation", "its view's animation as it charges" ), \
+		LIMEN_PROPERTY( TRIGGER.decals, "weapon." NAME ".decals", "a hit's mark on what does not move, pictures by surface (`default` any other's)" ), \
+		LIMEN_PROPERTY( TRIGGER.decal, "weapon." NAME ".decal", "a mark's size, metres across" ).min( 0 ), \
+		LIMEN_PROPERTY( TRIGGER.tracer, "weapon." NAME ".tracer", "a bullet's streak from the muzzle, a picture; none: none" ).file(), \
+		LIMEN_PROPERTY( TRIGGER.tracers, "weapon." NAME ".tracers", "every how many bullets has a streak" ).min( 0 )
+	static const auto table = limen::property::table<Self>( "weapon", {
+		LIMEN_WEAPON_FIRE( primary, "primary" ),
+		LIMEN_WEAPON_FIRE( secondary, "secondary" ),
+		LIMEN_PROPERTY( reload, "weapon.reload", "seconds a reload takes; a round's when it loads one at a time" ).min( 0 ),
+		LIMEN_PROPERTY( single, "weapon.single", "it loads a round at a time" ),
+		LIMEN_PROPERTY( reloadStart, "weapon.reloadStart", "one that loads a round at a time: seconds before its first round" ).min( 0 ),
+		LIMEN_PROPERTY( reloadEnd, "weapon.reloadEnd", "one that loads a round at a time: seconds after its last" ).min( 0 ),
+		LIMEN_PROPERTY( deploy, "weapon.deploy", "seconds from being taken in hand until it fires" ).min( 0 ),
+		LIMEN_PROPERTY( sounds.empty, "weapon.sounds.empty", "its trigger pulled with nothing to fire" ),
+		LIMEN_PROPERTY( sounds.reload, "weapon.sounds.reload", "reloading" ),
+		LIMEN_PROPERTY( sounds.deploy, "weapon.sounds.deploy", "taken in hand" ),
+	} );
+	#undef LIMEN_WEAPON_FIRE
+	return table;
+}
+// its clips' rounds
+void limen::WeaponBehavior::State::pack( limen::Object& self, limen::record::Writer& writer ) {
+	writer.u8( 1 );
+	writer.u32( (uint32_t) ( run.clip[0] + 1 ) );
+	writer.u32( (uint32_t) ( run.clip[1] + 1 ) );
+	writer.u8( run.brought ? 1 : 0 );
+}
+void limen::WeaponBehavior::State::unpack( limen::Object& self, limen::record::Reader& reader ) {
+	if ( reader.u8() != 1 ) return;
+	const int32_t a = (int32_t) reader.u32() - 1, b = (int32_t) reader.u32() - 1;
+	const bool brought = reader.u8() != 0;
+	if ( !reader.ok() ) return;
+	run.clip[0] = a;
+	run.clip[1] = b;
+	run.brought = brought;
+}

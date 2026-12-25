@@ -396,6 +396,7 @@ void limen::animator::animate( limen::Object& root, const limen::stl::string& _n
 		auto& sequence = animator->sequence;
 		if ( !sequence.empty() && sequence.front() == name ) return;
 		if ( immediate ) {
+			animator->then.clear();
 			while ( !sequence.empty() ) {
 				// unload
 				if ( limen::graph::streamsOf( root ).animations ) ::unloadAnimation( root, sequence.front() );
@@ -407,6 +408,43 @@ void limen::animator::animate( limen::Object& root, const limen::stl::string& _n
 		if ( empty ) limen::animator::override( root );
 		animator->speed = speed;
 	}
+}
+
+bool limen::animator::play( limen::Object& root, const limen::stl::string& clip, const limen::stl::string& then, float speed, bool blended ) {
+	auto& resources = limen::graph::ofHolder<limen::graph::Resources>( root );
+	if ( !limen::graph::skinned( root ) ) return false;
+	auto* animator = limen::animator::of( root );
+	if ( !animator ) return false;
+	limen::stl::string key = limen::graph::modelOf( root ).key;
+	if ( key != "" ) key += ":";
+	const limen::stl::string name = key + clip, after = then.empty() ? limen::stl::string() : key + then;
+	if ( resources.animations.map.count( name ) == 0 ) return false;
+	auto& sequence = animator->sequence;
+	while ( !sequence.empty() ) {
+		if ( limen::graph::streamsOf( root ).animations && sequence.front() != name && sequence.front() != after ) ::unloadAnimation( root, sequence.front() );
+		sequence.pop();
+	}
+	::readClip( root, name, resources.animations.map[name] );
+	sequence.emplace( name );
+	const bool loops = after == name;
+	if ( !after.empty() && !loops && resources.animations.map.count( after ) ) {
+		::readClip( root, after, resources.animations.map[after] );
+		sequence.emplace( after );
+	}
+	animator->then = loops || resources.animations.map.count( after ) ? after : limen::stl::string();
+	animator->loop = loops;
+	animator->timed.clear(); // (its clock starts again)
+	animator->speed = speed;
+	if ( blended ) limen::animator::override( root );
+	else { animator->blend.a = -std::numeric_limits<float>::max(); animator->blend.map.clear(); }
+	return true;
+}
+float limen::animator::length( limen::Object& root, const limen::stl::string& clip ) {
+	auto& resources = limen::graph::ofHolder<limen::graph::Resources>( root );
+	limen::stl::string key = limen::graph::modelOf( root ).key;
+	if ( key != "" ) key += ":";
+	const auto found = resources.animations.map.find( key + clip );
+	return found != resources.animations.map.end() ? std::max( 0.0f, found->second.end - found->second.start ) : 0.0f;
 }
 
 void limen::animator::update( limen::Object& root, float delta ) {
@@ -446,6 +484,7 @@ void limen::animator::update( limen::Object& root, float delta ) {
 				name = sequence.front();
 				animation = &resources.animations.map[name];
 				animator->timed = name; time = 0.0f;
+				if ( !animator->then.empty() && name == animator->then ) animator->loop = true; // (what a one-shot returns to loops)
 			}
 		}
 
@@ -500,7 +539,8 @@ namespace {
 		const int32_t skinnedNode = animator.joints[skinned.joint].node;
 		const auto object = limen::graph::objectOf( instance.entityOf( skinnedNode ) );
 		if ( !object ) return;
-		if ( skin.posed && skinned.sent == object ) return; // a pose does not move; a new object (a respawn's) is given it
+		// a pose does not move, unless a sequence or a blend moves it (players and the rig say so themselves); a new object (a respawn's) is given it
+		if ( skin.posed && skinned.sent == object && animator.sequence.empty() && animator.blend.a < 0 && !animator.rig.active ) return;
 		const pod::Matrix4f inverseTransform = limen::matrix::inverse( limen::animator::world( &animator, skinnedNode ) );
 		STATIC_THREAD_LOCAL(limen::stl::vector<pod::Matrix4f>, joints);
 		joints.resize( skin.joints.size() );

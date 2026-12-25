@@ -117,6 +117,7 @@ void ext::vulkan::Graphic::updateTopAccelerationStructure( const limen::stl::vec
 
 	limen::stl::vector<VkAccelerationStructureInstanceKHR> instancesVK; instancesVK.reserve( instances.size() );
 	for ( auto& graphic : graphics ) {
+		if ( graphic->descriptor.aux == 2 ) continue; // (a view model is not in the world rays see)
 		for ( auto& blas : graphic->accelerationStructures.bottoms ) {
 			if ( blas.handle == VK_NULL_HANDLE ) continue;
 			// a mesh in the scene more than once has the instances that follow its first, each a place of the same BLAS

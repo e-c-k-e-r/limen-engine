@@ -1,0 +1,185 @@
+#include <limen/engine/effect/effect.h>
+#include <limen/engine/scene/scene.h>
+#include <limen/engine/asset/asset.h>
+#include <limen/utils/renderer/backend.h>
+#include <limen/utils/camera/camera.h>
+#include <limen/utils/math/transform.h>
+#include <limen/utils/math/quaternion.h>
+#include <limen/utils/image/image.h>
+#include <limen/utils/io/file.h>
+#include <limen/utils/math/physics.h>
+
+#include <algorithm>
+#include <cmath>
+#include <mutex>
+
+namespace {
+	struct Shown { limen::effect::Sprite sprite; float age = 0.0f; bool streak = false; pod::Vector3f to = {}; float seen = 0.0f; bool drawn = false; };
+	constexpr float GLOW_FADE = 8.0f; // a glow's alpha a second as it is seen or hidden
+	constexpr float GLOW_NEAR = 0.3f; // metres before a glow's middle what is there does not hide it (its lamp)
+	limen::stl::vector<Shown> shown;
+	limen::stl::unordered_map<size_t, Shown> held; // on entities, by their uid
+	size_t scene = 0; // whose they are
+	// a picture's frames as textures, made the first time it is shown (after a restart, again: lost)
+	struct Picture { limen::stl::vector<limen::renderer::TextureId> frames; float aspect = 1.0f, width = 0.0f; bool tried = false; };
+	limen::stl::unordered_map<limen::stl::string, Picture> pictures;
+
+	const Picture* pictureOf( const limen::stl::string& file ) {
+		auto& picture = ::pictures[file];
+		if ( picture.tried ) return picture.frames.empty() ? nullptr : &picture;
+		picture.tried = true;
+		auto payload = limen::asset::resolveToPayload( file, "" );
+		payload.type = limen::asset::Type::IMAGE;
+		const auto loaded = limen::asset::load( payload );
+		if ( loaded.empty() || !limen::asset::has( loaded ) ) { LIMEN_MSG_WARNING( "effect: no picture at {}", file ); return nullptr; }
+		const auto& image = limen::asset::get<pod::Image>( loaded );
+		// its frames, one after another in its pixels (a VTF's)
+		const uint32_t frames = std::max<uint32_t>( 1, image.layers ), height = image.size.y; // (a VTF's frames follow one another in its pixels)
+		const size_t bytes = (size_t) image.size.x * height * ( image.bpp / 8 );
+		for ( uint32_t f = 0; f < frames && bytes * ( f + 1 ) <= image.pixels.size(); ++f ) {
+			pod::Image frame = image;
+			frame.layers = 1;
+			frame.pixels.assign( image.pixels.begin() + bytes * f, image.pixels.begin() + bytes * ( f + 1 ) );
+			frame.size = { image.size.x, height };
+			picture.frames.emplace_back( limen::renderer::createTexture( frame ) );
+		}
+		picture.aspect = height > 0 ? (float) image.size.x / (float) height : 1.0f;
+		picture.width = (float) image.size.x;
+		limen::asset::remove( loaded ); // (its frames are textures now)
+		return picture.frames.empty() ? nullptr : &picture;
+	}
+	// a new scene: what the last one showed is gone
+	void own() {
+		const size_t uid = limen::scene::scenes.empty() ? 0 : limen::scene::current().uid();
+		if ( uid == ::scene ) return;
+		::scene = uid;
+		::shown.clear();
+		::held.clear();
+	}
+}
+
+void limen::effect::add( const Sprite& sprite ) {
+	::own();
+	if ( sprite.image.empty() || sprite.seconds <= 0.0f || ( sprite.size <= 0.0f && sprite.texel <= 0.0f ) ) return;
+	// a decal over the most: the oldest goes
+	if ( limen::vector::dot( sprite.normal, sprite.normal ) > 0.0f ) {
+		size_t decals = 0, oldest = ::shown.size();
+		for ( size_t i = 0; i < ::shown.size(); ++i ) {
+			if ( limen::vector::dot( ::shown[i].sprite.normal, ::shown[i].sprite.normal ) <= 0.0f || ::shown[i].streak ) continue;
+			++decals;
+			if ( oldest == ::shown.size() || ::shown[i].age > ::shown[oldest].age ) oldest = i;
+		}
+		if ( decals >= DECALS && oldest < ::shown.size() ) ::shown.erase( ::shown.begin() + oldest );
+	}
+	::shown.emplace_back( Shown{ sprite } );
+}
+void limen::effect::streak( const pod::Vector3f& from, const pod::Vector3f& to, const limen::stl::string& image, float width, const pod::Vector4f& color, float seconds ) {
+	::own();
+	if ( image.empty() || seconds <= 0.0f ) return;
+	Shown s;
+	s.sprite.image = image; s.sprite.at = from; s.sprite.size = width; s.sprite.color = color; s.sprite.seconds = seconds; s.sprite.blend = limen::renderer::WorldSprite::ADDITIVE;
+	s.streak = true; s.to = to;
+	::shown.emplace_back( s );
+}
+void limen::effect::hold( size_t uid, const Sprite& sprite ) {
+	::own();
+	if ( !uid || sprite.image.empty() ) return;
+	auto& s = ::held[uid];
+	const float age = s.age, seen = s.seen;
+	s = Shown{ sprite };
+	s.age = age;
+	s.seen = seen;
+}
+void limen::effect::release( size_t uid ) { ::held.erase( uid ); }
+size_t limen::effect::count() { return ::shown.size() + ::held.size(); }
+void limen::effect::lost() { ::pictures.clear(); }
+void limen::effect::draw( float dt ) {
+	::own();
+	if ( ::shown.empty() && ::scene == 0 ) return;
+	for ( auto& s : ::shown ) if ( s.drawn ) s.age += dt; // (each is drawn a frame at least: a long frame does not lose a muzzle's flash)
+	::shown.erase( std::remove_if( ::shown.begin(), ::shown.end(), []( const Shown& s ) { return s.age >= s.sprite.seconds; } ), ::shown.end() );
+	if ( limen::scene::scenes.empty() ) return;
+	auto& scene = limen::scene::current();
+	auto& camera = scene.getCamera( scene.getController() );
+	const auto view = limen::camera::view( camera ), projection = limen::camera::projection( camera );
+	const auto eye = limen::transform::flatten( camera.transform );
+	const auto eyeAxes = limen::transform::axes( eye );
+	limen::stl::vector<limen::renderer::WorldSprite> sprites;
+	sprites.reserve( ::shown.size() + ::held.size() );
+	// those held: where their entities are, their frames round and round; one whose entity is gone, gone; a glow over all while its middle is seen
+	limen::stl::vector<Shown> placed;
+	auto& controller = scene.getController();
+	const pod::PhysicsBody* eyeBody = controller.hasComponent<pod::PhysicsBody>() ? &controller.getComponent<pod::PhysicsBody>() : nullptr;
+	for ( auto it = ::held.begin(); it != ::held.end(); ) {
+		auto* entity = limen::Entity::find( it->first );
+		if ( !entity ) { it = ::held.erase( it ); continue; }
+		auto& held = it->second;
+		held.age += dt;
+		Shown s = held;
+		s.sprite.at = limen::transform::flatten( entity->getComponent<pod::Transform<>>() ).position + s.sprite.at;
+		s.sprite.seconds = 0.0f; // (held: no fade)
+		if ( s.sprite.glow ) {
+			const pod::Vector3f to = s.sprite.at - eye.position;
+			const float distance = limen::vector::norm( to );
+			bool seen = true;
+			if ( distance > GLOW_NEAR ) {
+				pod::Ray ray; ray.origin = eye.position; ray.direction = to / distance;
+				const auto query = limen::physics::rayCast( ray, limen::physics::getWorld(), eyeBody, distance - GLOW_NEAR );
+				seen = !( query.hit && query.contact.penetration < distance - GLOW_NEAR );
+			}
+			held.seen = std::clamp( held.seen + ( seen ? dt : -dt ) * GLOW_FADE, 0.0f, 1.0f );
+			if ( held.seen <= 0.0f ) { ++it; continue; }
+			s.sprite.color.w *= held.seen;
+			s.sprite.depth = false;
+		}
+		placed.emplace_back( s );
+		++it;
+	}
+	for ( auto& s : ::shown ) { s.drawn = true; if ( s.sprite.follow ) s.sprite.follow( s.sprite.at ); }
+	for ( const auto* list : { &::shown, &placed } ) for ( const auto& s : *list ) {
+		const auto* picture = ::pictureOf( s.sprite.image );
+		if ( !picture ) continue;
+		const bool kept = s.sprite.seconds <= 0.0f;
+		const float t = kept ? 0.0f : s.age / s.sprite.seconds;
+		const size_t frame = kept ? ( s.sprite.fps > 0.0f ? (size_t) ( s.age * s.sprite.fps ) % picture->frames.size() : 0 ) : std::min( picture->frames.size() - 1, (size_t) ( t * picture->frames.size() ) );
+		limen::renderer::WorldSprite sprite;
+		sprite.texture = picture->frames[frame];
+		sprite.color = s.sprite.color;
+		sprite.color.w *= t > 0.75f ? ( 1.0f - t ) / 0.25f : 1.0f; // (its last quarter fades)
+		sprite.blend = (limen::renderer::WorldSprite::Blend) s.sprite.blend;
+		sprite.depth = s.sprite.depth;
+		pod::Vector3f right, up;
+		if ( s.streak ) {
+			// along it, as wide as it is, its face to the eye
+			const pod::Vector3f along = s.to - s.sprite.at;
+			const pod::Vector3f mid = ( s.sprite.at + s.to ) * 0.5f;
+			pod::Vector3f across = limen::vector::cross( along, eye.position - mid );
+			const float length = limen::vector::norm( across );
+			if ( length < 1.0e-6f ) continue;
+			across = across / length * ( s.sprite.size * 0.5f );
+			sprite.corners[0] = s.sprite.at - across; sprite.corners[1] = s.to - across; sprite.corners[2] = s.to + across; sprite.corners[3] = s.sprite.at + across;
+			sprites.emplace_back( sprite );
+			continue;
+		}
+		const float half = ( s.sprite.size > 0.0f ? s.sprite.size : picture->width * s.sprite.texel ) * 0.5f;
+		pod::Vector3f at = s.sprite.at;
+		if ( limen::vector::dot( s.sprite.normal, s.sprite.normal ) > 0.0f ) {
+			// on its surface: any axis across its normal, turned by its roll, a little off it
+			const pod::Vector3f n = limen::vector::normalize( s.sprite.normal );
+			const pod::Vector3f helper = std::abs( n.y ) < 0.9f ? pod::Vector3f{ 0, 1, 0 } : pod::Vector3f{ 1, 0, 0 };
+			right = limen::vector::normalize( limen::vector::cross( helper, n ) );
+			up = limen::vector::cross( n, right );
+			at = at + n * 0.004f;
+		} else { right = eyeAxes.right; up = eyeAxes.up; }
+		if ( s.sprite.roll != 0.0f ) {
+			const float c = std::cos( s.sprite.roll ), r = std::sin( s.sprite.roll );
+			const pod::Vector3f turned = right * c + up * r;
+			up = up * c - right * r;
+			right = turned;
+		}
+		right = right * ( half * picture->aspect ); up = up * half;
+		sprite.corners[0] = at - right - up; sprite.corners[1] = at - right + up; sprite.corners[2] = at + right + up; sprite.corners[3] = at + right - up;
+		sprites.emplace_back( sprite );
+	}
+	limen::renderer::worldSprites( limen::renderer::WorldSprites{ sprites, view, projection } );
+}

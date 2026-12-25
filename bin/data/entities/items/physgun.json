@@ -5,6 +5,8 @@
 	"behaviors": [ "ItemBehavior" ],
 	"assets": [ "./scripts/physgun.lua" ],
 	"metadata": {
-		"item": { "name": "Physics Gun", "slot": 2, "keep": true }
+		// its view in hand: Half-Life 2's charged gravity gun (where it is mounted)
+		"item": { "name": "Physics Gun", "slot": 2, "keep": true, "unique": true,
+			"view": { "model": "valve://models/weapons/v_superphyscannon.mdl", "fov": 41.9, "animations": { "idle": [ "idle" ], "draw": [ "draw" ], "fire": [ "fire" ], "fire2": [ "altfire" ], "hold": [ "hold_idle" ] } } }
 	}
 }

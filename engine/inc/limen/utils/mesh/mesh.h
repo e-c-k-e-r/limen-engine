@@ -150,9 +150,9 @@ namespace pod {
 		#if !LIMEN_ENV_DREAMCAST
 			// ambient light of the object's place as a cube of colours (+x -x +y -y +z -z, world axes), w 1 if any
 			pod::Vector4f ambient[6] = {};
-			alignas(16) uint32_t sky = 0;
+			alignas(16) uint32_t sky = 0; // the eye it is seen from: 0 the camera's, 1 the 3D sky's camera's (the sky's room), 2 the camera's with a field of view of its own (a view model)
 			uint32_t fogColor = 0;
-			float fogStart = 0, fogEnd = 0;
+			float fogStart = 0, fogEnd = 0; // the sky room's fog; a view model's field of view is its start (radians up and down)
 		#else
 			uint32_t ambient[6] = {}; // (the same as RGBE, limen::quant's: none when all are 0; read by the CPU, not a shader. limen::graph::ambientOf reads either)
 		#endif

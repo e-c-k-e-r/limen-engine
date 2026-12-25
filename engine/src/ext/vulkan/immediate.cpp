@@ -111,6 +111,25 @@ namespace {
 	limen::stl::string worldKeyOf( size_t index ) { return FMT_FORMAT( "world:text:{}", index ); }
 }
 
+// pictures in the world: a scene graphic in the forward pass for each texture and way it is drawn (depth tested or not), their corners given
+namespace {
+	struct SpriteVertex {
+		pod::Vector3f position;
+		pod::Vector2f uv;
+		pod::Vector4f color;
+		static limen::stl::vector<limen::renderer::AttributeDescriptor> descriptor;
+	};
+}
+LIMEN_VERTEX_DESCRIPTOR(SpriteVertex,
+	LIMEN_VERTEX_DESCRIPTION(SpriteVertex, R32G32B32_SFLOAT, position)
+	LIMEN_VERTEX_DESCRIPTION(SpriteVertex, R32G32_SFLOAT, uv)
+	LIMEN_VERTEX_DESCRIPTION(SpriteVertex, R32G32B32A32_SFLOAT, color)
+)
+namespace {
+	struct SpriteBatch { limen::Mesh mesh; bool drawn = false; };
+	limen::stl::unordered_map<limen::stl::string, SpriteBatch> spriteBatches;
+}
+
 // debug lines and labels: scene graphics in the forward pass (labels turned to the eye by their shader)
 namespace {
 	struct DebugLineVertex {
@@ -201,6 +220,7 @@ void ext::vulkan::destroyOverlay() {
 	delete ::immediate; ::immediate = NULL;
 	::drawnVertices.clear(); ::drawnIndices.clear(); ::bound.clear(); ::mesh.clear();
 	for ( auto& batch : ::worldBatches ) batch = WorldBatch{}; // (their graphics are the scene's)
+	::spriteBatches.clear();
 	::debugLines.clear(); ::debugLabels.clear(); ::debugLinesNone = false; ::debugLabelsNone = true; ::debugBound = {};
 	{
 		std::lock_guard<std::mutex> lock( ::texturesMutex );
@@ -319,6 +339,8 @@ void ext::vulkan::worldText( const limen::renderer::WorldText& frame ) {
 		batch.mesh.insertIndices( indices[index] );
 		batch.mesh.generateIndirect();
 
+		// (one not made yet is made only to draw something: an empty one in the scene's graphics is no graphic, and nothing would ever make it one)
+		if ( vertices[index].empty() && !graphics.count( ::worldKeyOf( index ) ) ) { batch.drawn = false; continue; }
 		auto& graphic = graphics[::worldKeyOf( index )];
 		std::lock_guard<std::mutex> lock( ::texturesMutex );
 		const std::pair<limen::renderer::TextureId, uint32_t> atlas = { frame.atlas, ::textures[frame.atlas < ::textures.size() ? frame.atlas : 0].version };
@@ -359,6 +381,76 @@ void ext::vulkan::worldText( const limen::renderer::WorldText& frame ) {
 	}
 }
 
+void ext::vulkan::worldSprites( const limen::renderer::WorldSprites& frame ) {
+	if ( frame.sprites.empty() && ::spriteBatches.empty() ) return;
+	if ( limen::scene::scenes.empty() ) return;
+	// each texture's and way's, theirs in the order given
+	struct Group { limen::renderer::TextureId texture; bool depth; uint32_t blend; limen::stl::vector<SpriteVertex> vertices; limen::stl::vector<uint32_t> indices; };
+	limen::stl::unordered_map<limen::stl::string, Group> groups;
+	for ( const auto& sprite : frame.sprites ) {
+		auto& group = groups[FMT_FORMAT( "world:sprites:{}:{}:{}", sprite.texture, sprite.depth ? 1 : 0, (int) sprite.blend )];
+		group.texture = sprite.texture; group.depth = sprite.depth; group.blend = sprite.blend;
+		const pod::Vector4f color = sprite.color;
+		const uint32_t at = (uint32_t) group.vertices.size();
+		const pod::Vector2f uvs[4] = { { sprite.uv.x, sprite.uv.w }, { sprite.uv.x, sprite.uv.y }, { sprite.uv.z, sprite.uv.y }, { sprite.uv.z, sprite.uv.w } };
+		for ( int i = 0; i < 4; ++i ) group.vertices.emplace_back( SpriteVertex{ sprite.corners[i], uvs[i], color } );
+		group.indices.insert( group.indices.end(), { at, at + 1, at + 2, at, at + 2, at + 3 } );
+	}
+	const auto graphScene = limen::graph::ofCurrentScene<limen::graph::Drawn>().scene;
+	auto* held = ext::vulkan::immediatesOf( graphScene );
+	if ( !held ) return;
+	auto& graphics = *held;
+	// what was drawn and has none now: drawn as nothing (a quad of no size)
+	for ( auto& [ key, batch ] : ::spriteBatches ) if ( batch.drawn && !groups.count( key ) ) {
+		auto& group = groups[key];
+		group.texture = 0; group.depth = true; group.blend = 0;
+		group.vertices.resize( 4 ); group.indices = { 0, 1, 2, 0, 2, 3 };
+	}
+	for ( auto& [ key, group ] : groups ) {
+		auto& batch = ::spriteBatches[key];
+		batch.mesh.clear();
+		batch.mesh.bind<SpriteVertex, uint32_t>();
+		batch.mesh.insertVertices( group.vertices );
+		batch.mesh.insertIndices( group.indices );
+		batch.mesh.generateIndirect();
+		// (drawn in a scene before this one: this scene's has none to draw as nothing; one is made only to draw something)
+		if ( !group.texture && !graphics.count( key ) ) { batch.drawn = false; continue; }
+		auto& graphic = graphics[key];
+		if ( graphic.initialized ) { if ( graphic.updateMesh( batch.mesh ) ) ext::vulkan::states::rebuild = true; batch.drawn = group.texture != 0; continue; }
+		if ( !group.texture ) continue;
+		std::lock_guard<std::mutex> lock( ::texturesMutex );
+		const auto& texture = ::valid( group.texture ) ? ::textures[group.texture].texture : ext::vulkan::Texture2D::empty;
+		graphic.device = &ext::vulkan::device;
+		graphic.material.device = &ext::vulkan::device;
+		graphic.descriptor.depth.test = group.depth;
+		graphic.descriptor.depth.write = false;
+		graphic.descriptor.renderTarget = 1; // "forward"
+		graphic.descriptor.blend.enabled = true;
+		// one that multiplies what is behind twice by its texel (Source's DecalModulate: grey leaves it, darker darkens, lighter lightens: a
+		// window's cracks), which the forward pass's premultiplied blend cannot: what is drawn times what is behind, twice over
+		if ( group.blend == limen::renderer::WorldSprite::MODULATE ) {
+			auto& blend = graphic.descriptor.blend;
+			blend.own = true;
+			blend.srcColorBlendFactor = VK_BLEND_FACTOR_DST_COLOR; blend.dstColorBlendFactor = VK_BLEND_FACTOR_SRC_COLOR; blend.colorBlendOp = VK_BLEND_OP_ADD;
+			blend.srcAlphaBlendFactor = VK_BLEND_FACTOR_ZERO; blend.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE; blend.alphaBlendOp = VK_BLEND_OP_ADD;
+		}
+		graphic.descriptor.cullMode = ext::vulkan::enums::CullMode::NONE;
+		graphic.material.metadata.autoInitializeUniformBuffers = false;
+		graphic.material.attachShader( limen::io::resolveURI( limen::io::root + "/shaders/base/sprite/vert.spv" ), ext::vulkan::enums::Shader::VERTEX );
+		graphic.material.attachShader( limen::io::resolveURI( limen::io::root + "/shaders/base/sprite/frag.spv" ), ext::vulkan::enums::Shader::FRAGMENT );
+		graphic.material.metadata.autoInitializeUniformBuffers = true;
+		{
+			auto& shader = graphic.material.getShader( "vertex" );
+			shader.aliasBuffer( "camera", ext::vulkan::sceneArray( graphScene, limen::renderer::SceneArray::CAMERA ) );
+			shader.setSpecializationConstants({ { "PASSES", (uint32_t) 6 } });
+		}
+		graphic.material.getShader( "fragment" ).setSpecializationConstants({ { "BLEND", group.blend } });
+		graphic.material.addTexture( "samplerTexture" ).aliasTexture( texture );
+		graphic.initialize();
+		graphic.initializeMesh( batch.mesh );
+		batch.drawn = true;
+	}
+}
 void ext::vulkan::debug( const limen::renderer::Debug& frame ) {
 	if ( limen::scene::scenes.empty() ) return;
 	const auto graphScene = limen::graph::ofCurrentScene<limen::graph::Drawn>().scene;

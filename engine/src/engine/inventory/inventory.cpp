@@ -2,6 +2,8 @@
 #include <limen/engine/description/description.h>
 
 #include <limen/engine/io/io.h>
+#include <limen/engine/damage/damage.h>
+#include <limen/engine/instantiator/instantiator.h>
 #include <limen/engine/object/object.h>
 #include <limen/engine/record/record.h>
 #include <limen/engine/record/entity.h>
@@ -51,6 +53,14 @@ namespace {
 		for ( size_t i = 0; i < m.run.items.size(); ++i ) if ( m.run.items[i] == heldUid ) m.run.held = (int32_t) i;
 		return out;
 	}
+	// an item out of its list, what is in hand kept in hand (none if it was that)
+	void unlist( State& m, size_t uid ) {
+		const size_t held = m.run.held >= 0 && m.run.held < (int32_t) m.run.items.size() ? m.run.items[m.run.held] : 0;
+		auto& list = m.run.items;
+		list.erase( std::remove( list.begin(), list.end(), uid ), list.end() );
+		const auto at = std::find( list.begin(), list.end(), held );
+		m.run.held = held && at != list.end() ? (int32_t) ( at - list.begin() ) : -1;
+	}
 	void changed( limen::Object& holder, State& m, size_t item ) {
 		limen::inventory::Changed payload;
 		payload.holder = holder.uid();
@@ -63,6 +73,7 @@ namespace {
 		if ( it.run.hand == taken ) return;
 		it.run.hand = taken;
 		limen::ItemBehavior::settle( item );
+		limen::ItemBehavior::view( item, taken ? &holder : NULL );
 		limen::inventory::Hand payload;
 		payload.holder = holder.uid();
 		payload.item = item.uid();
@@ -92,7 +103,6 @@ namespace {
 		auto& transform = item.getComponent<pod::Transform<>>();
 		if ( transform.reference ) transform.position = limen::transform::applyInverse( limen::transform::flatten( *transform.reference ), position );
 		else transform.position = position;
-		item.freeze( false );
 		if ( limen::ItemBehavior::settle( item ) && item.hasComponent<pod::PhysicsBody>() && holder.hasComponent<pod::PhysicsBody>() ) {
 			auto& body = item.getComponent<pod::PhysicsBody>();
 			if ( body.world && body.inverseMass > 0.0f ) limen::physics::setVelocity( body, holder.getComponent<pod::PhysicsBody>().velocity );
@@ -100,8 +110,23 @@ namespace {
 		limen::io::fire( item, "OnDropped", {}, holder.uid() );
 		item.wake();
 	}
+	// how many of a kind they are
+	uint32_t countOf( const limen::stl::vector<limen::Object*>& items, const limen::stl::string& kind ) {
+		uint32_t count = 0;
+		for ( auto* item : items ) if ( limen::ItemBehavior::kindOf( *item ) == kind ) count += item->getComponent<Item>().count;
+		return count;
+	}
 	// a description to make, not a target of its scene
 	bool described( const limen::stl::string& entry ) { return entry.find( "://" ) != limen::stl::string::npos || limen::io::extension( entry ) == "json"; }
+	// what it starts with that is a description, made (a target of its scene waits on its tick); what is left
+	limen::stl::vector<limen::stl::string> made( limen::Object& self, const limen::stl::vector<limen::stl::string>& entries ) {
+		limen::stl::vector<limen::stl::string> left;
+		for ( const auto& entry : entries ) {
+			if ( ::described( entry ) ) limen::inventory::make( self, entry );
+			else left.emplace_back( entry );
+		}
+		return left;
+	}
 
 	void propertiesChanged( limen::Entity& entity, const limen::property::Property& ) { entity.wake(); }
 	static limen::init::Registration inventoryProperties( []{ limen::property::bind<limen::InventoryBehavior::State>( ::propertiesChanged ); } );
@@ -112,16 +137,42 @@ bool limen::inventory::give( limen::Object& holder, limen::Object& item ) {
 	auto* it = ::itemOf( item );
 	if ( !m || !it || &holder == &item ) return false;
 	if ( it->run.holder == holder.uid() ) return true;
+	// a health kit, a battery: its health or armour given to one that takes (not a container), and it is gone; none taken when it would give nothing
+	if ( ( it->heal > 0.0f || it->armor > 0.0f ) && m->takes ) {
+		if ( !holder.hasComponent<limen::HealthBehavior::State>() ) return false;
+		auto& health = holder.getComponent<limen::HealthBehavior::State>();
+		const bool heals = it->heal > 0.0f && !( health.max > 0.0f && health.health >= health.max ), arms = it->armor > 0.0f && health.armor < health.armorMax;
+		if ( health.run.dead || ( !heals && !arms ) ) return false;
+		if ( heals ) limen::damage::apply( holder, -it->heal, limen::damage::GENERIC, item.uid(), item.uid() );
+		if ( arms ) health.armor = std::min( health.armorMax, health.armor + it->armor );
+		limen::io::fire( item, "OnTaken", {}, holder.uid() );
+		item.queueDeletion();
+		return true;
+	}
+	// what it will not take stays where it is (with what held it)
+	const auto items = ::present( holder, *m );
+	// at most `most` of its kind: past it is lost, none taken at it
+	if ( it->most > 0 ) {
+		const uint32_t had = ::countOf( items, limen::ItemBehavior::kindOf( item ) );
+		if ( had >= it->most ) return false;
+		it->count = std::min( it->count, it->most - had );
+	}
+	// one of a kind (a tool) it has one of: not taken
+	if ( it->unique ) for ( auto* other : items ) if ( other != &item && limen::ItemBehavior::kindOf( *other ) == limen::ItemBehavior::kindOf( item ) ) return false;
 	// out of what held it before
 	if ( auto* before = it->run.holder ? limen::Entity::find( it->run.holder ) : nullptr ) if ( auto* from = ::inventoryOf( *before ) ) {
 		::hand( before->as<limen::Object>(), item, false );
-		auto& list = from->run.items;
-		list.erase( std::remove( list.begin(), list.end(), item.uid() ), list.end() );
+		::unlist( *from, item.uid() );
 		::present( before->as<limen::Object>(), *from );
 		::changed( before->as<limen::Object>(), *from, item.uid() );
+		it->run.holder = 0;
+	}
+	// a weapon of a kind it has: its rounds given as ammo, and it is gone; none taken, it is let out where it is
+	if ( const int weapon = limen::WeaponBehavior::taken( holder, item ); weapon != 0 ) {
+		if ( weapon < 0 && it->run.out ) { it->run.out = false; limen::ItemBehavior::settle( item ); item.wake(); }
+		return weapon > 0;
 	}
 	// added to a stack of its kind with room
-	const auto items = ::present( holder, *m );
 	if ( it->stack > 1 ) for ( auto* other : items ) {
 		auto& o = other->getComponent<Item>();
 		if ( o.count >= o.stack || limen::ItemBehavior::kindOf( *other ) != limen::ItemBehavior::kindOf( item ) ) continue;
@@ -150,9 +201,11 @@ bool limen::inventory::give( limen::Object& holder, limen::Object& item ) {
 }
 limen::Object* limen::inventory::make( limen::Object& holder, const limen::stl::string& description ) {
 	auto& scene = holder.getRootParent<limen::Object>();
-	auto* made = scene.loadChildPointer( description, true );
+	auto* made = scene.loadChildPointer( description, false );
 	if ( !made ) return nullptr;
 	auto& item = made->as<limen::Object>();
+	limen::description::spawn( item ); // (a save makes it again)
+	item.initialize();
 	if ( !::itemOf( item ) ) { item.queueDeletion(); return nullptr; }
 	auto& transform = item.getComponent<pod::Transform<>>();
 	transform.position = limen::transform::flatten( holder.getComponent<pod::Transform<>>() ).position;
@@ -250,6 +303,68 @@ limen::stl::vector<limen::Object*> limen::inventory::items( limen::Object& holde
 	auto* m = ::inventoryOf( holder );
 	return m ? ::present( holder, *m ) : limen::stl::vector<limen::Object*>{};
 }
+uint32_t limen::inventory::count( limen::Object& holder, const limen::stl::string& kind ) {
+	auto* m = ::inventoryOf( holder );
+	return m ? ::countOf( ::present( holder, *m ), kind ) : 0;
+}
+uint32_t limen::inventory::spend( limen::Object& holder, const limen::stl::string& kind, uint32_t n ) {
+	auto* m = ::inventoryOf( holder );
+	if ( !m || n == 0 ) return 0;
+	const auto items = ::present( holder, *m );
+	uint32_t spent = 0;
+	for ( auto at = items.rbegin(); at != items.rend() && spent < n; ++at ) {
+		auto& item = **at;
+		auto& it = item.getComponent<Item>();
+		if ( limen::ItemBehavior::kindOf( item ) != kind ) continue;
+		const uint32_t taken = std::min( it.count, n - spent );
+		it.count -= taken;
+		spent += taken;
+		if ( it.count > 0 || it.keep ) continue;
+		// none left: gone
+		::unlist( *m, item.uid() );
+		::hand( holder, item, false );
+		it.run.holder = 0;
+		item.queueDeletion();
+	}
+	::present( holder, *m );
+	if ( spent ) ::changed( holder, *m, 0 );
+	return spent;
+}
+uint32_t limen::inventory::add( limen::Object& holder, const limen::stl::string& kind, uint32_t n, uint32_t most ) {
+	auto* m = ::inventoryOf( holder );
+	if ( !m || n == 0 || kind.empty() ) return 0;
+	const auto items = ::present( holder, *m );
+	uint32_t stack = 1;
+	for ( auto* item : items ) if ( limen::ItemBehavior::kindOf( *item ) == kind ) {
+		const auto& it = item->getComponent<Item>();
+		if ( it.most > 0 ) most = it.most;
+		stack = std::max( stack, it.stack );
+	}
+	const uint32_t had = ::countOf( items, kind );
+	if ( most > 0 ) n = std::min<uint32_t>( n, most > had ? most - had : 0 );
+	if ( n == 0 ) return 0;
+	uint32_t left = n;
+	for ( auto* item : items ) {
+		auto& it = item->getComponent<Item>();
+		if ( left == 0 || limen::ItemBehavior::kindOf( *item ) != kind || it.count >= it.stack ) continue;
+		const uint32_t moved = std::min( left, it.stack - it.count );
+		it.count += moved;
+		left -= moved;
+	}
+	// the rest an item of its own: nothing of the world, its kind and count alone
+	if ( left > 0 ) {
+		limen::description::Builder made;
+		made.name( kind ).behavior( "ItemBehavior" );
+		made.set( "item.kind", kind ).set( "item.count", left ).set( "item.stack", std::max( { stack, most, left } ) ).set( "item.most", most ).set( "item.stowed", true );
+		auto& item = limen::instantiator::instantiate( "Object" ).as<limen::Object>();
+		holder.getRootParent<limen::Object>().addChild( item );
+		item.load( std::make_shared<const limen::description::Description>( made.build() ), {} );
+		limen::description::spawn( item );
+		item.initialize();
+		if ( !give( holder, item ) ) { item.queueDeletion(); n -= left; }
+	} else ::changed( holder, *m, 0 );
+	return n;
+}
 limen::Object* limen::inventory::holderOf( limen::Object& item ) {
 	auto* it = ::itemOf( item );
 	auto* holder = it && it->run.holder ? limen::Entity::find( it->run.holder ) : nullptr;
@@ -278,6 +393,15 @@ void limen::InventoryBehavior::initialize( limen::Object& self ) {
 	} } );
 	limen::io::declare( self, limen::io::Input{ "DropAll", Kind::NONE, "what it holds falls where it is", []( limen::Entity& e, const limen::io::Message& ) { limen::inventory::dropAll( e.as<limen::Object>() ); } } );
 	limen::io::declare( self, limen::io::Output{ "OnEmptied", Kind::NONE, "who used it took what it held (the activator)" } );
+	if ( !m.run.unresolved.empty() || m.takes ) self.wake(); // (what it starts with is made on its tick)
+	// its death: what it holds falls; what it was to start with is made first (a crate that broke before its tick: frozen far from the player)
+	this->addHook( "health:Died.%UID%", [&]() {
+		auto& m = this->getComponent<State>();
+		if ( !m.drops || m.run.dropped ) return;
+		if ( !m.run.started ) { m.run.unresolved = ::made( self, m.run.unresolved ); m.run.started = true; }
+		m.run.dropped = true;
+		limen::inventory::dropAll( self );
+	} );
 }
 void limen::InventoryBehavior::tick( limen::Object& self ) {
 	const uint32_t token = this->wakeToken();
@@ -286,8 +410,7 @@ void limen::InventoryBehavior::tick( limen::Object& self ) {
 	if ( !m.run.unresolved.empty() ) {
 		auto* io = limen::io::stateOf( self );
 		limen::stl::vector<limen::stl::string> left;
-		for ( const auto& entry : m.run.unresolved ) {
-			if ( ::described( entry ) ) { limen::inventory::make( self, entry ); continue; }
+		for ( const auto& entry : ::made( self, m.run.unresolved ) ) {
 			const auto found = io ? limen::io::targets( *io, entry, &self ) : limen::stl::vector<limen::Entity*>{};
 			bool took = false;
 			for ( auto* e : found ) took = ( ::itemOf( *e ) && limen::inventory::give( self, e->as<limen::Object>() ) ) || took;
@@ -304,7 +427,17 @@ void limen::InventoryBehavior::tick( limen::Object& self ) {
 		m.run.dropped = true;
 		limen::inventory::dropAll( self );
 	}
-	if ( m.run.unresolved.empty() ) this->sleepAt( limen::scene::SLEEP_MOVER, token );
+	// one that takes: what it touches that is taken by a touch (Source's weapons and ammo; what it cannot hold more of stays)
+	if ( m.takes && this->hasComponent<pod::PhysicsBody>() && !( this->hasComponent<limen::HealthBehavior::State>() && this->getComponent<limen::HealthBehavior::State>().run.dead ) ) {
+		const auto& body = this->getComponent<pod::PhysicsBody>();
+		if ( body.world ) for ( const size_t uid : limen::physics::getTouching( body ) ) {
+			auto* e = limen::Entity::find( uid );
+			auto* item = e ? ::itemOf( *e ) : nullptr;
+			if ( item && item->touch && item->take && !item->run.holder ) limen::inventory::give( self, e->as<limen::Object>() );
+		}
+	}
+	// (one that takes looks each tick)
+	if ( m.run.unresolved.empty() && !m.takes ) this->sleepAt( limen::scene::SLEEP_MOVER, token );
 }
 static limen::init::Registration InventoryBehaviorSleeper( []{ limen::scene::registerSleeper( &limen::InventoryBehavior::tick, limen::scene::SLEEP_MOVER ); } );
 void limen::InventoryBehavior::render( limen::Object& self ) {}
@@ -338,6 +471,8 @@ void limen::InventoryBehavior::State::unpack( limen::Object& self, limen::record
 	const int32_t held = (int32_t) reader.u32() - 1;
 	const uint8_t flags = reader.u8();
 	if ( !reader.ok() ) return;
+	// what it made before its record came (its start's) and the record does not hold is gone
+	for ( const size_t uid : run.items ) if ( std::find( items.begin(), items.end(), uid ) == items.end() ) if ( auto* e = limen::Entity::find( uid ) ) e->as<limen::Object>().queueDeletion();
 	run.items = std::move( items );
 	run.held = held < (int32_t) run.items.size() ? held : -1;
 	run.started = ( flags & 1 ) != 0;

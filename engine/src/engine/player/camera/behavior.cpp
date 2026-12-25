@@ -77,6 +77,11 @@ LIMEN_BEHAVIOR_REGISTER_CPP(limen::PlayerCameraBehavior)
 LIMEN_BEHAVIOR_TRAITS_CPP(limen::PlayerCameraBehavior, ticks = true, renders = false, thread = limen::thread::asyncThreadName)
 #define this (&self)
 
+bool limen::PlayerCameraBehavior::kick( limen::Object& self, const pod::Vector3f& degrees ) {
+	if ( !this->hasComponent<limen::PlayerCameraBehavior::State>() ) return false;
+	this->getComponent<limen::PlayerCameraBehavior::State>().punch.velocity += degrees * 20.0f;
+	return true;
+}
 void limen::PlayerCameraBehavior::initialize( limen::Object& self ) {
 	auto& transform = this->getComponent<pod::Transform<>>();
 	auto& metadata = this->getComponent<limen::PlayerCameraBehavior::State>();
@@ -160,6 +165,24 @@ void limen::PlayerCameraBehavior::tick( limen::Object& self ) {
 				} else metadata.limit.current.y -= lookDelta.y;
 			}
 		}
+	}
+
+	// a kick: Source's DecayPunchAngle (damping 9, a spring of 65), turned by what changed of it since the last tick
+	{
+		auto& punch = metadata.punch;
+		const float dt = std::min( limen::time::delta, 0.1f );
+		if ( limen::vector::dot( punch.angle, punch.angle ) > 1.0e-6f || limen::vector::dot( punch.velocity, punch.velocity ) > 1.0e-6f ) {
+			punch.angle += punch.velocity * dt;
+			punch.velocity *= std::max( 0.0f, 1.0f - 9.0f * dt );
+			punch.velocity -= punch.angle * std::clamp( 65.0f * dt, 0.0f, 2.0f );
+			punch.angle = { std::clamp( punch.angle.x, -89.0f, 89.0f ), std::clamp( punch.angle.y, -179.0f, 179.0f ), std::clamp( punch.angle.z, -89.0f, 89.0f ) };
+		} else punch.angle = punch.velocity = {};
+		const pod::Vector3f turned = ( punch.angle - punch.applied ) * ( 3.14159265358f / 180.0f );
+		punch.applied = punch.angle;
+		// (up is against the right axis's turn, right with the up axis's)
+		if ( turned.x != 0.0f ) limen::transform::rotate( cameraTransform, cameraAxes.right, -turned.x );
+		if ( turned.y != 0.0f ) limen::transform::rotate( cameraTransform, cameraAxes.up, turned.y );
+		if ( turned.z != 0.0f ) limen::transform::rotate( cameraTransform, cameraAxes.forward, turned.z );
 	}
 
 	if ( metadata.fixed ) {

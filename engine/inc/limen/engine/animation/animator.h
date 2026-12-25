@@ -33,6 +33,7 @@ namespace limen {
 		// players: clips on one skin each, each at its own time
 		limen::stl::queue<limen::stl::string> sequence;
 		bool loop = true;
+		limen::stl::string then; // the clip it loops once the queue comes to it (what a one-shot returns to), see play
 		float speed = 1, time = 0;
 		limen::stl::string timed;
 		struct {
@@ -113,6 +114,11 @@ namespace limen {
 		void LIMEN_API override( limen::Object& root );
 		// queues a clip by name, the model's key put before it; `immediate` drops what was queued
 		void LIMEN_API animate( limen::Object& root, const limen::stl::string&, float = 1, bool = true );
+		// a clip from its start now, even one playing (a gun's shot again): once, then `then` looping (none: to rest; itself: it loops); `blended` from the pose
+		// before, else at once; false when it has no such clip
+		bool LIMEN_API play( limen::Object& root, const limen::stl::string& clip, const limen::stl::string& then = "", float speed = 1, bool blended = false );
+		// seconds a clip of it lasts, 0 none such
+		float LIMEN_API length( limen::Object& root, const limen::stl::string& clip );
 		// a joint held at its entity's transform returns to the animation
 		bool LIMEN_API letGo( limen::Object& entity );
 		// whether a joint's entity holds its bone where it was put

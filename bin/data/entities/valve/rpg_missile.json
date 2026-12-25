@@ -1,0 +1,12 @@
+{
+	"name": "Rocket",
+	// Half-Life 2's rpg_missile: straight on, unturned, and it explodes as it touches something (sk_plr_dmg_rpg_round, its EXPLOSION_RADIUS 200 units)
+	"import": "/model.json",
+	"behaviors": [ "ExplosiveBehavior" ],
+	"assets": [ "valve://models/weapons/w_missile.mdl" ],
+	"metadata": {
+		"physics": { "type": "sphere", "radius": 0.1, "mass": 2, "gravity": [ 0, 0, 0 ], "inertia": false },
+		"explosive": { "flash": 200, "sprite": { "image": "valve://materials/sprites/zerogxplode.vmt", "size": 4, "seconds": 1.2 }, "damage": 100, "radius": 5.08, "contact": true, "sound": "script:BaseExplosionEffect.Sound" },
+		"graph": { "key": "valve://models/weapons/w_missile.mdl", "exporter": { "unwrap": false }, "baking": { "enabled": false } }
+	}
+}

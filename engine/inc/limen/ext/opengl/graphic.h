@@ -88,6 +88,9 @@ namespace ext {
 			limen::stl::unordered_map<uint32_t, limen::stl::vector<pod::Vector3f>> skinned;
 			// what that reads, built once for the mesh
 			limen::mesh::Skin skin;
+			// a view model's (descriptor.aux 2): its field of view, radians up and down, and the eye's projection narrowed to it, drawn with
+			float view = 0.0f;
+			mutable pod::Matrix4f viewProjection; // (made as it is recorded)
 
 			~Graphic();
 			void initialize( const limen::stl::string& = "" );

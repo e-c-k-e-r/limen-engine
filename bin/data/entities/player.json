@@ -20,7 +20,7 @@
 		}
 	},
 	"metadata": {
-		"health": { "health": 100 },
+		"health": { "health": 100, "armorMax": 100 }, // (Source's suit holds 100 armour)
 		"inventory": { "takes": true, "items": [ "/items/gravgun.json", "/items/physgun.json", "/items/toolgun.json" ], "held": 0 }, // (an item used is taken; 1-9 take one in hand, G lets it go)
 		"movement": {
 			"walk": 3,

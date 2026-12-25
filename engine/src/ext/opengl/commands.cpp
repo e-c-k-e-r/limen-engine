@@ -43,7 +43,7 @@ namespace {
 				} else if ( header->type == ext::opengl::enums::Command::DRAW ) {
 					auto* info = (ext::opengl::CommandBuffer::InfoDraw*) header;
 
-					info->descriptor.depth.min = 0.0f;
+					info->descriptor.depth.min = info->descriptor.aux == 2 ? 0.99f : 0.0f; // (a view model's band, nearest of all)
 					info->descriptor.depth.max = 1.0f;
 
 					GLenum op = info->descriptor.depth.operation;

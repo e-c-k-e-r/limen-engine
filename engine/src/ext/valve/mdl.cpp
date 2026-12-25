@@ -1063,6 +1063,46 @@ namespace impl {
 		return true;
 	}
 
+	// the animation a sequence plays: a sequence blended over pose parameters is a grid of them, where they are 0 (forwards, not the first corner,
+	// backwards); -1 none (a delta's, or none of its own)
+	int32_t animdescOf( const AnimFile& file, int32_t s ) {
+		const int64_t seq = file.sequenceIndex + (int64_t) s * 212;
+		if ( animAt<int32_t>( file.mdl, seq + 12 ) & 0x0004 ) return -1;
+		const int32_t blendIndex = animAt<int32_t>( file.mdl, seq + 60 );
+		const int32_t groups[2] = { std::max( 1, animAt<int32_t>( file.mdl, seq + 68 ) ), std::max( 1, animAt<int32_t>( file.mdl, seq + 72 ) ) };
+		int32_t pick[2] = { 0, 0 };
+		for ( int k = 0; k < 2; ++k ) {
+			const float start = animAt<float>( file.mdl, seq + 84 + 4 * k ), end = animAt<float>( file.mdl, seq + 92 + 4 * k );
+			if ( groups[k] > 1 && end > start ) pick[k] = (int32_t) std::lround( std::clamp( ( 0.0f - start ) / ( end - start ), 0.0f, 1.0f ) * float( groups[k] - 1 ) );
+		}
+		const int32_t animdesc = animAt<int16_t>( file.mdl, seq + blendIndex + 2 * ( pick[0] + pick[1] * groups[0] ) );
+		if ( animdesc < 0 || animdesc >= file.animdescs ) return -1;
+		const int64_t desc = file.animdescIndex + (int64_t) animdesc * 100;
+		const int32_t frames = animAt<int32_t>( file.mdl, desc + 16 ), descFlags = animAt<int32_t>( file.mdl, desc + 12 );
+		if ( frames <= 0 || frames > 4096 || ( descFlags & ( 0x0004 | 0x0040 ) ) ) return -1;
+		return animdesc;
+	}
+	// the pose Source shows a model in when nothing plays it: its first sequence's first frame, each bone's in the engine's axes and units (a bone the
+	// sequence leaves alone, its own); false when there is none. A model's bind pose may lie another way: a crossbow bolt's lies across, its sequence
+	// turns it along +x
+	bool restPose( const limen::stl::string& filename, const limen::stl::vector<impl::MdlBone>& model, float scale, limen::stl::vector<pod::Vector3f>& positions, limen::stl::vector<pod::Quaternion<>>& orientations ) {
+		AnimFile file;
+		if ( !openAnimFile( file, filename, model ) ) return false;
+		const int32_t animdesc = animdescOf( file, 0 );
+		if ( animdesc < 0 ) return false;
+		limen::stl::vector<pod::Vector3f> p( file.bones.size() );
+		limen::stl::vector<pod::Quaternion<>> q( file.bones.size() );
+		if ( !animPose( file, animdesc, 0, p, q ) ) return false;
+		positions.resize( model.size() ); orientations.resize( model.size() );
+		for ( size_t i = 0; i < model.size(); ++i ) { positions[i] = model[i].position; orientations[i] = model[i].orientation; }
+		for ( size_t b = 0; b < file.bones.size(); ++b ) {
+			if ( file.mainBone[b] < 0 ) continue;
+			positions[file.mainBone[b]] = impl::convertPos( p[b], scale );
+			orientations[file.mainBone[b]] = limen::quaternion::normalize( pod::Quaternion<>{ q[b].y, -q[b].z, -q[b].x, q[b].w } );
+		}
+		return true;
+	}
+
 	// sequences of a model and its includes, `all` or by name, appended to `out`; the first of a name wins
 	void readAnimations( const limen::stl::string& filename, const limen::stl::vector<impl::MdlBone>& model, float scale, bool all, const limen::stl::vector<limen::stl::string>& wanted, limen::stl::vector<impl::MdlAnimation>& out ) {
 		limen::stl::vector<uint8_t> main;
@@ -1091,22 +1131,10 @@ namespace impl {
 				const limen::stl::string label = animString( file.mdl, seq + animAt<int32_t>( file.mdl, seq + 4 ) );
 				const limen::stl::string lower = limen::string::lowercase( label );
 				if ( label.empty() || found.count( lower ) || ( !all && !wantedLower.count( lower ) ) ) continue;
-				const int32_t flags = animAt<int32_t>( file.mdl, seq + 12 );
-				if ( flags & 0x0004 ) continue;
-				const int32_t blendIndex = animAt<int32_t>( file.mdl, seq + 60 );
-				// a sequence blended over pose parameters is a grid of animations: play where they are 0, forwards, not the first corner, backwards
-				const int32_t groups[2] = { std::max( 1, animAt<int32_t>( file.mdl, seq + 68 ) ), std::max( 1, animAt<int32_t>( file.mdl, seq + 72 ) ) };
-				int32_t pick[2] = { 0, 0 };
-				for ( int k = 0; k < 2; ++k ) {
-					const float start = animAt<float>( file.mdl, seq + 84 + 4 * k ), end = animAt<float>( file.mdl, seq + 92 + 4 * k );
-					if ( groups[k] > 1 && end > start ) pick[k] = (int32_t) std::lround( std::clamp( ( 0.0f - start ) / ( end - start ), 0.0f, 1.0f ) * float( groups[k] - 1 ) );
-				}
-				const int32_t blend = pick[0] + pick[1] * groups[0];
-				const int32_t animdesc = animAt<int16_t>( file.mdl, seq + blendIndex + 2 * blend );
-				if ( animdesc < 0 || animdesc >= file.animdescs ) continue;
+				const int32_t animdesc = animdescOf( file, s );
+				if ( animdesc < 0 ) continue;
 				const int64_t desc = file.animdescIndex + (int64_t) animdesc * 100;
 				const int32_t frames = animAt<int32_t>( file.mdl, desc + 16 ), descFlags = animAt<int32_t>( file.mdl, desc + 12 );
-				if ( frames <= 0 || frames > 4096 || ( descFlags & ( 0x0004 | 0x0040 ) ) ) continue;
 
 				impl::MdlAnimation animation;
 				animation.name = label;
@@ -1162,6 +1190,48 @@ namespace impl {
 	}
 }
 
+bool ext::valve::mdlSequences( const limen::stl::string& filename, limen::stl::vector<Sequence>& out ) {
+	using impl::animAt;
+	limen::stl::vector<uint8_t> mdl;
+	if ( !limen::io::exists( filename ) || !limen::io::readAsBuffer( mdl, filename ) || mdl.size() < 400 || animAt<int32_t>( mdl, 0 ) != 0x54534449 ) return false;
+	const int32_t animdescs = animAt<int32_t>( mdl, 180 ), animdescIndex = animAt<int32_t>( mdl, 184 ), sequences = animAt<int32_t>( mdl, 188 ), sequenceIndex = animAt<int32_t>( mdl, 192 );
+	for ( int32_t s = 0; s < sequences && s < 1024; ++s ) {
+		const int64_t seq = sequenceIndex + (int64_t) s * 212;
+		Sequence sequence;
+		sequence.name = impl::animString( mdl, seq + animAt<int32_t>( mdl, seq + 4 ) );
+		sequence.activity = impl::animString( mdl, seq + animAt<int32_t>( mdl, seq + 8 ) );
+		// its first blend's animation: (frames - 1) / fps
+		const int32_t animdesc = animAt<int16_t>( mdl, seq + animAt<int32_t>( mdl, seq + 60 ) );
+		if ( 0 <= animdesc && animdesc < animdescs ) {
+			const int64_t desc = animdescIndex + (int64_t) animdesc * 100;
+			const float fps = animAt<float>( mdl, desc + 8 );
+			const int32_t frames = animAt<int32_t>( mdl, desc + 16 );
+			if ( fps > 0.0f && frames > 1 ) sequence.seconds = (float) ( frames - 1 ) / fps;
+		}
+		if ( !sequence.name.empty() ) out.emplace_back( std::move( sequence ) );
+	}
+	return !out.empty();
+}
+bool ext::valve::mdlAttachments( const limen::stl::string& filename, limen::stl::vector<Attachment>& out ) {
+	using impl::animAt;
+	limen::stl::vector<uint8_t> mdl;
+	if ( !limen::io::exists( filename ) || !limen::io::readAsBuffer( mdl, filename ) || mdl.size() < 400 || animAt<int32_t>( mdl, 0 ) != 0x54534449 ) return false;
+	const int32_t bones = animAt<int32_t>( mdl, 156 ), boneIndex = animAt<int32_t>( mdl, 160 ), count = animAt<int32_t>( mdl, 240 ), index = animAt<int32_t>( mdl, 244 );
+	// mstudioattachment_t: its name, flags, its bone, the 3x4 matrix of its place on it (its last column where), 8 unused
+	for ( int32_t a = 0; a < count && a < 256; ++a ) {
+		const int64_t at = index + (int64_t) a * 92;
+		Attachment attachment;
+		attachment.name = impl::animString( mdl, at + animAt<int32_t>( mdl, at ) );
+		const int32_t bone = animAt<int32_t>( mdl, at + 8 );
+		if ( 0 <= bone && bone < bones ) {
+			const int64_t b = boneIndex + (int64_t) bone * sizeof( impl::mstudiobone_t );
+			attachment.bone = impl::animString( mdl, b + animAt<int32_t>( mdl, b ) );
+		}
+		attachment.position = impl::convertPos( { animAt<float>( mdl, at + 12 + 12 ), animAt<float>( mdl, at + 12 + 28 ), animAt<float>( mdl, at + 12 + 44 ) } );
+		if ( !attachment.name.empty() ) out.emplace_back( std::move( attachment ) );
+	}
+	return !out.empty();
+}
 limen::stl::string ext::valve::mdlVariant( const limen::stl::string& filename, int32_t body, int32_t skin ) {
 	return body == 0 && skin == 0 ? filename : FMT_FORMAT( "{}#body{}skin{}", filename, body, skin );
 }
@@ -1189,13 +1259,17 @@ void ext::valve::readMdl( limen::graph::ImportContext& import, const limen::stl:
 	impl::readCollider( import, filename, key + ext::valve::mdlVariant( filename, asked.body, asked.skin ), scale, &modelBody ); // its mesh's name: the collider is paired by it
 	if ( modelBody.mass > 0.0f ) limen::graph::builderOf( import ).set( "physics.mass", modelBody.mass ); // read where `physics.model mass` asks for it
 
-	// the nodes: each bone at its own index, which the vertices' joints refer to, then the model
+	// the nodes: each bone at its own index, which the vertices' joints refer to, then the model; the bones posed as Source poses a model nothing
+	// plays (impl::restPose), their bind pose where it has no sequence
 	const int32_t modelID = (int32_t) bones.size();
 	model.nodes.resize( bones.size() + 1 );
+	limen::stl::vector<pod::Vector3f> restPositions;
+	limen::stl::vector<pod::Quaternion<>> restOrientations;
+	const bool posed = impl::restPose( filename, bones, scale, restPositions, restOrientations );
 	for ( int32_t i = 0; i < (int32_t) bones.size(); ++i ) {
 		auto& node = model.nodes[i];
 		node.parent = bones[i].parent;
-		limen::graph::builderOf( import, i ).name( bones[i].name ).position( bones[i].position ).orientation( bones[i].orientation );
+		limen::graph::builderOf( import, i ).name( bones[i].name ).position( posed ? restPositions[i] : bones[i].position ).orientation( posed ? restOrientations[i] : bones[i].orientation );
 		if ( node.parent < 0 ) model.root.children.emplace_back( i );
 		else model.nodes[node.parent].children.emplace_back( i );
 	}
@@ -1208,8 +1282,16 @@ void ext::valve::readMdl( limen::graph::ImportContext& import, const limen::stl:
 		model.root.children.emplace_back( modelID );
 	}
 
-	// every bone is a joint in bone order, the inverse bind is the inverse of the bone's place
+	// every bone is a joint in bone order, the inverse bind is the inverse of the bone's place in the bind pose (parents before children)
 	{
+		limen::stl::vector<pod::Matrix4f> bind( bones.size() );
+		for ( size_t i = 0; i < bones.size(); ++i ) {
+			pod::Transform<> local;
+			local.position = bones[i].position;
+			local.orientation = bones[i].orientation;
+			const pod::Matrix4f matrix = limen::transform::model( local );
+			bind[i] = bones[i].parent >= 0 && bones[i].parent < (int32_t) i ? limen::matrix::multiply( bind[bones[i].parent], matrix ) : matrix;
+		}
 		auto& name = model.skins.emplace_back( key + filename + ":skin" );
 		auto& skin = resources.skins[name];
 		skin.name = filename;
@@ -1218,8 +1300,16 @@ void ext::valve::readMdl( limen::graph::ImportContext& import, const limen::stl:
 
 		for ( size_t i = 0; i < bones.size(); ++i ) {
 			skin.joints[i] = (int32_t) i;
-			skin.inverseBindMatrices[i] = limen::matrix::inverse( limen::graph::placeOf( import, (int32_t) i ) );
+			skin.inverseBindMatrices[i] = limen::matrix::inverse( bind[i] );
 		}
+		// its joints follow the nodes even when nothing plays, where that pose is not the bind pose (else they are left as bound: no cost)
+		if ( posed ) for ( size_t i = 0; i < bones.size() && !skin.posed; ++i ) {
+			const auto d = restPositions[i] - bones[i].position;
+			const float turned = std::abs( std::abs( limen::vector::dot( restOrientations[i], bones[i].orientation ) ) - 1.0f );
+			skin.posed = limen::vector::norm( d ) > 1.0e-4f || turned > 1.0e-5f;
+		}
+		// (and drawn skinned, which a description of it need not say: a model drawn unskinned shows its vertices as they are, in the bind pose)
+		if ( skin.posed ) limen::graph::builderOf( import ).set( "graph.renderer.skinned", true );
 	}
 
 	impl::Vmts vmts;

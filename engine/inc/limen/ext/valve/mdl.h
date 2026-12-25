@@ -13,5 +13,13 @@ namespace ext {
 		limen::stl::string LIMEN_API mdlVariant( const limen::stl::string& filename, int32_t body, int32_t skin );
 		// a model of its own: skeleton as nodes, a skin, and the mesh that follows
 		void LIMEN_API readMdl( limen::graph::ImportContext& import, const limen::stl::string& filename );
+		// a sequence of a model (not of what it includes): its name, its activity (ACT_VM_RELOAD), and how long it plays (Source's SequenceDuration)
+		struct LIMEN_API Sequence { limen::stl::string name, activity; float seconds = 0; };
+		// a model's own sequences, in order; false: none read
+		bool LIMEN_API mdlSequences( const limen::stl::string& filename, limen::stl::vector<Sequence>& out );
+		// a place on a model (its $attachment: a view model's muzzle), on a bone: where from it, in the engine's axes and metres
+		struct LIMEN_API Attachment { limen::stl::string name, bone; pod::Vector3f position = {}; };
+		// a model's own attachments, in order; false: none read
+		bool LIMEN_API mdlAttachments( const limen::stl::string& filename, limen::stl::vector<Attachment>& out );
 	}
 }

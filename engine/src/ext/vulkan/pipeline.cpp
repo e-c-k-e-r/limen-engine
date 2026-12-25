@@ -18,7 +18,7 @@ namespace {
 			for ( size_t i = 0; i < size; ++i ) seed = ( seed ^ ((const uint8_t*) data)[i] ) * 1099511628211ull;
 		};
 		size_t seed = d.hash();
-		limen::hash( seed, d.depth.min, d.depth.max, d.bind.point, d.blend.enabled, (int) d.blend.srcColorBlendFactor, (int) d.blend.dstColorBlendFactor, (int) d.blend.colorBlendOp,
+		limen::hash( seed, d.depth.min, d.depth.max, d.bind.point, d.blend.enabled, d.blend.own, (int) d.blend.srcColorBlendFactor, (int) d.blend.dstColorBlendFactor, (int) d.blend.colorBlendOp,
 			(int) d.blend.srcAlphaBlendFactor, (int) d.blend.dstAlphaBlendFactor, (int) d.blend.alphaBlendOp, (uint32_t) d.blend.colorWriteMask );
 		for ( auto& attribute : d.inputs.vertex.attributes ) limen::hash( seed, (size_t) attribute.descriptor.size, (int) attribute.descriptor.format );
 		for ( auto* shader : graphic.material.getShaders( d.pipeline ) ) {
@@ -202,6 +202,17 @@ void ext::vulkan::Pipeline::initialize( const Graphic& graphic, const GraphicDes
 				auto& attachment = renderTarget.attachments[color.attachment];
 				blendAttachmentStates.emplace_back(attachment.blendState);
 				samples = std::max(samples, ext::vulkan::sampleCount( attachment.descriptor.samples ));
+			}
+			// its own blend over the first attachment's (what it draws into)
+			if ( descriptor.blend.own && !blendAttachmentStates.empty() ) {
+				auto& state = blendAttachmentStates.front();
+				state.blendEnable = descriptor.blend.enabled ? VK_TRUE : VK_FALSE;
+				state.srcColorBlendFactor = descriptor.blend.srcColorBlendFactor;
+				state.dstColorBlendFactor = descriptor.blend.dstColorBlendFactor;
+				state.colorBlendOp = descriptor.blend.colorBlendOp;
+				state.srcAlphaBlendFactor = descriptor.blend.srcAlphaBlendFactor;
+				state.dstAlphaBlendFactor = descriptor.blend.dstAlphaBlendFactor;
+				state.alphaBlendOp = descriptor.blend.alphaBlendOp;
 			}
 			// require blending if independentBlend is not an enabled feature
 			if ( device.enabledFeatures.independentBlend == VK_FALSE ) {

@@ -60,7 +60,9 @@
 #include <limen/engine/gui/gui.h>
 #include <limen/utils/debug/draw.h>
 #include <limen/utils/text/world.h>
+#include <limen/engine/effect/effect.h>
 #include <limen/ext/valve/vpk.h>
+#include <limen/ext/valve/items.h>
 
 
 bool limen::ready = false;
@@ -524,6 +526,7 @@ namespace {
 		limen::gui::lost();
 		limen::debug::lost();
 		limen::text::lost();
+		limen::effect::lost();
 		limen::renderer::destroy();
 
 		const auto* was = limen::renderer::backend;
@@ -649,6 +652,7 @@ void LIMEN_API limen::initialize() {
 	/* Load VPKs */ {
 		auto& vpks = limen::config["engine"]["ext"]["valve"]["vpks"];
 		for ( const auto& uri : vpks ) ext::valve::mountVpk( uri.get<limen::stl::string>() );
+		ext::valve::mountItems(); // valve-item://<class>.json: Source's items as descriptions
 	}
 #endif
 

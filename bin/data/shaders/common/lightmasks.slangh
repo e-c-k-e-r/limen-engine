@@ -36,7 +36,7 @@ uint giLightMaskOfVoxel( uint voxelIndex ) {
 static bool lightMaskPrepared = false;
 void lightMaskPrepare() {
 	lightMaskBase = LIGHT_NO_MASK;
-	if ( !surface.material.lightmapped && surface.object.flags.x == 0 && giStaticPresent() ) lightMaskBase = giLightMaskAt( surface.position.world + surface.normal.world * ( giStaticVoxelSize() * 0.75 ) );
+	if ( !surface.material.lightmapped && surface.object.flags.x != 1u && giStaticPresent() ) lightMaskBase = giLightMaskAt( surface.position.world + surface.normal.world * ( giStaticVoxelSize() * 0.75 ) );
 	lightMaskPrepared = true;
 }
 #else

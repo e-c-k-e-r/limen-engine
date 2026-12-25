@@ -1,0 +1,12 @@
+{
+	"name": "SMG Grenade",
+	// Half-Life 2's grenade_ar2, the SMG's second trigger's: it arcs, and explodes as it touches something (sk_plr_dmg_smg1_grenade, sk_smg1_grenade_radius 250 units)
+	"import": "/model.json",
+	"behaviors": [ "ExplosiveBehavior" ],
+	"assets": [ "valve://models/items/ar2_grenade.mdl" ],
+	"metadata": {
+		"physics": { "type": "sphere", "radius": 0.06, "mass": 1 },
+		"explosive": { "flash": 200, "sprite": { "image": "valve://materials/sprites/zerogxplode.vmt", "size": 4, "seconds": 1.2 }, "damage": 100, "radius": 6.35, "contact": true, "sound": "script:BaseGrenade.Explode" },
+		"graph": { "key": "valve://models/items/ar2_grenade.mdl", "exporter": { "unwrap": false }, "baking": { "enabled": false } }
+	}
+}

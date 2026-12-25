@@ -1008,6 +1008,11 @@ void limen::physics::applyImpulse( pod::PhysicsBody& body, const pod::Vector3f& 
 	if ( body.inverseMass == 0.0f ) return; ::activate( body );
 	body.velocity += impulse * body.inverseMass;
 }
+void limen::physics::applyImpulseAtPoint( pod::PhysicsBody& body, const pod::Vector3f& impulse, const pod::Vector3f& point ) {
+	if ( body.inverseMass == 0.0f ) return; ::activate( body );
+	body.velocity += impulse * body.inverseMass;
+	body.angularVelocity += limen::matrix::multiply( impl::computeWorldInverseInertia( body ), limen::vector::cross( point - impl::getPosition( body ), impulse ) );
+}
 void limen::physics::applyTorque( pod::PhysicsBody& body, const pod::Vector3f& torque ) {
 	if ( body.inverseMass == 0.0f ) return; ::activate( body );
 	body.torqueAccumulator += torque;

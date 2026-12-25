@@ -39,6 +39,9 @@ struct PushBlock {
 };
 [[vk::push_constant]] ConstantBuffer<PushBlock> PushConstant;
 
+// a view model's near plane, metres: its own depth is its near over its distance (its band of the depth buffer is the renderer's)
+static const float VIEW_NEAR = 0.01;
+
 // GLSL's mat4(1.0) is the identity, but Slang's float4x4(1.0) fills every element with 1.0
 static const float4x4 IDENTITY = float4x4( 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 );
 
@@ -107,7 +110,11 @@ VertexOutput main(
 #if BAKING
 	output.position = float4(input.inSt * 2.0 - 1.0, 0.0, 1.0);
 #else
-	output.position = mul(projection, mul(view, mul(model, float4(input.inPos.xyz, 1.0))));
+	float4 seen = mul(view, mul(model, float4(input.inPos.xyz, 1.0)));
+	// a view model: its own field of view (its object's, flags.z, radians up and down), and nearer than the eye's near (a reversed infinite projection's)
+	if ( PushConstant.aux == 2 ) seen.xy *= ( 1.0 / tan( 0.5 * asfloat( object.flags.z ) ) ) / abs( projection[1][1] );
+	output.position = mul(projection, seen);
+	if ( PushConstant.aux == 2 && projection[2][2] == 0.0 ) output.position.z = VIEW_NEAR;
 #endif
 	output.outPOS0 = output.position;
 	output.outPOS1 = output.position;

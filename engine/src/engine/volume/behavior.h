@@ -86,6 +86,8 @@ namespace limen {
 		LIMEN_BEHAVIOR_DEFINE_STATE(
 			float health = 0.0f;
 			float max = 0.0f; // 0: its initial health
+			float armor = 0.0f; // takes most of the damage while it lasts (Source's suit: 80%, point for point; not a fall's)
+			float armorMax = 0.0f; // the most armour it holds; 0 none
 
 			struct {
 				bool dead = false;
@@ -99,6 +101,32 @@ namespace limen {
 		bool hurt( limen::Object&, float amount, uint32_t kind = 0, size_t inflictor = 0, size_t attacker = 0 );
 		// fires its outputs; dies at 0
 		void set( limen::Object&, float health, size_t activator = 0 );
+	}
+
+	// gives health or armour, a point at a time, to one that holds a use on it (looking at it, near), from what it has left: Source's item_healthcharger and
+	// item_suitcharger
+	namespace ChargerBehavior {
+		LIMEN_BEHAVIOR_DEFINE_TYPE();
+		EXT_BEHAVIOR_DEFINE_TRAITS();
+		EXT_BEHAVIOR_DEFINE_FUNCTIONS();
+		LIMEN_BEHAVIOR_DEFINE_STATE(
+			float health = 0.0f; // what it has left to give of health
+			float armor = 0.0f; // of armour
+			float rate = 10.0f; // points a second
+			float reach = 2.0f; // metres from the user's eye, still using it
+			struct { limen::stl::string start, loop, deny; } sounds;
+
+			// runtime state, not properties
+			struct {
+				size_t user = 0; // being given to, 0 none
+				float owed = 0.0f; // of a point, between ticks
+				float most = 0.0f; // what it started with: its share left is said by it
+				limen::stl::string playing; // its loop's file, while charging
+			} run;
+			static const limen::property::Table& properties();
+			void pack( limen::Object&, limen::record::Writer& );
+			void unpack( limen::Object&, limen::record::Reader& );
+		);
 	}
 
 	// Source's trigger_hurt: `damage` a second, applied each half second to those inside; one leaving before its first hit is hurt on the way out
