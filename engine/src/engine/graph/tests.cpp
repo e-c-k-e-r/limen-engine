@@ -424,6 +424,25 @@ TEST(GraphPlayers_AnAnimationPlaysOnTheNodesOfItsSkinAndLoops, {
 	animator.players[0].loop = false;
 	limen::animator::update( c.root, 5.0f );
 	EXPECT_NEAR( turned(), std::sqrt( 0.5f ), 1.0e-3f );
+
+	// another clip on the skin in its place, once from its start: a death, back the other way and held there
+	auto& back = c.holder.resources().animations["back"];
+	back.name = "back"; back.end = 1.0f;
+	back.samplers.emplace_back( animation.samplers[0] );
+	std::swap( back.samplers[0].outputs[0], back.samplers[0].outputs[1] );
+	back.channels.emplace_back( animation.channels[0] );
+	model.animations.emplace_back( "back" );
+	EXPECT_FALSE( limen::animator::playOn( c.root, 0, "none" ) );
+	EXPECT_TRUE( limen::animator::playOn( c.root, 0, "back" ) );
+	EXPECT_EQ( animator.players.size(), (size_t) 1 );
+	limen::animator::update( c.root, 0.5f );
+	EXPECT_NEAR( turned(), std::sin( 0.125f * 3.14159265f ), 1.0e-3f );
+	limen::animator::update( c.root, 5.0f );
+	EXPECT_NEAR( turned(), 0.0f, 1.0e-3f );
+	// at its end at once: a record's death
+	limen::animator::playOn( c.root, 0, "clip", false, std::numeric_limits<float>::max() );
+	limen::animator::update( c.root, 0.0f );
+	EXPECT_NEAR( turned(), std::sqrt( 0.5f ), 1.0e-3f );
 })
 
 TEST(GraphPose_AJointOfADeepChainIsWhereItsParentsPutIt, {

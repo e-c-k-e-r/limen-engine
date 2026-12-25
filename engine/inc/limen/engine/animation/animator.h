@@ -117,6 +117,8 @@ namespace limen {
 		// a clip from its start now, even one playing (a gun's shot again): once, then `then` looping (none: to rest; itself: it loops); `blended` from the pose
 		// before, else at once; false when it has no such clip
 		bool LIMEN_API play( limen::Object& root, const limen::stl::string& clip, const limen::stl::string& then = "", float speed = 1, bool blended = false );
+		// a clip on one skin, in place of what plays there: from `time` (seconds, past its end its end), once held at its end or looping; false when it has no such clip
+		bool LIMEN_API playOn( limen::Object& root, int32_t skin, const limen::stl::string& clip, bool loop = false, float time = 0 );
 		// seconds a clip of it lasts, 0 none such
 		float LIMEN_API length( limen::Object& root, const limen::stl::string& clip );
 		// a joint held at its entity's transform returns to the animation

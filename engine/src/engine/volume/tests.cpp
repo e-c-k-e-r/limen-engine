@@ -246,6 +246,44 @@ TEST(Volume_AFilterPassesByNameClassAndMembers, {
 	EXPECT_TRUE( b.fired( { "OnPass", "OnFail" } ) );
 })
 
+// what it takes of each kind of damage: an EMP four times over, a blast half, both each's share, a bullet whole; immune to none at all; kinds by name
+TEST(Volume_HealthTakesEachKindOfDamageAsItSays, {
+	Bench b( 0x50A0000F );
+	auto& robot = b.make( "robot", R"({ "health": { "health": 100, "takes": { "emp": 4, "blast": 0.5, "poison": 0 } } })", { "HealthBehavior" } );
+	auto& m = robot.getComponent<limen::HealthBehavior::State>();
+	limen::damage::apply( robot, 5.0f, limen::damage::EMP );
+	EXPECT_FLOAT_EQ( m.health, 80.0f );
+	limen::damage::apply( robot, 10.0f, limen::damage::BLAST );
+	EXPECT_FLOAT_EQ( m.health, 75.0f );
+	limen::damage::apply( robot, 10.0f, limen::damage::BLAST | limen::damage::EMP );
+	EXPECT_FLOAT_EQ( m.health, 55.0f );
+	limen::damage::apply( robot, 10.0f, limen::damage::BULLET );
+	EXPECT_FLOAT_EQ( m.health, 45.0f );
+	limen::damage::apply( robot, 50.0f, limen::damage::POISON );
+	EXPECT_FLOAT_EQ( m.health, 45.0f );
+	EXPECT_EQ( limen::damage::kindNamed( "pierce" ), (uint32_t) limen::damage::PIERCE );
+	EXPECT_EQ( limen::damage::nameOf( limen::damage::EMP ), limen::stl::string( "emp" ) );
+})
+
+// one that is not in the way once dead: nothing hits it and it stays where it fell; one that is keeps its body as it was
+TEST(Volume_HealthThatIsNotSolidOnceDeadIsOutOfTheWay, {
+	Bench b( 0x50A00010 );
+	auto world = std::make_unique<limen::physics::World>();
+	auto& corpse = b.body( "corpse", pod::Collider::CATEGORY_NPC, 80.0f, R"(, "health": { "health": 10, "death": { "solid": false } })", { "HealthBehavior" } );
+	auto& crate = b.body( "crate", pod::Collider::CATEGORY_DYNAMIC, 10.0f, R"(, "health": { "health": 10 })", { "HealthBehavior" } );
+	for ( auto* each : { &corpse, &crate } ) each->getComponent<pod::PhysicsBody>().world = world.get();
+	limen::damage::apply( corpse, 5.0f );
+	EXPECT_EQ( corpse.getComponent<pod::PhysicsBody>().collider.category, (uint32_t) pod::Collider::CATEGORY_NPC ); // alive: as it was
+	limen::damage::apply( corpse, 5.0f );
+	limen::damage::apply( crate, 10.0f );
+	EXPECT_TRUE( corpse.getComponent<limen::HealthBehavior::State>().run.dead && corpse.getComponent<limen::HealthBehavior::State>().run.laid );
+	EXPECT_EQ( corpse.getComponent<pod::PhysicsBody>().collider.category, (uint32_t) pod::Collider::CATEGORY_NONE );
+	EXPECT_TRUE( corpse.getComponent<pod::PhysicsBody>().activity.frozen );
+	EXPECT_EQ( crate.getComponent<pod::PhysicsBody>().collider.category, (uint32_t) pod::Collider::CATEGORY_DYNAMIC );
+	EXPECT_FALSE( crate.getComponent<pod::PhysicsBody>().activity.frozen );
+	for ( auto* each : { &corpse, &crate } ) each->getComponent<pod::PhysicsBody>().world = nullptr;
+})
+
 // health taken and given up to max, with outputs; dies once, then takes nothing; none initially cannot be hurt; restored from a record
 TEST(Volume_HealthIsTakenAndGivenAndDiesOnce, {
 	Bench b( 0x50A00007 );

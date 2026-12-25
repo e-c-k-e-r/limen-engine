@@ -10,6 +10,7 @@
 #include <limen/utils/io/vfs.h>
 #include <limen/utils/io/file.h>
 #include <limen/ext/json/json.h>
+#include <limen/engine/damage/damage.h>
 #include <limen/engine/animation/animator.h>
 #include <limen/engine/graph/manifest.h>
 #include <limen/engine/description/description.h>
@@ -179,6 +180,32 @@ TEST(Lgs_TheMotionDatabaseGivesTheMotionForTags, {
 })
 
 // a creature a mission saved, and a corpse left in a motion is saved in that motion's frame (rotations ours, by joint)
+TEST(Lgs_ACreatureStandsOnItsFeetUpToItsHighestSphere, {
+	if ( !limen::vfs::exists( "game://Data/res/MESH.CRF" ) ) return;
+	auto mount = limen::vfs::mount( ext::zlib::createZipMount( "OBJ://", "game://Data/res/MESH.CRF", 1000 ), true );
+	if ( !limen::io::exists( "OBJ://corpmal1.bin" ) || !limen::io::exists( "OBJ://corpmal1.cal" ) ) return;
+	limen::graph::ImportContext import;
+	limen::graph::preprocess( import, "OBJ://corpmal1.bin" );
+	ext::lgs::Skeleton skeleton;
+	EXPECT_TRUE( ext::lgs::loadBin( import, "OBJ://corpmal1.bin", &skeleton ) );
+	if ( skeleton.empty() ) return;
+	pod::Vector3f joints[20] = {};
+	float feet = 1.0e9f;
+	for ( size_t k = 0; k < skeleton.ids.size(); ++k ) if ( skeleton.fractions[k] >= 1.0f && skeleton.ids[k] < 20 ) { joints[skeleton.ids[k]] = skeleton.positions[k]; feet = std::min( feet, skeleton.positions[k].z ); }
+
+	// a humanoid's spheres: a foot at the butt, a foot and a fifth eight tenths from the abdomen to the neck
+	pod::Vector3f bottom, top;
+	float radius = 0.0f;
+	EXPECT_TRUE( impl::creatureBody( 0, skeleton, bottom, top, radius ) );
+	EXPECT_NEAR( radius, 1.2f, 1.0e-4f );
+	EXPECT_NEAR( top.z, joints[18].z * 0.2f + joints[9].z * 0.8f, 1.0e-3f );
+	EXPECT_NEAR( bottom.z, feet + 1.2f, 1.0e-3f );
+	EXPECT_NEAR( bottom.x, joints[8].x, 1.0e-4f ); EXPECT_NEAR( top.y, joints[8].y, 1.0e-4f );
+	EXPECT_TRUE( top.z - bottom.z > 3.0f ); // a person stands taller than the two spheres
+	// the player's arm has none
+	EXPECT_FALSE( impl::creatureBody( 1, skeleton, bottom, top, radius ) );
+})
+
 TEST(Lgs_ACreatureThatAMissionSavedIsInThePoseOfItsMotion, {
 	if ( !limen::vfs::exists( "game://Data/MEDSCI1.MIS" ) || !limen::vfs::exists( "game://Data/res/MOTIONS.CRF" ) ) return;
 	auto motion = limen::vfs::mount( ext::zlib::createZipMount( "MOT://", "game://Data/res/MOTIONS.CRF", 1000 ), true );
@@ -603,6 +630,22 @@ TEST(Lgs_ShockWeaponsAreTheGamesOwn, {
 	bool heard = false;
 	for ( const auto& [ id, schema ] : ctx.schemas ) heard = heard || ( schema.name == "fire_pistol_std" && schema.classTag == "Event Shoot, WeaponType Pistol, AmmoType Std, WeaponMode [0-1]" );
 	EXPECT_TRUE( heard );
+	// the damage kinds of its rounds (standard a bullet's, AP piercing, HE a blast); a robot's health and what it takes (Mechanical Vulnerability)
+	if ( pistol.weapon && !pistol.weapon->settings.empty() ) {
+		const auto& a = pistol.weapon->settings[0];
+		EXPECT_EQ( a.hurts, (uint32_t) limen::damage::BULLET );
+		EXPECT_TRUE( a.alternateHurts.size() == 2 && a.alternateHurts[0] == limen::damage::PIERCE && a.alternateHurts[1] == limen::damage::BLAST );
+	}
+	ext::lgs::DarkObject robot;
+	robot.ai = "x"; // (an AI's)
+	impl::bindWeapon( ctx, idOf( "Assault" ), robot );
+	EXPECT_TRUE( robot.vitals.has_value() );
+	if ( robot.vitals ) {
+		EXPECT_NEAR( robot.vitals->health, 200.0f, 1.0e-4f );
+		EXPECT_NEAR( robot.vitals->takes["emp"], 4.0f, 1.0e-4f );
+		EXPECT_NEAR( robot.vitals->takes["pierce"], 4.0f, 1.0e-4f );
+		EXPECT_NEAR( robot.vitals->takes["blast"], 0.5f, 1.0e-4f );
+	}
 	// the grenade launcher's first setting launches its first grenade (impact: slain as it hits), its Standard Explosion's 20 over 10 feet
 	ext::lgs::DarkObject launcher;
 	impl::bindWeapon( ctx, idOf( "Gren Launcher" ), launcher );

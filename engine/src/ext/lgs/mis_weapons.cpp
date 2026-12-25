@@ -28,13 +28,14 @@ namespace {
 		auto& w = ctx.weaponLinks;
 		if ( w.built ) return;
 		w.built = true;
-		uint16_t projectile = 0, clip = 0, source = 0, corpse = 0, flash = 0;
+		uint16_t projectile = 0, clip = 0, source = 0, corpse = 0, flash = 0, receptron = 0;
 		for ( const auto& [ id, name ] : ctx.linkFlavorNames ) {
 			if ( name == "Projectile" ) projectile = id;
 			else if ( name == "Clip" ) clip = id;
 			else if ( name == "arSrcDesc" ) source = id;
 			else if ( name == "Corpse" ) corpse = id;
 			else if ( name == "GunFlash" ) flash = id;
+			else if ( name == "Receptron" ) receptron = id;
 		}
 		for ( const auto& link : ctx.links ) {
 			if ( projectile && link.flavor == projectile ) w.projectiles[link.sourceId].emplace_back( link );
@@ -42,6 +43,7 @@ namespace {
 			else if ( clip && link.flavor == clip ) { w.clips[link.sourceId].emplace_back( link.destId ); w.fed[link.destId].emplace_back( link.sourceId ); }
 			else if ( corpse && link.flavor == corpse ) w.corpses[link.sourceId].emplace_back( link.destId );
 			else if ( flash && link.flavor == flash ) w.flashes[link.sourceId].emplace_back( link );
+			else if ( receptron && link.flavor == receptron ) w.receptrons[link.sourceId].emplace_back( link );
 		}
 		for ( auto* links : { &w.projectiles, &w.stimuli } ) for ( auto& [ id, list ] : *links ) std::sort( list.begin(), list.end(), []( const impl::DarkLinkData& a, const impl::DarkLinkData& b ) { return a.id < b.id; } );
 		for ( auto& [ id, list ] : w.fed ) std::sort( list.begin(), list.end() );
@@ -61,6 +63,11 @@ namespace {
 			return it->second;
 		}
 		return 0.0f;
+	}
+	// a stimulus' kind: its first stimulus' archetype's damage kind
+	uint32_t hurtsOf( const impl::DarkContext& ctx, int32_t id ) {
+		const auto* stimuli = ::firstOf( ::lineOf( ctx, id ), ctx.weaponLinks.stimuli );
+		return stimuli && !stimuli->empty() ? impl::damageKindOf( ctx, stimuli->front().destId ) : 0;
 	}
 	// what it leaves where it ends (its Corpse: a grenade's explosion), 0 none
 	int32_t corpseOf( const impl::DarkContext& ctx, int32_t id ) {
@@ -93,10 +100,36 @@ namespace {
 	}
 }
 
+uint32_t impl::damageKindOf( const impl::DarkContext& ctx, int32_t stimulus ) {
+	// System Shock 2's stimuli by name (its gamesys' Stimulus archetypes)
+	static const std::pair<const char*, uint32_t> KINDS[] = {
+		{ "Standard Impact", limen::damage::BULLET }, { "Armor Piercing Impact", limen::damage::PIERCE }, { "High Explosive", limen::damage::BLAST },
+		{ "Energy Stim", limen::damage::ENERGY }, { "Droid Fusion", limen::damage::ENERGY }, { "EMP", limen::damage::EMP }, { "Electricity", limen::damage::SHOCK },
+		{ "Incendiary", limen::damage::BURN }, { "Cold", limen::damage::COLD }, { "WeaponBash", limen::damage::CLUB }, { "BashStim", limen::damage::CLUB },
+		{ "Anti-Human", limen::damage::POISON }, { "Venom", limen::damage::POISON }, { "Anti-Annelid", limen::damage::ACID }, { "Psi Stim", limen::damage::PSI },
+		{ "Radiation", limen::damage::RADIATION },
+	};
+	const auto name = ::nameOf( ctx, stimulus );
+	for ( const auto& [ known, kind ] : KINDS ) if ( name == known ) return kind;
+	return 0;
+}
+
 void impl::bindWeapon( impl::DarkContext& ctx, int32_t objectID, ext::lgs::DarkObject& object ) {
 	::indexLinks( ctx );
 	const auto line = ::lineOf( ctx, objectID );
 	const auto& w = ctx.weaponLinks;
+	// what can be hurt: its hit points (an AI's: creatures, robots, turrets, cameras), what it takes of each kind (its vulnerability's "damage" receptrons)
+	if ( int32_t points = 0; !object.ai.empty() && ctx.findInheritedProperty( objectID, ctx.properties.hitPoints, points ) && points > 0 ) {
+		auto& vitals = object.vitals.emplace();
+		vitals.health = (float) points;
+		// along its whole line, the nearest's of each kind (its own, then its archetypes' and metaproperties': Stasis Vulnerability has none of damage)
+		for ( const int32_t id : line ) if ( auto it = w.receptrons.find( id ); it != w.receptrons.end() ) for ( const auto& link : it->second ) {
+			const auto coeff = ctx.receptronDamage.find( link.id );
+			const auto kind = limen::damage::nameOf( impl::damageKindOf( ctx, link.destId ) );
+			if ( coeff == ctx.receptronDamage.end() || kind.empty() || coeff->second < 0.0f || vitals.takes.count( kind ) ) continue;
+			vitals.takes[kind] = coeff->second;
+		}
+	}
 	// what stacks: ammo (what a projectile is fed from) by its kind, else what has a StackCount by what it stacks with
 	for ( const int32_t id : line ) if ( w.fed.count( id ) ) { object.stack = ext::lgs::DarkObject::Stack{ ::kindOf( ctx, id ), ::stackOf( ctx, objectID ) }; break; }
 	int32_t count = 0;
@@ -168,6 +201,7 @@ void impl::bindWeapon( impl::DarkContext& ctx, int32_t objectID, ext::lgs::DarkO
 		setting.rate = g.shotInterval * 0.001f;
 		setting.held = g.burstInterval * 0.001f;
 		setting.reload = g.reload * 0.001f;
+		setting.hurts = ::hurtsOf( ctx, fired->destId );
 		ctx.findInheritedProperty( fired->destId, ctx.properties.classTag, setting.tags );
 		// its other ammo: the gun's projectiles for the setting by their order after the first, each its clip's kind and its damage (its pellets')
 		if ( !::corpseOf( ctx, fired->destId ) ) {
@@ -187,6 +221,7 @@ void impl::bindWeapon( impl::DarkContext& ctx, int32_t objectID, ext::lgs::DarkO
 				const auto kind = ::kindOf( ctx, clips->front() );
 				if ( std::find( setting.alternates.begin(), setting.alternates.end(), kind ) != setting.alternates.end() ) continue;
 				setting.alternates.emplace_back( kind );
+				setting.alternateHurts.emplace_back( ::hurtsOf( ctx, link->destId ) );
 				setting.alternateDamage.emplace_back( hurts * g.stim * std::max<float>( 1.0f, pellets ) / (float) std::max<int32_t>( 1, setting.pellets ) );
 			}
 		}
@@ -252,13 +287,18 @@ limen::stl::string impl::projectileDescription( impl::DarkContext& ctx, int32_t 
 	// its blast where it ends: as it hits (slain, collision 4), else as its delete tweq runs out; or none, what it hits struck
 	if ( blast > 0.0f ) {
 		b.set( "explosive.damage", blast );
+		if ( const uint32_t kind = ::hurtsOf( ctx, corpse ) ) b.set( "explosive.kind", kind );
 		b.set( "explosive.radius", radius * impl::darkToMeters );
 		b.set( "explosive.flash", 100.0f );
 	} else b.set( "explosive.damage", 0.0f );
 	impl::PropertyTweqDelete tweq{};
 	if ( collision & 4 ) b.set( "explosive.contact", true );
 	else if ( ctx.findInheritedProperty( id, ctx.properties.tweqDelete, tweq ) && tweq.rate > 0 ) b.set( "explosive.fuse", tweq.rate * 0.001f );
-	if ( hit > 0.0f ) { b.set( "explosive.strike.damage", hit ); b.set( "explosive.contact", true ); }
+	if ( hit > 0.0f ) {
+		b.set( "explosive.strike.damage", hit );
+		if ( const uint32_t kind = ::hurtsOf( ctx, id ) ) b.set( "explosive.strike.kind", kind );
+		b.set( "explosive.contact", true );
+	}
 	limen::stl::string tags;
 	if ( corpse && ctx.findInheritedProperty( corpse, ctx.properties.classTag, tags ) && !tags.empty() ) b.set( "explosive.sound", "tags:" + tags + ", Event Create" ); // (exp_std: Event Create, ExplosionType ExpStd)
 	return ext::json::encode( limen::description::toJson( b.build() ) );

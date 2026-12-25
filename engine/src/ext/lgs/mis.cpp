@@ -329,6 +329,7 @@ namespace impl {
 		impl::extractProperty( ctx, "CombineType", 		ctx.properties.combineType, 0 );
 		impl::extractProperty( ctx, "Projectile", 		ctx.properties.spray );
 		impl::extractProperty( ctx, "Melee Type", 		ctx.properties.meleeType );
+		impl::extractProperty( ctx, "HitPoints", 		ctx.properties.hitPoints );
 		impl::extractProperty( ctx, "ShockWeapon", 		ctx.properties.weaponType );
 		impl::extractProperty( ctx, "PhysInitVel", 		ctx.properties.initialVelocity );
 		impl::extractProperty( ctx, "Collision Type", 	ctx.properties.collision );
@@ -352,6 +353,13 @@ namespace impl {
 				impl::parseMetaPropPriorities( ctx, item );
 			} else if ( name == "LD$Projecti" ) {
 				impl::parseLinkData( ctx, item, sizeof( impl::LinkProjectile ), [&]( uint32_t id, const uint8_t* data ) { limen::stl::memcpy( &ctx.projectileLinks[id], data, sizeof( impl::LinkProjectile ) ); } );
+			} else if ( name == "LD$Receptro" ) {
+				// sReceptron: its order, trigger (min, max, flags), its reaction's name (32), its objects (2), its parameter (sDamageParam: amount, kind,
+				// coeff, use_stim); its leading word is not its size, which is 88
+				impl::parseLinkData( ctx, item, 88, [&]( uint32_t id, const uint8_t* data ) {
+					const limen::stl::string reaction( (const char*) data + 16, strnlen( (const char*) data + 16, 32 ) );
+					if ( reaction == "damage" ) limen::stl::memcpy( &ctx.receptronDamage[id], data + 64, sizeof( float ) );
+				} );
 			} else if ( name == "LD$GunFlash" ) {
 				impl::parseLinkData( ctx, item, sizeof( impl::LinkGunFlash ), [&]( uint32_t id, const uint8_t* data ) { limen::stl::memcpy( &ctx.gunFlashLinks[id], data, sizeof( impl::LinkGunFlash ) ); } );
 			} else if ( name == "LD$arSrcDes" ) {

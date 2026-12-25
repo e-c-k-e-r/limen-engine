@@ -92,6 +92,7 @@ namespace limen {
 			// other ammo it takes, switched to in turn (System Shock 2's AP and HE rounds): kinds, and each one's damage by place (0 or none its own)
 			limen::stl::vector<limen::stl::string> alternates;
 			limen::stl::vector<float> alternateDamage;
+			limen::stl::vector<uint32_t> alternateHurts; // and each one's damage's kinds, by place (0 or none its own: AP rounds pierce)
 			uint32_t uses = 1; // ammo a shot
 			int32_t clip = -1; // rounds a clip holds; -1 none, it uses its holder's ammo as it fires
 			bool shares = false; // it fires from the first trigger's clip (a shotgun's second barrel)
