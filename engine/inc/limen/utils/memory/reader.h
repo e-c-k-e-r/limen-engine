@@ -152,4 +152,4 @@ namespace limen {
 	}
 }
 
-template<> const char* limen::stl::reader::read<char>( size_t readSize );
+template<> const char* LIMEN_API limen::stl::reader::read<char>( size_t readSize );

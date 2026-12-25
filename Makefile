@@ -150,7 +150,7 @@ TEST_ADDON_SRC := ./engine/test/addon.cpp
 TEST_ADDON := $(BIN_DIR)/test_addon$(DLIB_EXTENSION)
 $(PREFIX): $(TEST_ADDON)
 $(TEST_ADDON): $(TEST_ADDON_SRC) $(EX_DLL)
-	$(CXX) $(FLAGS) -shared -o $(TEST_ADDON) $(TEST_ADDON_SRC) $(LIBS) $(INCS) -l$(LIB_NAME)
+	$(CXX) $(FLAGS) -shared -o $(TEST_ADDON) $(TEST_ADDON_SRC) $(LIBS) $(INCS) -l$(LIB_NAME) $(ADDON_DEPS)
 endif
 
 # a game addon: its objects with its own define and headers, its library against the engine's, beside its addon.json and data
@@ -160,12 +160,12 @@ GAME_$(1)_OBJS 		:= $$(patsubst %.cpp,%.$$(PREFIX).game.o,$$(shell find ./addons
 GAME_$(1)_LIB 		:= $$(BIN_DIR)/addons/$(1)/$(1)$$(DLIB_EXTENSION)
 GAME_LIBS 			+= $$(GAME_$(1)_LIB)
 GAME_OBJS 			+= $$(GAME_$(1)_OBJS)
-$$(GAME_$(1)_OBJS): FLAGS += -DLIMEN_USE_$(2) -DLIMEN_ADDON_GAME=1
+$$(GAME_$(1)_OBJS): FLAGS += -DLIMEN_USE_$(2) -DLIMEN_ADDON_GAME=1 # (no LIMEN_EXPORTS: the engine's LIMEN_API imported; its own declarations unmarked)
 $$(GAME_$(1)_OBJS): INCS += -I./addons/$(1)/inc
 $$(PREFIX): $$(GAME_$(1)_LIB)
 $$(GAME_$(1)_LIB): $$(GAME_$(1)_OBJS) $$(EX_DLL)
 	@mkdir -p $$(dir $$@) $$(BIN_DIR)/exe/built
-	$$(CXX) $$(FLAGS) -shared -o $$@ $$(GAME_$(1)_OBJS) $$(LIBS) -l$$(LIB_NAME)
+	$$(CXX) $$(FLAGS) -shared -o $$@ $$(GAME_$(1)_OBJS) $$(LIBS) -l$$(LIB_NAME) $$(ADDON_DEPS)
 	@sha512sum $$@ | cut -d' ' -f1 > $$(BIN_DIR)/exe/built/$$(notdir $$@).sha512 # (a dev build trusts what it built: addon.cpp builtHash)
 endef
 $(if $(findstring source,$(GAMES)),$(eval $(call GAME_ADDON,source,VALVE)))

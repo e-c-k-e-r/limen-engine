@@ -6,7 +6,7 @@
 
 namespace ext {
 	namespace valve {
-		void LIMEN_API mountAll();
-		void LIMEN_API unmountAll();
+		void mountAll();
+		void unmountAll();
 	}
 }

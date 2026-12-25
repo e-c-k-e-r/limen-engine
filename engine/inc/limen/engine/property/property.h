@@ -73,6 +73,9 @@ namespace limen {
 			Kind scalar = Kind::OTHER;
 			uint8_t width = 0;
 			const void* ops = nullptr; // a kind's: its type's block (kinds::List, Map, Object)
+			// codecOf's: the hash of the type it packs (an enum's, its number's), the same in every library; a Windows DLL or a Dreamcast addon
+			// has its own codecOf of each type, its functions and blocks at addresses of its own
+			size_t id = 0;
 
 			bool read( void* field, const ext::json::Value& json ) const { return reads( *this, field, json ); }
 			void write( const void* field, ext::json::Value& json ) const { writes( *this, field, json ); }
@@ -83,11 +86,15 @@ namespace limen {
 			void merge( void* field, const void* from, uint8_t mask ) const { merges( *this, field, from, mask ); }
 			size_t shape( const void* field ) const { return shapes( *this, field ); }
 			void files( const void* field, uint8_t which, const Found& found ) const { names( *this, field, which, found ); }
-			// of the same type (its bytes the same): the same pack, and a kind's the same block
-			bool sameType( const Codec& other ) const { return packs == other.packs && ops == other.ops; }
+			// of the same type (its bytes the same): codecOf's of one type, from any library; else the same pack, and a kind's the same block
+			bool sameType( const Codec& other ) const { return ( id != 0 && id == other.id ) || ( packs == other.packs && ops == other.ops ); }
 		};
 		template<typename T, typename = void> struct CodecOf; // specialized below for what can be a property
-		template<typename T> const Codec& codecOf() { static const Codec codec = CodecOf<T>::make(); return codec; }
+		template<typename T> const Codec& codecOf() {
+			using Packed = typename std::conditional_t<std::is_enum_v<T>, std::underlying_type<T>, std::type_identity<T>>::type;
+			static const Codec codec = []{ Codec c = CodecOf<T>::make(); c.id = (size_t) TYPE_HASH( Packed ); return c; }();
+			return codec;
+		}
 		inline void emptyList( ext::json::Value& json ) { json = ext::json::Value::array(); } // [] when empty, not null
 		// a set's read of a value copied whole: null takes the fallback
 		template<typename T> bool assignWhole( const Codec& c, void* f, const void* fallback, const ext::json::Value& j ) {

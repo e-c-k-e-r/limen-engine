@@ -107,7 +107,7 @@ namespace limen {
 		// `overlay`: read only, over what is shipped (an addon's folder): it answers for the files it has, never takes a write, and a folder is the base's
 		limen::stl::vector<limen::vfs::Mount> LIMEN_API mountRoot( const limen::stl::string& root, int priority, bool temp = false, bool overlay = false );
 
-		struct Lock {
+		struct LIMEN_API Lock {
 			Lock();
 			~Lock();
 

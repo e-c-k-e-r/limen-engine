@@ -8,14 +8,14 @@
 
 namespace ext {
 	namespace lgs {
-		void LIMEN_API loadMis( limen::graph::ImportContext& import, const limen::stl::string& filename );
+		void loadMis( limen::graph::ImportContext& import, const limen::stl::string& filename );
 		// a model of the game's on its own (OBJ://<name>.bin: a gun's hand model seen from the eye): its mesh, its materials the game's textures
-		void LIMEN_API readBin( limen::graph::ImportContext& import, const limen::stl::string& filename );
+		void readBin( limen::graph::ImportContext& import, const limen::stl::string& filename );
 		// dark-object://<id>.json: an archetype of the game's (a projectile) as a description, from its gamesys
-		limen::vfs::Mount LIMEN_API mountObjects();
+		limen::vfs::Mount mountObjects();
 
 		// a dark object's properties and links as the importer reads them; import-time only
-		struct LIMEN_API DarkObject {
+		struct DarkObject {
 			int32_t id = -1;
 			bool room = false; // a room's box, set from the room's object
 			int32_t eax = -1; // ROOM_EAX reverb; nothing reads it yet
@@ -83,7 +83,7 @@ namespace ext {
 
 		// maps a dark object to engine classes in its node's description: doors to Mover, button scripts to Button, the default frob
 		// also its id, links both ways and the relations its signals use; false if nothing more was set
-		bool LIMEN_API describeClass( limen::graph::ImportContext& import, const pod::Node& node, const DarkObject& object );
+		bool describeClass( limen::graph::ImportContext& import, const pod::Node& node, const DarkObject& object );
 	}
 }
 #endif

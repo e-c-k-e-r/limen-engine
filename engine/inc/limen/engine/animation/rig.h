@@ -126,10 +126,10 @@ namespace pod {
 	// rig and ragdoll settings from the description, by node name: built into pod::Rig with the rig, the ragdoll's by limen::animator::rigRagdoll
 	namespace rig {
 		// degrees about each axis; rest NAN: the node's
-		struct Limit { pod::Vector3f min = {}, max = {}; pod::Vector4f rest = { NAN, NAN, NAN, NAN }; static const limen::property::Table& properties(); };
-		struct Chain { limen::stl::string name; limen::stl::vector<limen::stl::string> joints; pod::Vector3f pole = {}; float sole = 0; limen::stl::unordered_map<limen::stl::string, Limit> limits; static const limen::property::Table& properties(); };
+		struct LIMEN_API Limit { pod::Vector3f min = {}, max = {}; pod::Vector4f rest = { NAN, NAN, NAN, NAN }; static const limen::property::Table& properties(); };
+		struct LIMEN_API Chain { limen::stl::string name; limen::stl::vector<limen::stl::string> joints; pod::Vector3f pole = {}; float sole = 0; limen::stl::unordered_map<limen::stl::string, Limit> limits; static const limen::property::Table& properties(); };
 		// a jiggle bone as pod::SpringBone; stiffness, damping and limits are pairs
-		struct Spring {
+		struct LIMEN_API Spring {
 			limen::stl::string bone;
 			uint32_t flags = pod::SpringBone::FLEXIBLE;
 			pod::Vector3f left = { 1, 0, 0 }, up = { 0, 1, 0 }, forward = { 0, 0, 1 };
@@ -143,12 +143,12 @@ namespace pod {
 		struct Bone { limen::stl::string node; float stiffness = NAN, drag = NAN, gravity = NAN, radius = NAN; pod::Vector3f gravityDir = { NAN, NAN, NAN }; static const limen::property::Table& properties(); };
 		struct Group { limen::stl::string name; limen::stl::vector<limen::stl::string> colliders; float stiffness = 1.0f, drag = 0.4f, gravity = 0, radius = 0; pod::Vector3f gravityDir = { 0, -1, 0 }; limen::stl::vector<Bone> bones; static const limen::property::Table& properties(); };
 		struct Collider { limen::stl::string name, node, shape = "sphere"; bool inside = false; pod::Vector3f offset = {}, tail = {}; float radius = 0; static const limen::property::Table& properties(); };
-		struct Rule { limen::stl::string chain; int32_t type = 3; float start = 0, peak = 0, tail = 1, end = 1; static const limen::property::Table& properties(); };
+		struct LIMEN_API Rule { limen::stl::string chain; int32_t type = 3; float start = 0, peak = 0, tail = 1, end = 1; static const limen::property::Table& properties(); };
 		struct Ground { limen::stl::vector<limen::stl::string> feet; float probe = 0.5f, margin = 0.15f, rate = 12.0f, floor = 0; bool align = true, lock = false; limen::stl::string body; };
 		// bodies by joint, limits by child: min and max about each axis, pose in degrees by joint
 		struct Hull { pod::Vector3f center = {}; limen::stl::vector<float> points; limen::stl::vector<uint32_t> indices; static const limen::property::Table& properties(); };
-		struct Body { limen::stl::string name, surfaceprop; float mass = 0, damping = -1, rotdamping = -1; Hull hull; static const limen::property::Table& properties(); };
-		struct Constraint { limen::stl::string child; float limits[6] = {}; static const limen::property::Table& properties(); };
+		struct LIMEN_API Body { limen::stl::string name, surfaceprop; float mass = 0, damping = -1, rotdamping = -1; Hull hull; static const limen::property::Table& properties(); };
+		struct LIMEN_API Constraint { limen::stl::string child; float limits[6] = {}; static const limen::property::Table& properties(); };
 		struct Ragdoll {
 			limen::stl::vector<Body> bodies;
 			limen::stl::vector<Constraint> constraints;

@@ -13,6 +13,8 @@ REQ_DEPS 			+= $(if $(RENDERER),$(RENDERER),vulkan opengl pvr) json:nlohmann zli
 FLAGS 				+= -DLIMEN_ENV_WINDOWS -DLIMEN_ENV_WIN64 -DWIN32_LEAN_AND_MEAN
 DEPS 				+= -lgdi32 -ldwmapi -lws2_32 # ws2_32: the io::socket winsock backend
 LINKS 				+= #-Wl,-subsystem,windows
+# an addon's DLL resolves all it calls as it links: what the engine's headers inline of a library (fmt's) from the libraries the engine links
+ADDON_DEPS 			= $(DEPS)
 INCS 				:= -I./dep/master/include $(INCS)
 
 # Vulkan Paths

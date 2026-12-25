@@ -101,7 +101,7 @@ namespace {
 	uint32_t queueSection() { return limen::record::sectionOf( (TYPE_HASH_T) limen::hashed_string( "hook queue" ) ); }
 	uint32_t declaredSection() { return limen::record::sectionOf( (TYPE_HASH_T) limen::hashed_string( "declared properties" ) ); }
 	using Entity = pod::Resolvable<limen::Entity>;
-	bool refers( const limen::property::Property& property ) { return property.codec == &limen::property::codecOf<Entity>(); }
+	bool refers( const limen::property::Property& property ) { return property.codec->sameType( limen::property::codecOf<Entity>() ); } // (an add-on's table has its own codecs)
 
 	// a described struct's properties, each its name's hash and its bytes, an entity by reference
 	void packStruct( const limen::property::Table& table, const void* object, limen::record::Writer& out ) {

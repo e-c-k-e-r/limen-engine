@@ -1266,8 +1266,8 @@ TEST(Lgs_ADarkLiftGoesItsLegsAtItsTPathSpeedsAndPauses, {
 		auto& e = b.make( name, ext::json::encode( keys ), {}, place );
 		for ( const auto& n : names ) if ( n == "PathNodeBehavior" || n == "PathFollowerBehavior" ) limen::instantiator::attach( n, e );
 		for ( const auto& n : names ) {
-			if ( n == "PathNodeBehavior" ) limen::PathNodeBehavior::initialize( e );
-			if ( n == "PathFollowerBehavior" ) limen::PathFollowerBehavior::initialize( e );
+			if ( n == "PathNodeBehavior" ) limen::instantiator::behaviorOf( n )->initialize( e );
+			if ( n == "PathFollowerBehavior" ) limen::instantiator::behaviorOf( n )->initialize( e );
 		}
 		return e;
 	};
