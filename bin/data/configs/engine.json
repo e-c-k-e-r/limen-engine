@@ -31,7 +31,7 @@
 		},
 		"debug": {
 			"framerate": {
-				"print": true,
+				"print": false, // the log's "System: ms/frame" each `every` seconds (F3 and the profiler say it in game; on the Dreamcast it is serial time)
 				"every": 1
 			},
 			"garbage collection": {
