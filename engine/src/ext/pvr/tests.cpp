@@ -457,7 +457,7 @@ TEST(PVRReference_PunchThroughTestsTheTexelTimesTheVertex, {
 // world text through the backend: an atlas's signed distances cut into its outline (black) and its fill (its colour), on the screen whatever is behind
 #include "backend.h"
 #include <limen/engine/graph/graph.h>
-#include "../../engine/light/behavior.h"
+#include <limen/engine/light/behavior.h>
 #include <functional>
 namespace {
 	// how many triangles of no area (under 0.01 px²) a list's strips have: one draws a bright line on the console

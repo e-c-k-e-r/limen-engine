@@ -1,7 +1,7 @@
 #include <limen/utils/mesh/lighting.h>
 #include <limen/engine/graph/graph.h>
 #include <limen/utils/math/matrix.h>
-#include "../../engine/light/behavior.h"
+#include <limen/engine/light/behavior.h>
 #include <algorithm>
 #include <cmath>
 

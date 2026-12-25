@@ -13,7 +13,7 @@
 #include <limen/utils/time/time.h>
 #include <limen/utils/io/fmt.h>
 #include <limen/utils/init/init.h>
-#include "../../engine/inventory/behavior.h"
+#include <limen/engine/inventory/behavior.h>
 
 namespace limen {
 	namespace ResupplyBehavior {

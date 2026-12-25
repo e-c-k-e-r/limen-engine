@@ -27,7 +27,7 @@
 #include <limen/engine/ext.h>
 #include <limen/utils/memory/unordered_set.h>
 #include <limen/utils/memory/memcpy.h>
-#include "../../engine/light/behavior.h"
+#include <limen/engine/light/behavior.h>
 
 namespace {
 	// engine.ext.valve settings for the map importer: the water shader, and how reflective materials gain gloss

@@ -1,5 +1,5 @@
 // What a shadow map is drawn again for (`test Shadows`)
-#include "behavior.h"
+#include <limen/engine/light/behavior.h>
 #include <limen/engine/description/description.h>
 #include <limen/engine/graph/graph.h>
 #include <limen/utils/math/quaternion.h>

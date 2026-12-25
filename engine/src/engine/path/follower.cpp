@@ -1,4 +1,4 @@
-#include "behavior.h"
+#include <limen/engine/path/behavior.h>
 #include <limen/engine/description/description.h>
 
 #include <limen/engine/io/io.h>

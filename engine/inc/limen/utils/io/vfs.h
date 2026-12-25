@@ -101,7 +101,8 @@ namespace limen {
 		// is not inside one; set by what reads such files (limen::pack), the mount it gives kept for as long as the program runs
 		extern LIMEN_API pod::Mount* (*container)( const limen::stl::string& prefix, const limen::stl::string& relative );
 		// a folder laid out as data/ is (an addon), mounted over what is below `priority`: each scheme at it, data:// 50 below
-		limen::stl::vector<limen::vfs::Mount> LIMEN_API mountRoot( const limen::stl::string& root, int priority, bool temp = false );
+		// `overlay`: read only, over what is shipped (an addon's folder): it answers for the files it has, never takes a write, and a folder is the base's
+		limen::stl::vector<limen::vfs::Mount> LIMEN_API mountRoot( const limen::stl::string& root, int priority, bool temp = false, bool overlay = false );
 
 		struct Lock {
 			Lock();

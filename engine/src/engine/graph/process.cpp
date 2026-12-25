@@ -41,7 +41,7 @@
 
 #include "graph_internal.h"
 #include "../baking/behavior.h"
-#include "../light/behavior.h"
+#include <limen/engine/light/behavior.h>
 
 using namespace graphdetail;
 

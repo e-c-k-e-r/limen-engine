@@ -126,7 +126,7 @@ TEST_WHEN(Editor_AnArraysValuesArePatchedWhereTheyAre, limen::unit_test::writabl
 #include <limen/engine/property/declared.h>
 #include <limen/engine/description/description.h>
 #include "../region/world/behavior.h"
-#include "../light/behavior.h"
+#include <limen/engine/light/behavior.h>
 #include <limen/engine/record/entity.h>
 #include <limen/utils/io/console.h>
 #include <limen/utils/io/vfs.h>

@@ -9,7 +9,7 @@
 #include <limen/ext/texconv/texconv.h>
 
 #include "../scene/ext_behavior.h"
-#include "../light/behavior.h"
+#include <limen/engine/light/behavior.h>
 #include <limen/utils/time/time.h>
 #include <limen/utils/init/init.h>
 #include <limen/engine/property/entity.h>

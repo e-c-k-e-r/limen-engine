@@ -3,6 +3,7 @@
 #include <limen/engine/description/description.h>
 #include <limen/engine/asset/asset.h>
 #include <limen/engine/asset/pack.h>
+#include <limen/engine/addon/addon.h>
 #include <limen/utils/io/vfs.h>
 #include <limen/utils/io/file.h>
 #include <limen/utils/string/ext.h>
@@ -16,6 +17,7 @@ const limen::property::Table& pod::Playable::properties() {
 		LIMEN_PROPERTY( name, "game.name", "what New Game lists it as; none: its folder's name" ),
 		LIMEN_PROPERTY( icon, "game.icon", "its image in New Game" ).file(),
 		LIMEN_PROPERTY( maps, "game.maps", "a template's maps, patterns (./maps/*.bsp, valve://maps/*.bsp, game://Data/*.MIS): an entry each" ),
+		LIMEN_PROPERTY( addon, "game.addon", "the add-on it is the game mode of (source, dark): listed only while that is on; none: always" ),
 	} );
 	return table;
 }
@@ -98,6 +100,7 @@ limen::stl::vector<pod::Game> limen::game::list() {
 		// its own file says so: a scene that imports a playable one (a variant, a test) is not itself listed
 		pod::Playable playable;
 		if ( limen::description::load( { description }, pod::Playable::properties(), &playable ) == 0 ) continue;
+		if ( !playable.addon.empty() && !limen::addon::enabled( playable.addon ) ) continue; // (an add-on's game mode, its add-on off)
 		const auto root = limen::io::directory( description->source );
 		const auto name = playable.name.empty() ? folder : playable.name;
 		const auto icon = playable.icon.empty() ? limen::stl::string() : limen::io::resolveURI( playable.icon, root );

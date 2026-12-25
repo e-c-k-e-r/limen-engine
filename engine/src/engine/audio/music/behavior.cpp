@@ -1,4 +1,4 @@
-#include "behavior.h"
+#include <limen/engine/audio/music/behavior.h>
 #include "../emitter/behavior.h"
 #include <limen/engine/description/description.h>
 

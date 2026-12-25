@@ -491,7 +491,7 @@ namespace {
 	size_t itemSize( pod::Mount&, const limen::stl::string& path ) { return ext::valve::itemDescription( ::classOf( path ) ).size(); }
 	size_t itemTime( pod::Mount&, const limen::stl::string& ) { return 0; }
 }
-void ext::valve::mountItems() {
+limen::vfs::Mount ext::valve::mountItems() {
 	pod::Mount mount;
 	mount.prefix = "valve-item://";
 	mount.priority = 10;
@@ -499,6 +499,6 @@ void ext::valve::mountItems() {
 	mount.read = ::itemRead;
 	mount.size = ::itemSize;
 	mount.mtime = ::itemTime;
-	limen::vfs::mount( mount );
+	return limen::vfs::mount( mount );
 }
 #endif

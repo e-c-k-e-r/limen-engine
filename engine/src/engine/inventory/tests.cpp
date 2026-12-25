@@ -1,6 +1,6 @@
 // `test Inventory`: items given, stacked, taken in hand, let out; a chest's given to who uses it; what one starts with found by name, falling where it dies;
 // ammo counted, spent, held to its most; a weapon's clip fired and filled from it; a charged trigger's shot
-#include "behavior.h"
+#include <limen/engine/inventory/behavior.h>
 #include "../volume/behavior.h"
 #include <limen/engine/description/description.h>
 #include <limen/engine/io/io.h>

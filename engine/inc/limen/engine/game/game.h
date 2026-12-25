@@ -14,6 +14,7 @@ namespace pod {
 		limen::stl::string name; // none: its folder's
 		limen::stl::string icon; // an image, from its folder
 		limen::stl::vector<limen::stl::string> maps;
+		limen::stl::string addon; // the add-on it is the game mode of: listed only while that is on; none: always
 		static const limen::property::Table& properties();
 	};
 	// an entry: started by game:Scene.Load { scene, map }

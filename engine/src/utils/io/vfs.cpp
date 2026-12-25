@@ -887,15 +887,25 @@ pod::File limen::vfs::open( const limen::stl::string& path ) {
 
 namespace {
 	// the mount a path is read from: the first that has it, else (it is not anywhere yet) the first its prefix is; under the lock
+	// a folder on disk where the mount answers (a read only overlay's folder is not its own: the base's is)
+	bool folderOf( const pod::Mount& mount, const limen::stl::string& relative ) {
+	#if LIMEN_USE_KOS_FILE
+		return relative.empty() || relative.back() == '/';
+	#else
+		return relative.empty() || ( mount.exists == ::vfs_exists && std::filesystem::is_directory( ::onDisk( mount, relative ).c_str() ) );
+	#endif
+	}
+	// the mount a path is on: the first that has it, a read only overlay only for a file; else the first that takes writes, else the first
 	const pod::Mount* mountOf( const limen::stl::string& prefix, const limen::stl::string& relative ) {
-		const pod::Mount* first = NULL;
+		const pod::Mount* first = NULL, * writable = NULL;
 		for ( auto& mount : limen::vfs::mounts ) {
 			if ( prefix.empty() && mount.priority < 0 ) continue;
 			if ( !::valid_prefix( mount, prefix ) || !::covers( mount, relative ) ) continue;
 			if ( !first ) first = &mount;
-			if ( mount.exists && mount.exists( mount, relative ) ) return &mount;
+			if ( !writable && mount.write ) writable = &mount;
+			if ( mount.exists && mount.exists( mount, relative ) && ( mount.write || !::folderOf( mount, relative ) ) ) return &mount;
 		}
-		return first;
+		return writable ? writable : first;
 	}
 }
 
@@ -960,12 +970,14 @@ limen::stl::string limen::vfs::uriOf( const limen::stl::string& layout ) {
 	return root ? root->prefix + layout : layout;
 }
 
-limen::stl::vector<limen::vfs::Mount> limen::vfs::mountRoot( const limen::stl::string& root, int priority, bool temp ) {
+limen::stl::vector<limen::vfs::Mount> limen::vfs::mountRoot( const limen::stl::string& root, int priority, bool temp, bool overlay ) {
 	limen::stl::vector<limen::vfs::Mount> mounted;
 	mounted.reserve( schemes.size() ); // (a handle copied as the vector grows would unmount a temporary one)
 	const limen::stl::string base = root.empty() || root.back() == '/' ? root : root + "/";
 	for ( const auto& scheme : schemes ) {
-		mounted.emplace_back( limen::vfs::mount( limen::vfs::createDiskMount( scheme.prefix + base + scheme.folder, scheme.folder.empty() ? priority - 50 : priority ) ) );
+		auto disk = limen::vfs::createDiskMount( scheme.prefix + base + scheme.folder, scheme.folder.empty() ? priority - 50 : priority );
+		if ( overlay ) disk.write = nullptr, disk.mkdir = nullptr, disk.remove = nullptr;
+		mounted.emplace_back( limen::vfs::mount( disk ) );
 		mounted.back().temp = temp; // (a temporary handle is copied in and destroyed: it would unmount it)
 	}
 	return mounted;

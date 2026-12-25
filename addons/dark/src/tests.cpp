@@ -1208,4 +1208,120 @@ TEST(Lgs_ItsImportSettingsAreItsOwnTableUnderGraph, {
 	EXPECT_FALSE( read.idle );
 	EXPECT_TRUE( ext::lgs::Import{}.idle );
 })
+#include <limen/engine/path/behavior.h>
+#include <limen/engine/io/io.h>
+#include <limen/engine/object/object.h>
+#include <memory>
+namespace {
+	// a private I/O scene and clock for what the importer made of a Dark lift: its path nodes and its follower, run step by step
+	struct LiftBench {
+		size_t key;
+		double clock = 100.0;
+		limen::io::State* state;
+		limen::stl::vector<std::unique_ptr<limen::Object>> entities;
+		explicit LiftBench( size_t key ) : key( key ), state( limen::io::stateOf( key ) ) { state->clock = &clock; }
+		~LiftBench() { for ( auto& e : entities ) limen::io::detach( *e ); entities.clear(); limen::io::forget( key ); }
+		limen::Object& make( const char* name, const limen::stl::string& description, std::initializer_list<const char*>, const pod::Vector3f& at = {} ) {
+			auto& e = *entities.emplace_back( std::make_unique<limen::Object>() );
+			e.setUid();
+			e.setName( name );
+			e.getComponent<pod::Transform<>>().position = at;
+			ext::json::Value json;
+			ext::json::decode( json, description );
+			limen::description::describe( e, json );
+			e.getComponent<limen::io::Links>().scope = limen::io::scopeOf( "test://lgs-lift" );
+			limen::io::attach( e, key );
+			return e;
+		}
+		void send( limen::Object& e, const char* input ) {
+			limen::io::Message m; m.input = input;
+			limen::io::input( e, m );
+			limen::io::tick( *state );
+		}
+		void run( double seconds, float dt = 0.05f ) {
+			for ( double end = clock + seconds - 1.0e-6; clock < end; ) {
+				for ( auto& e : entities ) if ( e->hasComponent<limen::PathFollowerBehavior::State>() ) limen::PathFollowerBehavior::advance( *e, dt );
+				clock += dt;
+				limen::io::tick( *state );
+			}
+		}
+	};
+	bool nearTo( const pod::Vector3f& a, const pod::Vector3f& b, float eps ) { return limen::vector::norm( a - b ) < eps; }
+}
+// a Dark lift as imported: each TPath link's speed and pause become its TerrPt's leg speed and wait; a path limit stops it there
+TEST(Lgs_ADarkLiftGoesItsLegsAtItsTPathSpeedsAndPauses, {
+	LiftBench b( 0x50A00016 );
+	// a Dark object imported: its description's keys, its id, its behaviours bound
+	const auto imported = [&]( const ext::lgs::DarkObject& dark, const char* name, const pod::Vector3f& place ) -> limen::Object& {
+		limen::graph::ImportContext import;
+		const auto& node = limen::graph::ownModel( import ).nodes.emplace_back();
+		ext::lgs::describeClass( import, node, dark );
+		const auto& built = limen::graph::builderOf( import, node ).draft();
+		ext::json::Value keys; // its chain's, farthest first
+		const auto chain = built.chain();
+		for ( auto it = chain.rbegin(); it != chain.rend(); ++it ) ext::json::overlay( keys, limen::description::toJson( **it )["metadata"] );
+		keys["io"]["id"] = built.id.value; // "#id" targets it
+		limen::stl::vector<limen::stl::string> names;
+		for ( const auto* behavior : built.behaviors ) if ( auto named = limen::instantiator::behaviorNameOf( behavior ); !named.empty() ) names.emplace_back( named );
+		auto& e = b.make( name, ext::json::encode( keys ), {}, place );
+		for ( const auto& n : names ) if ( n == "PathNodeBehavior" || n == "PathFollowerBehavior" ) limen::instantiator::attach( n, e );
+		for ( const auto& n : names ) {
+			if ( n == "PathNodeBehavior" ) limen::PathNodeBehavior::initialize( e );
+			if ( n == "PathFollowerBehavior" ) limen::PathFollowerBehavior::initialize( e );
+		}
+		return e;
+	};
+	using Dark = ext::lgs::DarkObject;
+	const auto linked = []( const char* flavor, int32_t object, float speed = 0, float pause = 0, bool limit = true ) { Dark::Link link; link.flavor = flavor; link.object = object; link.speed = speed; link.pause = pause; link.limit = limit; return link; };
+	Dark ten, eleven, twelve, elevator;
+	ten.id = 10; ten.links = { linked( "TPath", 11, 1.5f, 0.5f, false ) }; ten.from = { linked( "TPathInit", 20 ) };
+	eleven.id = 11; eleven.links = { linked( "TPath", 12, 3.0f, 0.5f, false ) };
+	twelve.id = 12; twelve.links = { linked( "TPath", 10, 1.0f, 0.0f, true ) };
+	elevator.id = 20; elevator.movingTerrain = false; elevator.links = { linked( "TPathInit", 10 ), linked( "TPathNext", 11 ) };
+	imported( ten, "10", { 0, 0, 0 } );
+	imported( eleven, "11", { 0, 3, 0 } );
+	imported( twelve, "12", { 3, 3, 0 } );
+	auto& lift = imported( elevator, "lift", { 0, 0, 0 } );
+	limen::io::tick( *b.state );
+	EXPECT_EQ( lift.getComponent<limen::PathFollowerBehavior::State>().target, limen::stl::string( "TPathNext" ) );
+	EXPECT_FALSE( limen::PathFollowerBehavior::moving( lift ) ); // not active: still until told
+	b.send( lift, "TurnOn" );
+	b.run( 1.0 );
+	EXPECT_NEAR( lift.getComponent<pod::Transform<>>().position.y, 1.5f, 1.0e-3f ); // 10's leg: 1.5 m/s
+	b.run( 1.25 );
+	EXPECT_TRUE( ::nearTo( lift.getComponent<pod::Transform<>>().position, { 0, 3, 0 }, 1.0e-4f ) ); // pausing at 11
+	b.run( 0.5 );
+	EXPECT_TRUE( lift.getComponent<pod::Transform<>>().position.x > 0.5f && lift.getComponent<pod::Transform<>>().position.x < 1.5f ); // 11's leg, 3 m/s
+	b.run( 1.5 );
+	EXPECT_TRUE( ::nearTo( lift.getComponent<pod::Transform<>>().position, { 3, 3, 0 }, 1.0e-4f ) ); // 12's path limit stops it
+	b.run( 1.0 );
+	EXPECT_TRUE( ::nearTo( lift.getComponent<pod::Transform<>>().position, { 3, 3, 0 }, 1.0e-4f ) );
+	const auto links = limen::io::linksOf( lift, "TPathNext" );
+	EXPECT_TRUE( links.size() == 1 && links.front()->target == "#10" );
+})
+#include <limen/engine/asset/asset.h>
+#include <limen/engine/scene/scene.h>
+#include <limen/utils/string/ext.h>
+// the loaders its library registers: the Dark games' bitmaps as images
+TEST(Lgs_ItsBitmapsAreReadAsImages, {
+	EXPECT_TRUE( limen::asset::loaderOf( "fam/a.pcx", TYPE_HASH(pod::Image) ) != NULL );
+})
+namespace {
+	// a graph of System Shock 2's MEDSCI1 in the scene (loaded by the dark scene)
+	bool medsciLoaded() {
+		if ( limen::scene::scenes.empty() ) return false;
+		for ( auto* entity : limen::scene::current().getGraph() ) if ( limen::graph::instanceOf( std::as_const( *entity ) ) && limen::string::lowercase( limen::graph::modelOf( *entity ).uri ).ends_with( "medsci1.mis" ) ) return true;
+		return false;
+	}
+}
+// (when the mission is loaded: its game's archives are mounted while a graph of it is)
+TEST_WHEN(Lgs_ALoadedMissionsTextureIsReadAlone, ::medsciLoaded(), {
+	const limen::stl::string uri = "game://Data/MEDSCI1.MIS#texture/medsci_2/white";
+	const bool had = limen::asset::has( uri );
+	auto* image = limen::asset::load<pod::Image>( uri );
+	EXPECT_TRUE( image != NULL );
+	if ( image ) EXPECT_GT( image->size.x, 0u );
+	EXPECT_TRUE( limen::asset::load<pod::Image>( "game://Data/MEDSCI1.MIS#texture/nothing/here" ) == NULL );
+	if ( !had ) limen::asset::remove( uri );
+})
 #endif

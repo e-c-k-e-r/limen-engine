@@ -17,7 +17,7 @@
 #include <limen/utils/time/time.h>
 #include <limen/utils/math/physics.h>
 #include "../audio/emitter/behavior.h"
-#include "../light/behavior.h"
+#include <limen/engine/light/behavior.h>
 #include <limen/utils/math/quaternion.h>
 
 #include <algorithm>

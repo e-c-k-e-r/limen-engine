@@ -7,7 +7,7 @@
 #include <limen/utils/mesh/algorithms.h>
 #include <limen/engine/ext.h>
 #include <limen/utils/tests/tests.h>
-#include "../light/behavior.h"
+#include <limen/engine/light/behavior.h>
 
 #if !LIMEN_ENV_DREAMCAST
 namespace {

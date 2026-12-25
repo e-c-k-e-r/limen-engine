@@ -2,6 +2,7 @@
 #if LIMEN_USE_VALVE
 #include <limen/config.h>
 #include <limen/engine/description/description.h>
+#include <limen/utils/io/vfs.h>
 
 namespace ext {
 	namespace valve {
@@ -24,7 +25,7 @@ namespace ext {
 		// item_dynamic_resupply's choice for the player (its needs: health, armour, its weapons' ammo), a class; "" none needed
 		limen::stl::string LIMEN_API resupplyFor( limen::Object& player );
 		// valve-item://, its mount
-		void LIMEN_API mountItems();
+		limen::vfs::Mount LIMEN_API mountItems();
 		// a localised string of the games mounted (resource/*_english.txt): `#HL2_Pistol` "9MM PISTOL"; its first line; "" none
 		limen::stl::string LIMEN_API localized( const limen::stl::string& token );
 	}

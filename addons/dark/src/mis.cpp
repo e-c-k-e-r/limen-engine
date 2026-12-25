@@ -740,7 +740,7 @@ namespace {
 	size_t objectSize( pod::Mount&, const limen::stl::string& path ) { return ::objectText( path ).size(); }
 	size_t objectTime( pod::Mount&, const limen::stl::string& ) { return 0; }
 }
-void ext::lgs::mountObjects() {
+limen::vfs::Mount ext::lgs::mountObjects() {
 	pod::Mount mount;
 	mount.prefix = "dark-object://";
 	mount.priority = 10;
@@ -748,7 +748,7 @@ void ext::lgs::mountObjects() {
 	mount.read = ::objectRead;
 	mount.size = ::objectSize;
 	mount.mtime = ::objectTime;
-	limen::vfs::mount( mount );
+	return limen::vfs::mount( mount );
 }
 // read as a graph by limen::graph::load and the asset system
 static limen::init::Registration misGraphReader( []{ limen::graph::registerReader( { "mis" }, ext::lgs::loadMis ); } );

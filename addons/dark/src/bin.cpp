@@ -2,7 +2,6 @@
 #include <limen/ext/lgs/bin.h>
 #include <limen/ext/lgs/common.h>
 #include <limen/utils/mesh/algorithms.h>
-#include <limen/ext/valve/common.h>
 #include <limen/ext/zlib/zlib.h>
 #include <limen/utils/memory/reader.h>
 

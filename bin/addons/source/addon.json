@@ -1,0 +1,6 @@
+{
+	"name": "source",
+	"description": "Source engine games as a game mode: Half-Life 2's maps, models, materials and sounds read from the games and VPKs the config mounts (engine.ext.valve), their entities as the engine's",
+	"version": "1",
+	"library": "source"
+}
