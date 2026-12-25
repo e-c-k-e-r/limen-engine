@@ -102,7 +102,7 @@ TEST(Demo_ABodyIsMovedAlongItsSamplesTheShortWayRound, {
 
 TEST(Demo_AJsonOfADemoIsTheDemo, {
 	pod::Demo demo;
-	demo.name = "round trip"; demo.scene = "dev"; demo.step = 0.02f; demo.warmup = 5.5f; demo.length = 12.0f; demo.smooth = false;
+	demo.name = "round trip"; demo.scene = "dctest"; demo.step = 0.02f; demo.warmup = 5.5f; demo.length = 12.0f; demo.smooth = false;
 	demo.camera = { pose( 0, 1.5f, 2.25f, -3.125f, 90, 5 ), pose( 1.5f, 2, 3, 4, -45.5f, -10 ) };
 	demo.marks = { { 0.0f, "corridor" }, { 6.0f, "yard" } };
 	demo.input = { pod::DemoInput{ 0.25f, { 1, 0 }, { 0.5f, -0.25f }, 1.0f, limen::demo::KEY_JUMP | limen::demo::KEY_RUN }, pod::DemoInput{ 0.5f, { 0, -1 }, {}, 0.5f, 0 } };

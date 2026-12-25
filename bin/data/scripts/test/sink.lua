@@ -1,5 +1,5 @@
 -- logs every Hit it is sent ("Hit" or "Hit=parameter") in _G.IOLog, and when (the simulation's time) in _G.IOAt, for the tests of the I/O classes to read
--- (scenes/dev/io, .agents/io_test.py)
+-- (scenes/dctest/io, .agents/io_test.py)
 local ent = ent
 _G.IOLog = _G.IOLog or {}
 _G.IOAt = _G.IOAt or {}

@@ -44,12 +44,12 @@ TEST_WHEN(Game_ATemplatesMapsAreWhatItsPatternsFind, limen::unit_test::writable(
 })
 #endif
 
-// the shipped scenes that say they are playable: dev as one entry, the Source template as one a map, each started in its template
-TEST_WHEN(Game_TheScenesThatSayTheyArePlayableAreListedAndATemplateByItsMaps, limen::vfs::exists( "scene://dev/scene.json" ) && limen::vfs::exists( "scene://sourceengine/maps/cs_office.bsp" ), {
+// the shipped scenes that say they are playable: dctest as one entry, the Source template (its add-on's) as one a map, each started in its template
+TEST_WHEN(Game_TheScenesThatSayTheyArePlayableAreListedAndATemplateByItsMaps, limen::vfs::exists( "scene://dctest/scene.json" ) && limen::vfs::exists( "scene://sourceengine/maps/cs_office.bsp" ), {
 	const auto games = limen::game::list();
-	const auto dev = std::find_if( games.begin(), games.end(), []( const pod::Game& g ) { return g.scene == "dev"; } );
-	EXPECT_TRUE( dev != games.end() );
-	if ( dev != games.end() ) { EXPECT_TRUE( dev->map.empty() ); EXPECT_TRUE( dev->of.empty() ); EXPECT_FALSE( dev->name.empty() ); }
+	const auto test = std::find_if( games.begin(), games.end(), []( const pod::Game& g ) { return g.scene == "dctest"; } );
+	EXPECT_TRUE( test != games.end() );
+	if ( test != games.end() ) { EXPECT_TRUE( test->map.empty() ); EXPECT_TRUE( test->of.empty() ); EXPECT_FALSE( test->name.empty() ); }
 	const auto office = std::find_if( games.begin(), games.end(), []( const pod::Game& g ) { return g.name == "cs_office"; } );
 	EXPECT_TRUE( office != games.end() );
 	if ( office != games.end() ) {
