@@ -26,6 +26,10 @@ namespace limen {
 			limen::stl::string sound; // its bang, a sound ref
 			float flash = 0.0f; // its light as it goes off (Source's dlight), its power; 0 none
 			struct { limen::stl::string image; float size = 0.0f, seconds = 1.0f; } sprite; // its fire, a picture (a Source sprite's frames) added to what is behind
+			// its shock rings, each turned to the eye, spreading from its middle to `size` across as it fades over `seconds`, as bright as `alpha`
+			struct Ring { limen::stl::string image; float size = 0.0f, seconds = 0.5f, alpha = 1.0f; static const limen::property::Table& properties(); };
+			limen::stl::vector<Ring> rings;
+			float speed = 0.0f; // its speed held as it bounces, m/s (an energy ball's: Source renormalises it); 0 its own
 			// until it goes off: `damage` to each thing with health it touches, once, `sound` there; `bounce` heard as it touches anything else (Source's
 			// prop_combine_ball); 0 none
 			struct { float damage = 0.0f; uint32_t kind = limen::damage::DISSOLVE; limen::stl::string sound, bounce; } strike;

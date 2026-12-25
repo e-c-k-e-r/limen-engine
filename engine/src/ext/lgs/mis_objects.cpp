@@ -209,6 +209,8 @@ namespace impl {
 				isFrobbable = frob.world_action != 0;
 				object.frob = frob.world_action;
 			}
+			// bind a weapon's or ammo's (System Shock 2's)
+			impl::bindWeapon( ctx, objectID, object );
 
 			// bind physics
 			PropertyPhysType physType;

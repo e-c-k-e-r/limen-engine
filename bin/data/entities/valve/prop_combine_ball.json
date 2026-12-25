@@ -3,10 +3,15 @@
 	// Half-Life 2's prop_combine_ball, the AR2's second trigger's: it flies on without gravity, bouncing off what it touches as fast as it came, and what has
 	// health it touches dies (DMG_DISSOLVE), for sk_weapon_ar2_alt_fire_duration (2 s); then its sound, harming nothing (its DoExplosion's shock rings only)
 	// its body as Source's client draws it: a sprite of effects/ar2_altfire1 (its frames 25 a second), its radius (10 units) across both ways; its mass 150 kg
+	// its trail sprites/combineball_trail_blue_1, its radius wide, a tenth of a second; its end's two shock rings spreading to 1024 units over a fifth
+	// and half a second, the first half as bright (alpha 32 and 64; Source's are beam rings, sprites/physring1 the ring picture the game has); its
+	// speed held as it bounces (CPropCombineBall renormalises it: 1000 units a second)
 	"behaviors": [ "ExplosiveBehavior", "SpriteBehavior" ],
 	"metadata": {
 		"physics": { "type": "sphere", "radius": 0.254, "mass": 150, "gravity": [ 0, 0, 0 ], "inertia": false, "restitution": 1, "restitutionCombine": "max", "friction": 0, "frictionCombine": "min" },
-		"explosive": { "damage": 0, "fuse": 2, "sound": "script:NPC_CombineBall.Explosion", "strike": { "damage": 1000, "sound": "script:NPC_CombineBall.KillImpact", "bounce": "script:NPC_CombineBall.Impact" } },
-		"sprite": { "image": "valve://materials/effects/ar2_altfire1.vmt", "size": 0.508, "fps": 25 }
+		"explosive": { "damage": 0, "fuse": 2, "sound": "script:NPC_CombineBall.Explosion", "strike": { "damage": 1000, "sound": "script:NPC_CombineBall.KillImpact", "bounce": "script:NPC_CombineBall.Impact" },
+			"speed": 25.4,
+			"rings": [ { "image": "valve://materials/sprites/physring1.vmt", "size": 52, "seconds": 0.2, "alpha": 0.5 }, { "image": "valve://materials/sprites/physring1.vmt", "size": 52, "seconds": 0.5, "alpha": 1 } ] },
+		"sprite": { "image": "valve://materials/effects/ar2_altfire1.vmt", "size": 0.508, "fps": 25, "trail": { "image": "valve://materials/sprites/combineball_trail_blue_1.vmt", "seconds": 0.1, "width": 0.254 } }
 	}
 }

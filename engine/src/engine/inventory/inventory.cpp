@@ -18,6 +18,9 @@
 #include <limen/utils/init/init.h>
 
 #include "../volume/behavior.h"
+#include "../player/input/behavior.h"
+#include <limen/engine/inventory/weapon.h>
+#include <limen/engine/sound/sound.h>
 
 #include <algorithm>
 #include <cctype>
@@ -365,6 +368,42 @@ uint32_t limen::inventory::add( limen::Object& holder, const limen::stl::string&
 	} else ::changed( holder, *m, 0 );
 	return n;
 }
+bool limen::inventory::controls( limen::Object& holder ) {
+	if ( limen::scene::scenes.empty() ) return false;
+	if ( &limen::scene::current().getPlayer() != &holder || !holder.hasComponent<limen::PlayerInputBehavior::State>() ) return false;
+	return holder.getComponent<limen::PlayerInputBehavior::State>().control;
+}
+bool limen::inventory::use( limen::Object& holder, limen::Object& item ) {
+	auto* m = ::inventoryOf( holder );
+	auto* it = ::itemOf( item );
+	if ( !m || !it || it->run.holder != holder.uid() || it->count == 0 ) return false;
+	const auto& use = it->use;
+	bool did = false;
+	// health, as much as it gives or all of it
+	if ( ( use.heal > 0.0f || use.full ) && holder.hasComponent<limen::HealthBehavior::State>() ) {
+		const auto& health = holder.getComponent<limen::HealthBehavior::State>();
+		if ( !health.run.dead && health.health < health.max ) did = limen::damage::apply( holder, -( use.full ? health.max - health.health : use.heal ), limen::damage::GENERIC, item.uid(), holder.uid() ) || did;
+	}
+	// the emptiest charged weapon's charge
+	if ( use.charge > 0.0f ) {
+		limen::Object* emptiest = nullptr;
+		float least = 1.0f;
+		for ( auto* other : ::present( holder, *m ) ) if ( const float charged = limen::weapon::charged( *other ); charged >= 0.0f && charged < least ) { least = charged; emptiest = other; }
+		if ( emptiest ) did = limen::weapon::charge( *emptiest, use.charge ) || did;
+	}
+	if ( !did ) return false;
+	if ( !use.sound.empty() ) limen::sound::play( holder, use.sound );
+	// one less: gone at none
+	if ( --it->count == 0 && !it->keep ) {
+		::unlist( *m, item.uid() );
+		::hand( holder, item, false );
+		it->run.holder = 0;
+		item.queueDeletion();
+	}
+	::present( holder, *m );
+	::changed( holder, *m, 0 );
+	return true;
+}
 limen::Object* limen::inventory::holderOf( limen::Object& item ) {
 	auto* it = ::itemOf( item );
 	auto* holder = it && it->run.holder ? limen::Entity::find( it->run.holder ) : nullptr;
@@ -537,6 +576,13 @@ namespace {
 			const int32_t index = ::given( a, 0 ) ? std::atoi( a[0].c_str() ) : limen::inventory::heldIndex( *holder );
 			auto* item = limen::inventory::drop( *holder, index );
 			return item ? FMT_FORMAT( "{} dropped", limen::inventory::nameOf( *item ) ) : "error: nothing there to drop";
+		} );
+		limen::console::registerCommand( "use", "uses one of the item in hand (a hypo, a battery): use", []( const limen::stl::vector<limen::stl::string>& a ) -> limen::stl::string {
+			auto* holder = ::holderArg( a, 0 );
+			auto* item = holder ? limen::inventory::held( *holder ) : nullptr;
+			if ( !item ) return "error: nothing in hand";
+			const auto name = limen::inventory::nameOf( *item );
+			return limen::inventory::use( *holder, *item ) ? FMT_FORMAT( "{} used", name ) : FMT_FORMAT( "{}: nothing it does is wanted", name );
 		} );
 		limen::console::registerCommand( "slot", "takes the next item of a slot in hand: slot <1-9>", []( const limen::stl::vector<limen::stl::string>& a ) -> limen::stl::string {
 			auto* holder = ::holderArg( a, 1 );

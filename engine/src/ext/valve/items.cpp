@@ -24,7 +24,7 @@
 namespace {
 	using Builder = limen::description::Builder;
 	constexpr float UNIT = 0.0254f;
-	enum Kind : uint8_t { NONE, HITSCAN, PROJECTILE, MELEE, THROWN }; // limen::WeaponBehavior::Kind
+	enum Kind : uint8_t { NONE, HITSCAN, PROJECTILE, MELEE, THROWN, ZOOM }; // limen::WeaponBehavior::Kind
 	namespace D = limen::damage;
 
 	// hl2_gamerules.cpp's GetAmmoDef: its damage and most from skill.cfg (as shipped; a mounted cfg/skill.cfg read over them), a bullet's push from its
@@ -83,7 +83,7 @@ namespace {
 		float tap = 0.0f, spread = 0.0f; uint32_t bullets = 1, uses = 1; bool automatic = false;
 		float range = 0.0f; float damage = -1.0f; uint32_t hurts = D::BULLET; // (a strike's: its own damage; else its ammo's)
 		const char* projectile = ""; float speed = 0.0f;
-		const char* sound = "single_shot"; const char* hit = "";
+		const char* sound = "single_shot"; const char* hit = ""; const char* hitWorld = "";
 		bool shares = false, firstAmmo = false;
 		const char* animation = "";
 		// its AddViewKick's ViewPunch, as degrees up and right (Source's pitch and yaw negated), each between two; DoMachineGunKick's climb (half its
@@ -93,11 +93,12 @@ namespace {
 		const char* after = ""; const char* afterSound = "";
 		// seconds from the pull to its shot, a sound of SoundData and an animation then (the AR2's ball: SecondaryAttack's, then its DelayedAttack)
 		float charge = 0.0f; const char* chargeSound = ""; const char* chargeAnimation = "";
+		float fov = 0.0f; // a zoom's eye, degrees up and down
 	};
 	struct Weapon { const char* classname; Trigger primary, secondary; bool single = false; };
 	const Weapon WEAPONS[] = {
-		{ "weapon_crowbar", { .kind = MELEE, .rate = 0.4f, .range = 75 * UNIT, .damage = 10, .hurts = D::CLUB, .hit = "melee_hit", .up = { -2, -1 }, .right = { 1, 2 } } },
-		{ "weapon_stunstick", { .kind = MELEE, .rate = 0.8f, .range = 75 * UNIT, .damage = 10, .hurts = D::SHOCK | D::CLUB, .hit = "melee_hit" } },
+		{ "weapon_crowbar", { .kind = MELEE, .rate = 0.4f, .range = 75 * UNIT, .damage = 10, .hurts = D::CLUB, .hit = "melee_hit", .hitWorld = "melee_hit_world", .up = { -2, -1 }, .right = { 1, 2 } } },
+		{ "weapon_stunstick", { .kind = MELEE, .rate = 0.8f, .range = 75 * UNIT, .damage = 10, .hurts = D::SHOCK | D::CLUB, .hit = "melee_hit", .hitWorld = "melee_hit_world" } },
 		{ "weapon_pistol", { .kind = HITSCAN, .rate = 0.5f, .tap = 0.1f, .spread = 1, .automatic = true, .up = { -0.5f, -0.25f }, .right = { -0.6f, 0.6f } } },
 		{ "weapon_357", { .kind = HITSCAN, .rate = 0.75f, .up = { 8, 8 }, .right = { -2, 2 } } },
 		{ "weapon_smg1", { .kind = HITSCAN, .rate = 0.075f, .spread = 5, .automatic = true, .up = { 0.1f, 0.1f }, .right = { -0.033f, 0.033f }, .roll = { -0.05f, 0.05f }, .climb = 0.5f, .climbs = 2 },
@@ -107,7 +108,9 @@ namespace {
 				.charge = 0.5f, .chargeSound = "special1", .chargeAnimation = "charge" } },
 		{ "weapon_shotgun", { .kind = HITSCAN, .rate = 0.87f, .timed = "ACT_VM_PRIMARYATTACK+ACT_SHOTGUN_PUMP", .spread = 10, .bullets = 7, .up = { 1, 2 }, .right = { -2, 2 }, .after = "pump", .afterSound = "special1" },
 			{ .kind = HITSCAN, .rate = 1.03f, .timed = "ACT_VM_SECONDARYATTACK+ACT_SHOTGUN_PUMP", .spread = 10, .bullets = 12, .uses = 2, .sound = "double_shot", .shares = true, .firstAmmo = true, .up = { -5, 5 }, .after = "pump", .afterSound = "special1" }, true },
-		{ "weapon_crossbow", { .kind = PROJECTILE, .rate = 0.67f, .timed = "ACT_VM_PRIMARYATTACK", .projectile = "ent://valve/crossbow_bolt.json", .speed = 3500 * UNIT, .up = { 2, 2 } } },
+		// (its zoom: ToggleZoom's SetFOV 20, across a 4:3 screen: 15.06 up and down)
+		{ "weapon_crossbow", { .kind = PROJECTILE, .rate = 0.67f, .timed = "ACT_VM_PRIMARYATTACK", .projectile = "ent://valve/crossbow_bolt.json", .speed = 3500 * UNIT, .up = { 2, 2 } },
+			{ .kind = ZOOM, .rate = 0.0f, .sound = "", .fov = 15.06f } },
 		{ "weapon_rpg", { .kind = PROJECTILE, .rate = 2.8f, .timed = "ACT_VM_PRIMARYATTACK+ACT_VM_RELOAD", .projectile = "ent://valve/rpg_missile.json", .speed = 1500 * UNIT } },
 		{ "weapon_frag", { .kind = THROWN, .rate = 1.8f, .timed = "ACT_VM_THROW+ACT_VM_DRAW", .projectile = "ent://valve/npc_grenade_frag.json", .speed = 1200 * UNIT, .sound = "script:WeaponFrag.Throw", .animation = "throw" },
 			{ .kind = THROWN, .rate = 1.8f, .timed = "ACT_VM_HAULBACK+ACT_VM_DRAW", .projectile = "ent://valve/npc_grenade_frag.json", .speed = 350 * UNIT, .sound = "special1", .firstAmmo = true, .animation = "lob" } },
@@ -342,7 +345,7 @@ void ext::valve::describeItem( Builder& b, const limen::stl::string& classname )
 		const Trigger& t = which ? weapon->secondary : weapon->primary;
 		if ( t.kind == NONE ) continue;
 		const limen::stl::string name = which ? "weapon.secondary." : "weapon.primary.";
-		static const char* const KINDS[] = { "none", "hitscan", "projectile", "melee", "thrown" };
+		static const char* const KINDS[] = { "none", "hitscan", "projectile", "melee", "thrown", "zoom" };
 		b.set( name + "kind", limen::stl::string( KINDS[t.kind] ) );
 		b.set( name + "rate", *t.timed ? timed( t.timed, t.rate ) : t.rate );
 		if ( t.tap > 0.0f ) b.set( name + "tap", t.tap );
@@ -354,6 +357,7 @@ void ext::valve::describeItem( Builder& b, const limen::stl::string& classname )
 		if ( *t.projectile ) { b.set( name + "projectile", limen::stl::string( t.projectile ) ); b.set( name + "speed", t.speed ); }
 		if ( const auto sound = ::soundOf( script, t.sound ); !sound.empty() ) b.set( name + "sound", sound );
 		if ( const auto hit = ::soundOf( script, t.hit ); !hit.empty() ) b.set( name + "hit", hit );
+		if ( const auto hit = ::soundOf( script, t.hitWorld ); !hit.empty() ) b.set( name + "hitWorld", hit );
 		if ( *t.animation ) b.set( name + "animation", limen::stl::string( t.animation ) );
 		if ( t.shares ) b.set( name + "shares", true );
 		if ( t.up[0] || t.up[1] || t.right[0] || t.right[1] || t.roll[0] || t.roll[1] ) {
@@ -379,6 +383,7 @@ void ext::valve::describeItem( Builder& b, const limen::stl::string& classname )
 			const auto activities = limen::string::split( t.timed, "+" );
 			b.set( name + "after.delay", activities.empty() ? 0.0f : lasts( activities.front() ) );
 		}
+		if ( t.kind == ZOOM ) b.set( name + "fov", t.fov );
 		if ( t.charge > 0.0f ) {
 			b.set( name + "charge.delay", t.charge );
 			if ( const auto sound = ::soundOf( script, t.chargeSound ); !sound.empty() ) b.set( name + "charge.sound", sound );

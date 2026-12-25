@@ -394,6 +394,34 @@ namespace impl {
 	}
 }
 
+bool ext::lgs::binInfo( const limen::stl::string& filename, BinInfo& out ) {
+	limen::stl::vector<uint8_t> buffer;
+	if ( !limen::io::exists( filename ) || !limen::io::readAsBuffer( buffer, filename ) ) return false;
+	limen::stl::reader reader( buffer, 0, buffer.size() );
+	const auto* main = reader.read<impl::BinMainHeader>();
+	if ( !main || strncmp( main->magic, "LGMD", 4 ) != 0 ) return false; // (a rigid one's)
+	const auto* header = reader.read<impl::BinHeader>();
+	if ( !header ) return false;
+	// each its id and where on the model (the game's axes and units; its offsets from the file's start)
+	for ( uint32_t i = 0; i < header->num_vhots; ++i ) {
+		const size_t at = (size_t) header->offset_vhots + i * ( sizeof( uint32_t ) + sizeof( pod::Vector3f ) );
+		if ( at + sizeof( uint32_t ) + sizeof( pod::Vector3f ) > buffer.size() ) break;
+		uint32_t id = 0;
+		pod::Vector3f position;
+		limen::stl::memcpy( &id, buffer.data() + at, sizeof( id ) );
+		limen::stl::memcpy( &position, buffer.data() + at + sizeof( id ), sizeof( position ) );
+		out.vhots.emplace_back( id, impl::convertPos_NewDark( position ) );
+	}
+	for ( uint32_t i = 0; i < header->num_mats; ++i ) {
+		const size_t at = (size_t) header->offset_mats + i * sizeof( impl::BinMaterial );
+		if ( at + sizeof( impl::BinMaterial ) > buffer.size() ) break;
+		const char* name = (const char*) buffer.data() + at;
+		out.materials.emplace_back( name, strnlen( name, 16 ) );
+	}
+	const auto a = impl::convertPos_NewDark( header->bmin ), b = impl::convertPos_NewDark( header->bmax );
+	out.min = limen::vector::min( a, b ); out.max = limen::vector::max( a, b );
+	return true;
+}
 bool ext::lgs::loadBin( limen::graph::ImportContext& import, const limen::stl::string& filename, ext::lgs::Skeleton* skeleton, const ext::lgs::Look& look ) {
 	limen::stl::vector<uint8_t> buffer;
 	if ( !limen::io::exists( filename ) ) {

@@ -21,5 +21,13 @@ namespace limen {
 		uint32_t LIMEN_API ammo( limen::Object& weapon, uint32_t which = PRIMARY );
 		// it is one
 		bool LIMEN_API is( limen::Object& weapon );
+		// its first clip's ammo switched to the next of its kinds its holder has (its alternates: AP rounds), the rounds in it given back: false none
+		bool LIMEN_API switchAmmo( limen::Object& weapon );
+		// the kind of ammo a trigger fires now
+		limen::stl::string LIMEN_API ammoKind( limen::Object& weapon, uint32_t which = PRIMARY );
+		// a charged one (a clip that no ammo fills: an energy gun's) filled by `share` of its clip (1: full): false none to fill
+		bool LIMEN_API charge( limen::Object& weapon, float share = 1.0f );
+		// how full its charge is, 0 to 1; -1 it has none
+		float LIMEN_API charged( limen::Object& weapon );
 	}
 }

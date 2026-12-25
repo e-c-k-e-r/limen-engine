@@ -63,6 +63,9 @@
 #include <limen/engine/effect/effect.h>
 #include <limen/ext/valve/vpk.h>
 #include <limen/ext/valve/items.h>
+#if LIMEN_USE_LGS
+#include <limen/ext/lgs/mis.h>
+#endif
 
 
 bool limen::ready = false;
@@ -654,6 +657,9 @@ void LIMEN_API limen::initialize() {
 		for ( const auto& uri : vpks ) ext::valve::mountVpk( uri.get<limen::stl::string>() );
 		ext::valve::mountItems(); // valve-item://<class>.json: Source's items as descriptions
 	}
+#endif
+#if LIMEN_USE_LGS
+	ext::lgs::mountObjects(); // dark-object://<id>.json: the Dark games' archetypes (a projectile) as descriptions
 #endif
 
 	/* Create initial scene (kludge) */ {

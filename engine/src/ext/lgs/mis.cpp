@@ -4,6 +4,7 @@
 #include <limen/utils/init/init.h>
 #include <limen/utils/string/ext.h>
 #include <cctype>
+#include <functional>
 
 namespace impl {
 	pod::Atlas::hash_t darkFaceHash(size_t cellIdx, size_t polyIdx) {
@@ -142,6 +143,18 @@ namespace impl {
 			if ( !id || !priority ) break;
 			if ( *size > sizeof(int32_t) ) reader.skip( *size - sizeof(int32_t) );
 			ctx.metaPropPriority[*id] = *priority;
+		}
+	}
+
+	// LD$<flavor>: a word, then each link's id and its `size` bytes of data
+	void parseLinkData( impl::DarkContext& ctx, const impl::DarkDBInvItem& item, size_t size, const std::function<void( uint32_t, const uint8_t* )>& each ) {
+		limen::stl::reader reader( ctx.buffer, item.start(), item.len() );
+		if ( !reader.read<uint32_t>() ) return;
+		while ( reader.remaining() >= sizeof( uint32_t ) + size ) {
+			const auto* id = reader.read<uint32_t>();
+			const auto* data = reader.read<uint8_t>( size );
+			if ( !id || !data ) break;
+			each( *id, data );
 		}
 	}
 
@@ -309,6 +322,17 @@ namespace impl {
 		impl::extractProperty( ctx, "MovingTerrain", 	ctx.properties.movingTerrain );
 		impl::extractProperty( ctx, "UseMsg", 			ctx.properties.useMsg, 4 );
 		impl::extractProperty( ctx, "AI", 				ctx.properties.ai, 0 );
+		impl::extractProperty( ctx, "BaseGunDesc", 		ctx.properties.baseGunDesc );
+		impl::extractProperty( ctx, "PlayerGunDesc", 	ctx.properties.playerGun );
+		impl::extractProperty( ctx, "GunKick", 			ctx.properties.gunKick );
+		impl::extractProperty( ctx, "StackCount", 		ctx.properties.stackCount );
+		impl::extractProperty( ctx, "CombineType", 		ctx.properties.combineType, 0 );
+		impl::extractProperty( ctx, "Projectile", 		ctx.properties.spray );
+		impl::extractProperty( ctx, "Melee Type", 		ctx.properties.meleeType );
+		impl::extractProperty( ctx, "ShockWeapon", 		ctx.properties.weaponType );
+		impl::extractProperty( ctx, "PhysInitVel", 		ctx.properties.initialVelocity );
+		impl::extractProperty( ctx, "Collision Type", 	ctx.properties.collision );
+		impl::extractProperty( ctx, "CfgTweqDelete", 	ctx.properties.tweqDelete );
 
 		// the creatures' saved poses
 		if ( inventory.count("CRET_SYSTEM") > 0 ) {
@@ -326,6 +350,18 @@ namespace impl {
 				impl::parseTerrainPaths( ctx, item );
 			} else if ( name == "LD$MetaProp" ) {
 				impl::parseMetaPropPriorities( ctx, item );
+			} else if ( name == "LD$Projecti" ) {
+				impl::parseLinkData( ctx, item, sizeof( impl::LinkProjectile ), [&]( uint32_t id, const uint8_t* data ) { limen::stl::memcpy( &ctx.projectileLinks[id], data, sizeof( impl::LinkProjectile ) ); } );
+			} else if ( name == "LD$GunFlash" ) {
+				impl::parseLinkData( ctx, item, sizeof( impl::LinkGunFlash ), [&]( uint32_t id, const uint8_t* data ) { limen::stl::memcpy( &ctx.gunFlashLinks[id], data, sizeof( impl::LinkGunFlash ) ); } );
+			} else if ( name == "LD$arSrcDes" ) {
+				// sStimSourceDesc: its propagator, then its intensity; its leading word is not its size, which is 108
+				impl::parseLinkData( ctx, item, 108, [&]( uint32_t id, const uint8_t* data ) {
+					limen::stl::memcpy( &ctx.stimIntensity[id], data + 4, sizeof( float ) );
+					int32_t propagator = 0;
+					limen::stl::memcpy( &propagator, data, sizeof( int32_t ) );
+					if ( propagator == 2 ) limen::stl::memcpy( &ctx.stimRadius[id], data + 12, sizeof( float ) ); // (a radius's)
+				} );
 			}
 		}
 		// each object's donors, schemas' too
@@ -632,8 +668,75 @@ void ext::lgs::loadMis( limen::graph::ImportContext& import, const limen::stl::s
 
 	limen::graph::postprocess(import);
 }
+void ext::lgs::readBin( limen::graph::ImportContext& import, const limen::stl::string& filename ) {
+	limen::graph::preprocess( import, filename );
+	auto game = impl::darkGame(); // (its archives: OBJ:// and its textures)
+	impl::DarkContext ctx;
+	ctx.fileDatabase = game->fileDatabase;
+	auto& model = limen::graph::ownModel( import );
+	const int32_t mesh = (int32_t) model.meshes.size();
+	if ( !ext::lgs::loadBin( import, filename ) ) { LIMEN_MSG_ERROR( "Failed to read the model {}", filename ); return; }
+	const int32_t index = (int32_t) model.nodes.size();
+	auto& node = model.nodes.emplace_back();
+	node.mesh = mesh;
+	model.root.children.emplace_back( index );
+	limen::graph::builderOf( import, index ).name( limen::io::basename( filename ) );
+	impl::loadMaterials( import, ctx );
+	model.source = std::make_shared<::DarkMission>( ::DarkMission{ game, {} } );
+	import.importer.unwrap = limen::graph::Importer::NONE;
+	limen::graph::builderOf( import ).set( "graph.baking.enabled", false ).set( "graph.exporter.unwrap", (uint8_t) limen::graph::Importer::NONE ); // (said, so its export reads back the same)
+	if ( filename.starts_with( "OBJ://" ) && import.exporter.path.empty() && import.exporter.into.empty() ) import.exporter.enabled = false; // (an archive's: written only where asked)
+	limen::graph::postprocess( import );
+}
+namespace {
+	// the game's archetypes, its gamesys read once (dark-object://)
+	std::mutex gamesysMutex;
+	impl::DarkContext* gamesys() {
+		static std::unique_ptr<impl::DarkContext> ctx;
+		static bool tried = false;
+		if ( !tried ) {
+			tried = true;
+			if ( !limen::io::exists( "game://Data/SHOCK2.GAM" ) ) return NULL;
+			ctx = std::make_unique<impl::DarkContext>();
+			impl::loadGam( *ctx, "game://Data/SHOCK2.GAM" ); // to-do: the game's own name
+		}
+		return ctx.get();
+	}
+	int32_t archetypeOf( const limen::stl::string& path ) {
+		auto name = path;
+		while ( !name.empty() && name.front() == '/' ) name.erase( name.begin() );
+		if ( name.ends_with( ".json" ) ) name.resize( name.size() - 5 );
+		return name.empty() ? 0 : std::atoi( name.c_str() );
+	}
+	limen::stl::string objectText( const limen::stl::string& path ) {
+		const int32_t id = ::archetypeOf( path );
+		if ( id >= 0 ) return ""; // (archetypes only)
+		std::lock_guard<std::mutex> lock( ::gamesysMutex );
+		auto* ctx = ::gamesys();
+		return ctx ? impl::projectileDescription( *ctx, id ) : "";
+	}
+	bool objectExists( pod::Mount&, const limen::stl::string& path ) { return !::objectText( path ).empty(); }
+	bool objectRead( pod::Mount&, const limen::stl::string& path, limen::stl::vector<uint8_t>& out ) {
+		const auto text = ::objectText( path );
+		out.assign( text.begin(), text.end() );
+		return !text.empty();
+	}
+	size_t objectSize( pod::Mount&, const limen::stl::string& path ) { return ::objectText( path ).size(); }
+	size_t objectTime( pod::Mount&, const limen::stl::string& ) { return 0; }
+}
+void ext::lgs::mountObjects() {
+	pod::Mount mount;
+	mount.prefix = "dark-object://";
+	mount.priority = 10;
+	mount.exists = ::objectExists;
+	mount.read = ::objectRead;
+	mount.size = ::objectSize;
+	mount.mtime = ::objectTime;
+	limen::vfs::mount( mount );
+}
 // read as a graph by limen::graph::load and the asset system
 static limen::init::Registration misGraphReader( []{ limen::graph::registerReader( { "mis" }, ext::lgs::loadMis ); } );
+static limen::init::Registration binGraphReader( []{ limen::graph::registerReader( { "bin" }, ext::lgs::readBin ); } );
 // one texture of a loaded mission: `mission.mis#texture/<name>`, named as its materials are
 // registered after the graph reader, so a mission without a selector is still a graph
 static limen::init::Registration misTextureLoader( []{

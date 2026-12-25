@@ -29,6 +29,9 @@ namespace limen {
 			bool unique = false; // one of its kind is all one holds: another is not taken (a tool)
 			float heal = 0.0f; // health given to who takes it, and it is gone (a health kit): none taken at full health
 			float armor = 0.0f; // armour given likewise, up to the most the taker holds (a battery)
+			// what a use of it does (in its holder's hand, the attack; inventory::use): health given, or all of it (`full`); a charged weapon's charge filled by
+			// `charge` of it (1 full: the one emptiest); used, it is one less, and none of it to do, not used (System Shock 2's hypos, kits, batteries)
+			struct { float heal = 0.0f; bool full = false; float charge = 0.0f; limen::stl::string sound; } use;
 			bool keep = false; // never let go (the player's tools): not dropped, not given on
 			bool stowed = false; // in something from its start (Dark's contained): out of the world until what holds it takes it
 			// what it is in hand, seen from the player's eye (a view model): drawn over the world with its own field of view, its clips played as it is used
@@ -37,6 +40,7 @@ namespace limen {
 				limen::stl::string prefab = "/view.json"; // what it is made from under its model
 				float fov = 0.0f; // its field of view, degrees up and down as the camera's; 0 the eye's
 				pod::Vector3f offset = {}; // from the eye, metres: right, up, forward
+				pod::Quaternion<> orientation = { 0, 0, 0, 1 }; // turned so in the eye's axes (a model that faces another way)
 				// its clips by what it does (idle, draw, fire, fire2, empty, reload, hit, miss), one of them picked; a name without one plays the clip of that name
 				limen::stl::unordered_map<limen::stl::string, limen::stl::vector<limen::stl::string>> animations;
 				struct { limen::stl::string node; pod::Vector3f offset = {}; } muzzle; // where its shots leave it: a node of its model, a place from it; none none
@@ -52,6 +56,7 @@ namespace limen {
 				bool categorized = false;
 				float reach = 0.0f; // how far its body reached from its middle as it was stowed (what is let out is clear of the eye by it)
 				size_t view = 0; // its view model's entity, while in the player's hand
+				bool attack = false; // its holder's attack held as it last ticked (a use is a press)
 				limen::stl::string pending; // what its view is to play once its model is in
 				struct { double last = -1.0, bob = 0.0; pod::Vector3f facing = {}; } sway; // its view's lag behind the eye and its bob
 			} run;
@@ -70,7 +75,7 @@ namespace limen {
 	// an item that shoots, strikes or throws while in hand: its trigger (its holder's attack and attack2, or limen::weapon::trigger), its clip and its
 	// holder's ammo (items of a kind), reloads; Source's weapons' numbers by default (metres, seconds)
 	namespace WeaponBehavior {
-		enum Kind : uint8_t { NONE, HITSCAN, PROJECTILE, MELEE, THROWN };
+		enum Kind : uint8_t { NONE, HITSCAN, PROJECTILE, MELEE, THROWN, ZOOM };
 		// a trigger's: what it does as it is pulled
 		struct LIMEN_API Fire {
 			uint8_t kind = NONE;
@@ -84,15 +89,20 @@ namespace limen {
 			bool automatic = false; // held, it fires again
 			float impulse = 0.0f; // N s a bullet pushes what it hits (Source's BULLET_IMPULSE); a strike's pushes as its damage
 			limen::stl::string ammo; // the kind of item it uses; none: it needs none
+			// other ammo it takes, switched to in turn (System Shock 2's AP and HE rounds): kinds, and each one's damage by place (0 or none its own)
+			limen::stl::vector<limen::stl::string> alternates;
+			limen::stl::vector<float> alternateDamage;
 			uint32_t uses = 1; // ammo a shot
 			int32_t clip = -1; // rounds a clip holds; -1 none, it uses its holder's ammo as it fires
 			bool shares = false; // it fires from the first trigger's clip (a shotgun's second barrel)
 			uint32_t brings = 0; // rounds its first holder is given as ammo (Source's default_clip of one without a clip: a grenade)
 			uint32_t most = 0; // the most of its ammo one holds (Source's sk_max_*), for the ammo it gives; 0 no limit
 			limen::stl::string projectile; // PROJECTILE and THROWN: a description launched
+			float fov = 0.0f; // ZOOM: its holder's eye's field of view while it is pulled to (pulled again, back), degrees up and down
 			float speed = 0.0f; // its speed, m/s
 			limen::stl::string sound; // a shot's; a strike's that misses
 			limen::stl::string hit; // a strike's that hits
+			limen::stl::string hitWorld; // a strike's that hits what has no health (a wall: Source's melee_hit_world); none: `hit`
 			limen::stl::string animation; // its view model's (`fire`)
 			// its holder's view thrown a shot (degrees up, right, rolled; Source's ViewPunch): between min and max, and as it is held `climb` more up
 			// (a third of it across, an eighth rolled, either way) by `climbs` seconds of it (a machine gun's)
@@ -131,6 +141,8 @@ namespace limen {
 				double since[2] = { 0.0, 0.0 }; // when each was pulled
 				double after = 0.0; uint32_t afterOf = 0; // when its last shot's after comes, of which trigger; 0 none
 				double charged = 0.0; uint32_t chargeOf = 0; // when a charged shot goes, of which trigger; 0 none
+				uint32_t with[2] = { 0, 0 }; // which ammo each clip holds: 0 its own, then its alternates
+				float unzoomed = 0.0f; // its holder's eye's field of view before it zoomed; 0 not zoomed
 				bool reloading = false; // one that loads a round at a time is in its reload (its start played)
 				uint32_t bullets = 0; // fired, for its tracers
 				bool dry[2] = { false, false }; // pulled with nothing to fire: once a pull

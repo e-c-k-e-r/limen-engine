@@ -8,6 +8,10 @@
 namespace ext {
 	namespace lgs {
 		void LIMEN_API loadMis( limen::graph::ImportContext& import, const limen::stl::string& filename );
+		// a model of the game's on its own (OBJ://<name>.bin: a gun's hand model seen from the eye): its mesh, its materials the game's textures
+		void LIMEN_API readBin( limen::graph::ImportContext& import, const limen::stl::string& filename );
+		// dark-object://<id>.json: an archetype of the game's (a projectile) as a description, from its gamesys
+		void LIMEN_API mountObjects();
 
 		// a dark object's properties and links as the importer reads them; import-time only
 		struct LIMEN_API DarkObject {
@@ -40,6 +44,32 @@ namespace ext {
 			struct Models { limen::stl::vector<limen::stl::string> meshes; float rate = 0; int32_t animation = 0, halt = 2, misc = 0; bool on = false, reverse = false; int32_t frame = 0; };
 			std::optional<Models> models;
 			bool trigger = false; // the body is an edge trigger
+			// a weapon (System Shock 2's): a gun's settings in use (BaseGunDesc, its projectiles' stimuli and its ammo by its Projectile and Clip links),
+			// or a melee one's (Melee Type, its WeaponBash); its hand model (PlayerGunDesc)
+			struct Weapon {
+				// a setting: rounds a pull (-1 held), each `pellets` at once doing `damage`; its clip, ammo a shot; seconds from a pull to the next, between
+				// rounds held, of a reload; the ammo's kind ("" none: an energy gun's charge); `hits` false: its projectile is none the import makes yet
+				// `tags` its projectile's (AmmoType: which of its schemas a shot is heard by)
+				// `jolt` what the player's view a shot throws, degrees up and right, between two (GunKick's, a half to all of it, either way the gun's flags let)
+				// `projectile` an archetype launched (one that leaves a corpse: a grenade, an energy shot's blast; 0 none, its hits a bullet's), `speed` m/s
+				// `alternates` its other ammo (the gun's other projectiles for the setting, by order: AP, HE), their kinds and damage (all their pellets')
+				struct Setting { int32_t burst = 1, clip = 0, uses = 1, pellets = 1; float damage = 0, rate = 0.5f, held = 0, reload = 0; limen::stl::string ammo, tags; bool hits = false; pod::Vector2f joltMin = {}, joltMax = {}; int32_t projectile = 0; float speed = 0;
+					limen::stl::vector<limen::stl::string> alternates; limen::stl::vector<float> alternateDamage; };
+				limen::stl::vector<Setting> settings;
+				bool melee = false;
+				float damage = 0; // a melee one's
+				int32_t type = -1; // ShockWeapon: 0 conventional, 1 energy, 2 heavy, 3 annelid, 4 psi
+				limen::stl::string hand; // its hand model, an OBJ:// model
+				pod::Vector3f offset = {}; // where from the eye: right, up, forward, metres
+				// its muzzle: where on its hand model its flash is (its GunFlash's vhot), the engine's axes; its flash's picture (its model's texture), metres across
+				bool muzzled = false; pod::Vector3f muzzle = {};
+				limen::stl::string flash; float flashSize = 0;
+			};
+			std::optional<Weapon> weapon;
+			// what stacks (StackCount): its kind, what it stacks with (CombineType: StdClip, nanite, MedicalKit; a clip without one its family's, those a
+			// gun's projectiles take alike), and how many it is (a clip's rounds)
+			struct Stack { limen::stl::string kind; int32_t count = 1; };
+			std::optional<Stack> stack;
 			// flavour and the other end's node name and id; for a TPath, the leg onward: speed m/s, pause s, path limit
 			struct Link { limen::stl::string flavor, node; std::optional<int32_t> object; float speed = 0, pause = 0; bool limit = true; };
 			limen::stl::vector<Link> links, from; // from: incoming links, `node` empty
