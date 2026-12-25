@@ -7,6 +7,24 @@
 #include <algorithm>
 #include <cmath>
 
+namespace {
+	struct Named { const char* name; uint32_t kind; };
+	constexpr Named KINDS[] = {
+		{ "crush", limen::damage::CRUSH }, { "bullet", limen::damage::BULLET }, { "slash", limen::damage::SLASH }, { "burn", limen::damage::BURN },
+		{ "fall", limen::damage::FALL }, { "blast", limen::damage::BLAST }, { "club", limen::damage::CLUB }, { "shock", limen::damage::SHOCK },
+		{ "energy", limen::damage::ENERGY }, { "poison", limen::damage::POISON }, { "radiation", limen::damage::RADIATION }, { "acid", limen::damage::ACID },
+		{ "dissolve", limen::damage::DISSOLVE }, { "pierce", limen::damage::PIERCE }, { "emp", limen::damage::EMP }, { "cold", limen::damage::COLD },
+		{ "psi", limen::damage::PSI },
+	};
+}
+uint32_t limen::damage::kindNamed( const limen::stl::string& name ) {
+	for ( const auto& k : ::KINDS ) if ( name == k.name ) return k.kind;
+	return GENERIC;
+}
+limen::stl::string limen::damage::nameOf( uint32_t kind ) {
+	for ( const auto& k : ::KINDS ) if ( kind == k.kind ) return k.name;
+	return "";
+}
 bool limen::damage::apply( limen::Entity& target, float amount, uint32_t kind, size_t inflictor, size_t attacker ) {
 	if ( amount == 0.0f || !target.hasComponent<limen::HealthBehavior::State>() ) return false;
 	return limen::HealthBehavior::hurt( target.as<limen::Object>(), amount, kind, inflictor, attacker );

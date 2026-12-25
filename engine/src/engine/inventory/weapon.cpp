@@ -73,6 +73,12 @@ namespace {
 		const auto& alternates = ::fireOf( m, from ).alternateDamage;
 		return with > 0 && with <= alternates.size() && alternates[with - 1] > 0.0f ? alternates[with - 1] : ::fireOf( m, which ).damage;
 	}
+	// a round's damage's kinds: its alternate's where it has some
+	uint32_t hurtsOf( const State& m, uint32_t which ) {
+		const uint32_t from = ::clipOf( m, which ), with = m.run.with[from];
+		const auto& alternates = ::fireOf( m, from ).alternateHurts;
+		return with > 0 && with <= alternates.size() && alternates[with - 1] ? alternates[with - 1] : ::fireOf( m, which ).hurts;
+	}
 	// what it has to fire: its clip's, else its holder's ammo
 	bool loaded( limen::Object& holder, const State& m, uint32_t which ) {
 		const auto& fire = ::fireOf( m, which );
@@ -108,7 +114,7 @@ namespace {
 	pod::Vector3f muzzleOf( const pod::Transform<>& eye ) { const auto axes = limen::transform::axes( eye ); return eye.position + axes.forward * 0.8f + axes.right * 0.15f - axes.up * 0.1f; }
 	// a ray from the eye: what it hits is hurt and pushed, a bullet's impact heard there, its mark left on what does not move, its streak from the muzzle;
 	// false it hit nothing
-	bool strike( limen::Object& self, limen::Object& holder, const pod::Vector3f& from, const pod::Vector3f& direction, const Fire& fire, float damage, bool streaked = false, const pod::Vector3f& muzzle = {} ) {
+	bool strike( limen::Object& self, limen::Object& holder, const pod::Vector3f& from, const pod::Vector3f& direction, const Fire& fire, float damage, uint32_t hurts, bool streaked = false, const pod::Vector3f& muzzle = {} ) {
 		pod::Ray ray; ray.origin = from; ray.direction = direction;
 		const auto query = limen::physics::rayCast( ray, limen::physics::getWorld(), ::bodyOf( holder ), fire.range );
 		const bool hit = query.hit && query.body && query.contact.penetration < fire.range;
@@ -119,7 +125,7 @@ namespace {
 		const float push = fire.kind == Kind::MELEE ? limen::damage::push( fire.damage ) : fire.impulse;
 		if ( body->inverseMass > 0.0f && push > 0.0f ) limen::physics::applyImpulseAtPoint( *body, direction * push, point );
 		if ( body->object ) {
-			limen::damage::apply( *body->object, damage, fire.hurts, self.uid(), holder.uid() );
+			limen::damage::apply( *body->object, damage, hurts, self.uid(), holder.uid() );
 			body->object->wake();
 		}
 		const int32_t material = limen::graph::materialAt( *body, query.contact.featureA );
@@ -207,9 +213,9 @@ namespace {
 		switch ( fire.kind ) {
 			case Kind::HITSCAN: for ( uint32_t i = 0; i < std::max<uint32_t>( 1, fire.bullets ); ++i ) {
 				const bool streaked = fire.tracers > 0 && ( m.run.bullets++ % fire.tracers ) == 0;
-				::strike( self, holder, eye.position, ::spread( eye, fire.spread ), fire, ::damageOf( m, which ), streaked, muzzle );
+				::strike( self, holder, eye.position, ::spread( eye, fire.spread ), fire, ::damageOf( m, which ), ::hurtsOf( m, which ), streaked, muzzle );
 			} break;
-			case Kind::MELEE: struck = ::strike( self, holder, eye.position, limen::transform::axes( eye ).forward, fire, fire.damage ); break;
+			case Kind::MELEE: struck = ::strike( self, holder, eye.position, limen::transform::axes( eye ).forward, fire, fire.damage, fire.hurts ); break;
 			case Kind::PROJECTILE: case Kind::THROWN: ::launch( self, holder, eye, fire ); break;
 			default: break;
 		}
@@ -519,6 +525,7 @@ const limen::property::Table& limen::WeaponBehavior::State::properties() {
 		LIMEN_PROPERTY( TRIGGER.ammo, "weapon." NAME ".ammo", "the kind of item it uses; none: it needs none" ), \
 		LIMEN_PROPERTY( TRIGGER.alternates, "weapon." NAME ".alternates", "other kinds of ammo it takes, switched to in turn" ), \
 		LIMEN_PROPERTY( TRIGGER.alternateDamage, "weapon." NAME ".alternateDamage", "each other kind's damage, by place; 0 its own" ), \
+		LIMEN_PROPERTY( TRIGGER.alternateHurts, "weapon." NAME ".alternateHurts", "each other kind's damage's kinds, by place; 0 its own" ), \
 		LIMEN_PROPERTY( TRIGGER.uses, "weapon." NAME ".uses", "ammo a shot" ).min( 0 ), \
 		LIMEN_PROPERTY( TRIGGER.clip, "weapon." NAME ".clip", "rounds its clip holds; -1 none, it fires from its holder's ammo" ).min( -1 ), \
 		LIMEN_PROPERTY( TRIGGER.shares, "weapon." NAME ".shares", "it fires from the first trigger's clip" ), \

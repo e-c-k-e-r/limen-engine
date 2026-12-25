@@ -88,9 +88,18 @@ namespace limen {
 			float max = 0.0f; // 0: its initial health
 			float armor = 0.0f; // takes most of the damage while it lasts (Source's suit: 80%, point for point; not a fall's)
 			float armorMax = 0.0f; // the most armour it holds; 0 none
+			// how much of each kind of damage it takes, by the kind's name (limen::damage::kindNamed: emp 4, blast 0.5); a hurt of several kinds takes
+			// each's; kinds not here whole (System Shock 2's vulnerabilities)
+			limen::stl::unordered_map<limen::stl::string, float> takes;
+			// its death: a clip played once on its skin, held at its end; whether its body stays in the way (not: nothing hits it, it stays where it fell)
+			struct {
+				limen::stl::string animation;
+				bool solid = true;
+			} death;
 
 			struct {
 				bool dead = false;
+				bool laid = false; // its death is shown: played, its body out of the way
 				std::function<void( limen::Object&, size_t )> died; // with the killer; its Breakable listens
 			} run;
 			static const limen::property::Table& properties();

@@ -53,8 +53,9 @@ namespace ext {
 				// `jolt` what the player's view a shot throws, degrees up and right, between two (GunKick's, a half to all of it, either way the gun's flags let)
 				// `projectile` an archetype launched (one that leaves a corpse: a grenade, an energy shot's blast; 0 none, its hits a bullet's), `speed` m/s
 				// `alternates` its other ammo (the gun's other projectiles for the setting, by order: AP, HE), their kinds and damage (all their pellets')
+				// `hurts` its damage's kind (its projectile's stimulus': limen::damage bits)
 				struct Setting { int32_t burst = 1, clip = 0, uses = 1, pellets = 1; float damage = 0, rate = 0.5f, held = 0, reload = 0; limen::stl::string ammo, tags; bool hits = false; pod::Vector2f joltMin = {}, joltMax = {}; int32_t projectile = 0; float speed = 0;
-					limen::stl::vector<limen::stl::string> alternates; limen::stl::vector<float> alternateDamage; };
+					uint32_t hurts = 0; limen::stl::vector<limen::stl::string> alternates; limen::stl::vector<float> alternateDamage; limen::stl::vector<uint32_t> alternateHurts; };
 				limen::stl::vector<Setting> settings;
 				bool melee = false;
 				float damage = 0; // a melee one's
@@ -66,6 +67,9 @@ namespace ext {
 				limen::stl::string flash; float flashSize = 0;
 			};
 			std::optional<Weapon> weapon;
+			// what can be hurt (HitPoints): its health, and how much of each kind of damage it takes (its vulnerability's receptrons: limen::damage names)
+			struct Vitals { float health = 0; limen::stl::unordered_map<limen::stl::string, float> takes; limen::stl::string death; }; // death: its dying clip
+			std::optional<Vitals> vitals;
 			// what stacks (StackCount): its kind, what it stacks with (CombineType: StdClip, nanite, MedicalKit; a clip without one its family's, those a
 			// gun's projectiles take alike), and how many it is (a clip's rounds)
 			struct Stack { limen::stl::string kind; int32_t count = 1; };

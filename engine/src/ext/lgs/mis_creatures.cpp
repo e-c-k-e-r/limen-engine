@@ -66,12 +66,12 @@ namespace impl {
 			files.frames = (int32_t) ( frames + 0.5f );
 			return files.frames >= 1 && files.components >= 0 && files.entries >= 0 && files.info.size() >= 112 + (size_t) files.components * 12 && files.data.size() >= 4 + (size_t) files.entries * 4;
 		}
-		// the components that are rotations: the joint and the offset of its frames in the file
-		template<typename F> void eachRotation( const MotionFiles& files, F&& use ) {
+		// the components of a kind (0 rotations, 1 translations: mp's CM_ROT, CM_TRANS): the joint and the offset of its frames in the file
+		template<typename F> void eachComponent( const MotionFiles& files, int32_t of, F&& use ) {
 			for ( int32_t c = 0; c < files.components; ++c ) {
 				int32_t kind, joint; uint32_t entry;
 				memcpy( &kind, &files.info[112 + c * 12], 4 ); memcpy( &joint, &files.info[116 + c * 12], 4 ); memcpy( &entry, &files.info[120 + c * 12], 4 );
-				if ( kind != 0 || (int32_t) entry >= files.entries ) continue;
+				if ( kind != of || (int32_t) entry >= files.entries ) continue;
 				uint32_t offset; memcpy( &offset, &files.data[4 + entry * 4], 4 );
 				use( joint, (size_t) offset );
 			}
@@ -83,7 +83,7 @@ namespace impl {
 		if ( !impl::openMotion( motion, files ) ) return false;
 		// the frame the game shows: the nearest one
 		const int32_t frame = std::clamp( (int32_t) std::floor( fraction * ( files.frames - 1 ) + 0.5f ), 0, files.frames - 1 );
-		impl::eachRotation( files, [&]( int32_t joint, size_t offset ) {
+		impl::eachComponent( files, 0, [&]( int32_t joint, size_t offset ) {
 			const size_t at = offset + (size_t) frame * 16;
 			if ( at + 16 > files.data.size() ) return;
 			float q[4]; memcpy( q, &files.data[at], 16 );
@@ -97,7 +97,7 @@ namespace impl {
 		if ( !impl::openMotion( motion, files ) ) return false;
 		clip.frames = files.frames;
 		clip.fps = files.rate > 0 ? (float) files.rate : 30.0f;
-		impl::eachRotation( files, [&]( int32_t joint, size_t offset ) {
+		impl::eachComponent( files, 0, [&]( int32_t joint, size_t offset ) {
 			if ( offset + (size_t) files.frames * 16 > files.data.size() ) return;
 			auto& track = clip.rotations.emplace_back();
 			track.first = joint;
@@ -106,6 +106,12 @@ namespace impl {
 				float q[4]; memcpy( q, &files.data[offset + (size_t) f * 16], 16 );
 				track.second.emplace_back( impl::convertRotation( q[0], q[1], q[2], q[3] ) );
 			}
+		});
+		impl::eachComponent( files, 1, [&]( int32_t joint, size_t offset ) {
+			if ( clip.root >= 0 || offset + (size_t) files.frames * 12 > files.data.size() ) return;
+			clip.root = joint;
+			clip.translation.resize( files.frames );
+			for ( int32_t f = 0; f < files.frames; ++f ) memcpy( &clip.translation[f], &files.data[offset + (size_t) f * 12], 12 );
 		});
 		return clip.frames > 1 && !clip.rotations.empty();
 	}
@@ -120,7 +126,8 @@ namespace impl {
 		const limen::stl::string creature = limen::graph::nameOf( import, nodeID );
 		model.nodes.resize( first + count );
 
-		auto& name = model.skins.emplace_back( FMT_FORMAT( "dark:creature:{}", nodeID ) );
+		const limen::stl::string key = model.key.empty() ? model.key : model.key + ":";
+		auto& name = model.skins.emplace_back( FMT_FORMAT( "{}dark:creature:{}", key, nodeID ) );
 		auto& skin = resources.skins[name];
 		skin.name = creature;
 		skin.joints.resize( count );
@@ -147,16 +154,60 @@ namespace impl {
 		model.nodes[nodeID].skin = (int32_t) model.skins.size() - 1;
 	}
 
-	// plays a creature's idle over and over, offset by `phase` so a room is not in step; root translation is left out
-	void playCreature( limen::graph::ImportContext& import, int32_t nodeID, const ext::lgs::Skeleton& skeleton, const MotionClip& clip, const limen::stl::string& motion, float phase ) {
+	// the game puts a creature's spheres on its joints, or a fraction from one to another (creature.cpp GetPhysSubModelPos), and holds them up by its motions;
+	// ours stands: a capsule upright from its lowest joint to its highest sphere. Each type's first two spheres (radii in feet), shkcret.cpp's order
+	bool creatureBody( int32_t type, const ext::lgs::Skeleton& skeleton, pod::Vector3f& bottom, pod::Vector3f& top, float& radius ) {
+		struct Sphere { int32_t from = -1, to = -1; float fraction = 0, radius = 0; };
+		static const Sphere spheres[][2] = {
+			{ { 8, 8, 0.0f, 1.0f }, { 18, 9, 0.8f, 1.2f } }, // humanoid: the butt, the chest
+			{ {}, {} }, // the player's arm
+			{ { 18, 8, 1.0f, 1.0f }, { 18, 9, 0.3f, 1.2f } }, // avatar
+			{ { 8, 8, 0.0f, 1.5f }, { 18, 9, 0.5f, 1.5f } }, // rumbler
+			{ { 8, 8, 0.0f, 1.95f }, { 9, 10, 0.7f, 1.95f } }, // droid
+			{ { 0, 0, 0.0f, 4.0f }, {} }, // overlord
+			{ { 0, 0, 0.0f, 0.8f }, { 0, 39, 2.0f, 1.0f } }, // arachnid: the base, past the sac
+			{ { 8, 8, 0.0f, 0.5f }, { 18, 9, 0.5f, 0.5f } }, // monkey
+			{ { 0, 0, 0.0f, 0.4f }, { 0, 39, 2.0f, 0.5f } }, // baby arachnid
+			{ { 8, 8, 0.0f, 1.0f }, { 18, 9, 0.8f, 1.2f } }, // shodan
+		};
+		if ( type < 0 || type >= (int32_t) ( sizeof( spheres ) / sizeof( spheres[0] ) ) || spheres[type][0].from < 0 ) return false;
+		auto joint = [&]( int32_t id, pod::Vector3f& at ) {
+			for ( size_t k = 0; k < skeleton.ids.size(); ++k ) if ( skeleton.ids[k] == id && skeleton.fractions[k] >= 1.0f ) { at = skeleton.positions[k]; return true; }
+			return false;
+		};
+		float feet = 1.0e9f;
+		for ( size_t k = 0; k < skeleton.ids.size(); ++k ) if ( skeleton.fractions[k] >= 1.0f ) feet = std::min( feet, skeleton.positions[k].z );
+		bool any = false;
+		float highest = -1.0e9f;
+		pod::Vector3f base = {};
+		radius = 0.0f;
+		for ( const auto& sphere : spheres[type] ) {
+			pod::Vector3f a, b;
+			if ( sphere.from < 0 || !joint( sphere.from, a ) || !joint( sphere.to, b ) ) continue;
+			const pod::Vector3f center = a * ( 1.0f - sphere.fraction ) + b * sphere.fraction;
+			if ( !any ) base = center;
+			highest = std::max( highest, center.z );
+			radius = std::max( radius, sphere.radius );
+			any = true;
+		}
+		if ( !any || feet > highest ) return false;
+		top = { base.x, base.y, highest };
+		bottom = { base.x, base.y, std::min( feet + radius, highest ) };
+		return true;
+	}
+
+	// a creature's clip of a motion: its joints turned as the motion turns them, and where `moved`, its root moved as the motion moves it from its first frame
+	// (a death's fall; an idle's root stays: the game moves the creature by it); its name, unkeyed ("" none)
+	limen::stl::string clipCreature( limen::graph::ImportContext& import, int32_t nodeID, const ext::lgs::Skeleton& skeleton, const MotionClip& clip, const limen::stl::string& motion, bool moved ) {
 		auto& resources = limen::graph::ofHolder<limen::graph::Resources>( import );
 		auto& model = limen::graph::ownModel( import );
 		const int32_t skinIndex = model.nodes[nodeID].skin;
-		if ( skinIndex < 0 || skinIndex >= (int32_t) model.skins.size() ) return;
+		if ( skinIndex < 0 || skinIndex >= (int32_t) model.skins.size() ) return "";
 		auto& skin = resources.skins[model.skins[skinIndex]];
-		if ( skin.joints.size() != skeleton.ids.size() ) return;
+		if ( skin.joints.size() != skeleton.ids.size() ) return "";
 
-		auto& name = model.animations.emplace_back( FMT_FORMAT( "dark:creature:{}:{}", nodeID, motion ) );
+		const limen::stl::string unkeyed = FMT_FORMAT( "dark:creature:{}:{}", nodeID, motion );
+		auto& name = model.animations.emplace_back( model.key.empty() ? unkeyed : model.key + ":" + unkeyed );
 		auto& animation = resources.animations[name];
 		animation.name = motion;
 		animation.start = 0.0f;
@@ -179,9 +230,36 @@ namespace impl {
 			channel.node = skin.joints[k];
 			channel.sampler = (uint32_t) animation.samplers.size() - 1;
 		}
+		// the root's translation: where it rests, moved as the motion moves it
+		for ( size_t k = 0; moved && clip.root >= 0 && (int32_t) clip.translation.size() == clip.frames && k < skeleton.ids.size(); ++k ) {
+			if ( skeleton.ids[k] != clip.root || skeleton.fractions[k] < 1.0f ) continue;
+			const int32_t parent = skeleton.parents[k];
+			const pod::Vector3f rest = skeleton.positions[k] - ( parent >= 0 ? skeleton.positions[parent] : pod::Vector3f{ 0, 0, 0 } );
+			auto& sampler = animation.samplers.emplace_back();
+			sampler.interpolator = "LINEAR";
+			for ( int32_t f = 0; f < clip.frames; ++f ) {
+				sampler.inputs.emplace_back( (float) f / clip.fps );
+				const pod::Vector3f at = impl::convertPos_NewDark( rest + clip.translation[f] - clip.translation[0] );
+				sampler.outputs.emplace_back( pod::Vector4f{ at.x, at.y, at.z, 0.0f } );
+			}
+			auto& channel = animation.channels.emplace_back();
+			channel.path = "translation";
+			channel.node = skin.joints[k];
+			channel.sampler = (uint32_t) animation.samplers.size() - 1;
+			break;
+		}
+		return unkeyed;
+	}
+
+	// plays a creature's idle over and over, offset by `phase` so a room is not in step; root translation is left out
+	void playCreature( limen::graph::ImportContext& import, int32_t nodeID, const ext::lgs::Skeleton& skeleton, const MotionClip& clip, const limen::stl::string& motion, float phase ) {
+		const auto unkeyed = impl::clipCreature( import, nodeID, skeleton, clip, motion, false );
+		if ( unkeyed.empty() ) return;
+		auto& model = limen::graph::ownModel( import );
+		const auto& animation = limen::graph::ofHolder<limen::graph::Resources>( import ).animations[model.animations.back()];
 		auto& player = model.players.emplace_back();
-		player.name = name;
-		player.skin = skinIndex;
+		player.name = model.animations.back();
+		player.skin = model.nodes[nodeID].skin;
 		player.time = animation.end > 0.0f ? std::fmod( phase, animation.end ) : 0.0f;
 		player.loop = true;
 	}

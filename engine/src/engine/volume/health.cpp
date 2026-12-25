@@ -6,9 +6,13 @@
 #include <limen/engine/record/record.h>
 #include <limen/engine/record/entity.h>
 #include <limen/engine/property/entity.h>
+#include <limen/engine/graph/graph.h>
+#include <limen/engine/animation/animator.h>
+#include <limen/utils/math/physics.h>
 #include <limen/utils/init/init.h>
 
 #include <algorithm>
+#include <limits>
 
 LIMEN_BEHAVIOR_REGISTER_CPP(limen::HealthBehavior)
 LIMEN_BEHAVIOR_TRAITS_CPP(limen::HealthBehavior, ticks = false, renders = false, thread = "")
@@ -19,6 +23,23 @@ namespace {
 	using Kind = limen::io::Kind;
 
 	float share( const State& m ) { return m.max > 0.0f ? m.health / m.max : 0.0f; }
+
+	// its death shown: its clip on its skin from the start, or at its end when `ended` (a record's), its body out of the way where it says;
+	// false while what it needs is still to come (its instance, its animator, its body in a world)
+	bool lie( limen::Object& self, State& m, bool ended ) {
+		if ( !m.death.solid && self.hasComponent<pod::PhysicsBody>() ) {
+			auto& body = self.getComponent<pod::PhysicsBody>();
+			if ( !body.world ) return false;
+			limen::physics::setColliderCategory( body, (uint32_t) pod::Collider::CATEGORY_NONE );
+			if ( body.inverseMass > 0.0f ) limen::physics::freeze( body );
+		}
+		if ( m.death.animation.empty() ) return true;
+		limen::Object* root = NULL;
+		const auto* node = limen::graph::nodeOf( self, &root );
+		if ( !node || !root || !limen::animator::of( *root ) ) return false;
+		if ( node->skin >= 0 ) limen::animator::playOn( *root, node->skin, m.death.animation, false, ended ? std::numeric_limits<float>::max() : 0.0f );
+		return true;
+	}
 
 	void changed( limen::Entity& entity, const limen::property::Property& ) {}
 	static limen::init::Registration healthProperties( []{ limen::property::bind<limen::HealthBehavior::State>( ::changed ); } );
@@ -36,12 +57,16 @@ void limen::HealthBehavior::set( limen::Object& self, float health, size_t activ
 	limen::io::fire( self, "OnDeath", {}, activator );
 	if ( m.run.died ) m.run.died( self, activator );
 	self.callHook( "health:Died.%UID%" ); // (what it holds falls: its inventory hears it, frozen or not)
+	if ( !( m.run.laid = ::lie( self, m, false ) ) ) self.queueHook( "health:Lie.%UID%", 0.1f );
 	self.wake();
 }
 bool limen::HealthBehavior::hurt( limen::Object& self, float amount, uint32_t kind, size_t inflictor, size_t attacker ) {
 	auto& m = this->getComponent<State>();
 	if ( m.run.dead || m.health <= 0.0f || amount == 0.0f ) return false; // dead, or nothing to take
 	const size_t by = attacker ? attacker : inflictor;
+	// what it takes of each of its kinds
+	if ( amount > 0.0f && !m.takes.empty() ) for ( const auto& [ name, share ] : m.takes ) if ( kind & limen::damage::kindNamed( name ) ) amount *= share;
+	if ( amount > 0.0f && amount < 1.0e-6f ) return true; // (none taken: immune)
 	// armour takes 80% of it, a point of armour for a point of damage, as long as it lasts (Source's ARMOR_RATIO 0.2, ARMOR_BONUS 1, at least a point);
 	// not a fall's
 	if ( amount > 0.0f && m.armor > 0.0f && !( kind & limen::damage::FALL ) ) {
@@ -72,6 +97,12 @@ void limen::HealthBehavior::initialize( limen::Object& self ) {
 	limen::io::declare( self, limen::io::Output{ "OnHealthChanged", Kind::FLOAT, "its health changes (its share of its most)" } );
 	limen::io::declare( self, limen::io::Output{ "OnDeath", Kind::NONE, "it has none left" } );
 	limen::io::declare( self, limen::io::Output{ "OnArmorChanged", Kind::FLOAT, "its armour took some of a hurt (what is left)" } );
+	// dead and not yet shown (its instance to come, or a record's): again until it is
+	this->addHook( "health:Lie.%UID%", [&]() {
+		auto& m = this->getComponent<State>();
+		if ( !m.run.dead || m.run.laid ) return;
+		if ( !( m.run.laid = ::lie( self, m, true ) ) ) self.queueHook( "health:Lie.%UID%", 0.25f );
+	} );
 }
 void limen::HealthBehavior::tick( limen::Object& self ) {}
 void limen::HealthBehavior::render( limen::Object& self ) {}
@@ -85,6 +116,9 @@ const limen::property::Table& limen::HealthBehavior::State::properties() {
 		LIMEN_PROPERTY( max, "health.max", "max health; 0 = starting health" ).min( 0 ).derive(),
 		LIMEN_PROPERTY( armor, "health.armor", "armour: takes 80% of a hurt, point for point, while it lasts" ).min( 0 ),
 		LIMEN_PROPERTY( armorMax, "health.armorMax", "the most armour it holds; 0 none" ).min( 0 ),
+		LIMEN_PROPERTY( takes, "health.takes", "how much of each kind of damage it takes, by kind (bullet, blast, emp, pierce...); unlisted whole" ),
+		LIMEN_PROPERTY( death.animation, "health.death.animation", "a clip played once on its skin as it dies, held at its end" ),
+		LIMEN_PROPERTY( death.solid, "health.death.solid", "its body stays in the way once it is dead; not: nothing hits it and it stays where it fell" ),
 	} );
 	return table;
 }
@@ -95,11 +129,12 @@ void limen::HealthBehavior::State::pack( limen::Object& self, limen::record::Wri
 }
 void limen::HealthBehavior::State::unpack( limen::Object& self, limen::record::Reader& reader ) {
 	const uint8_t version = reader.u8();
-	if ( version == 2 ) { run.dead = true; return; }
+	if ( version == 2 ) { run.dead = true; run.laid = false; self.queueHook( "health:Lie.%UID%", 0.0f ); return; }
 	if ( version != 1 ) return; // 1 also held health
 	const float had = reader.f32();
 	const bool dead = reader.u8() != 0;
 	if ( !reader.ok() ) return;
 	health = had;
 	run.dead = dead;
+	if ( dead ) self.queueHook( "health:Lie.%UID%", 0.0f );
 }

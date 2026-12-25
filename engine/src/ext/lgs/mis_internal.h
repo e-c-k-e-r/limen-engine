@@ -581,6 +581,7 @@ namespace impl {
 			limen::stl::unordered_map<int32_t, limen::stl::string> combineType; // P$CombineTy: what it stacks with (StdClip, nanite, MedicalKit)
 			limen::stl::unordered_map<int32_t, uint16_t> spray; // P$Projectil: a projectile's at once (a shotgun's pellets)
 			limen::stl::unordered_map<int32_t, int32_t> meleeType; // P$Melee Typ: a melee weapon
+			limen::stl::unordered_map<int32_t, int32_t> hitPoints; // P$HitPoints: its health
 			limen::stl::unordered_map<int32_t, int32_t> weaponType; // P$ShockWeap: 0 conventional, 1 energy, 2 heavy, 3 annelid, 4 psi
 			limen::stl::unordered_map<int32_t, pod::Vector3f> initialVelocity; // P$PhysInitV: what it is launched at, the game's units a second (forward first)
 			limen::stl::unordered_map<int32_t, int32_t> collision; // P$Collision: as it hits (1 bounce, 2 destroyed, 4 slain: its corpse made)
@@ -626,12 +627,13 @@ namespace impl {
 		limen::stl::unordered_map<uint32_t, PropertyTerrainPath> terrainPaths; // by link id
 		limen::stl::unordered_map<uint32_t, LinkProjectile> projectileLinks; // LD$Projecti by link id
 		limen::stl::unordered_map<uint32_t, LinkGunFlash> gunFlashLinks; // LD$GunFlash by link id
+		limen::stl::unordered_map<uint32_t, float> receptronDamage; // LD$Receptro by link id: a "damage" reaction's multiplier
 		limen::stl::unordered_map<uint32_t, float> stimIntensity; // LD$arSrcDes by link id: a stimulus source's intensity
 		limen::stl::unordered_map<uint32_t, float> stimRadius; // and its radius, a radius propagator's (its first word 2), the game's units
 		// weapons' links by their source: a gun's projectiles, a projectile's stimuli and the ammo it is in (Clip), and by an ammo what is in it
 		struct {
 			bool built = false;
-			limen::stl::unordered_map<int32_t, limen::stl::vector<DarkLinkData>> projectiles, stimuli, flashes;
+			limen::stl::unordered_map<int32_t, limen::stl::vector<DarkLinkData>> projectiles, stimuli, flashes, receptrons;
 			limen::stl::unordered_map<int32_t, limen::stl::vector<int32_t>> clips, fed, corpses;
 		} weaponLinks;
 		limen::stl::unordered_map<limen::stl::string, ext::lgs::Skeleton> skeletons;
@@ -721,6 +723,8 @@ namespace impl {
 	void loadObjects( limen::graph::ImportContext& import, impl::DarkContext& ctx );
 	// a weapon's or ammo's (System Shock 2's guns, melee weapons and clips) into its object (mis_weapons.cpp)
 	void bindWeapon( impl::DarkContext& ctx, int32_t objectID, ext::lgs::DarkObject& object );
+	// the engine's damage kind of a stimulus archetype of System Shock 2's (Standard Impact: bullet), 0 none (mis_weapons.cpp)
+	uint32_t damageKindOf( const impl::DarkContext& ctx, int32_t stimulus );
 	// a projectile archetype as a description (dark-object://<id>.json), JSON text; "" none (mis_weapons.cpp)
 	limen::stl::string projectileDescription( impl::DarkContext& ctx, int32_t id );
 	void parseCreatures( impl::DarkContext& ctx, const impl::DarkDBInvItem& item );
@@ -733,11 +737,18 @@ namespace impl {
 		float fps = 30.0f;
 		int32_t frames = 0;
 		limen::stl::vector<std::pair<int32_t, limen::stl::vector<pod::Vector4f>>> rotations;
+		// its root's translation a frame (the game's units: a full body motion's first component, its butt joint), -1 none
+		int32_t root = -1;
+		limen::stl::vector<pod::Vector3f> translation;
 	};
 	bool readClip( const limen::stl::string& motion, MotionClip& clip );
 	void playCreature( limen::graph::ImportContext& import, int32_t nodeID, const ext::lgs::Skeleton& skeleton, const MotionClip& clip, const limen::stl::string& motion, float phase );
+	// a creature's clip of a motion, its root moved as the motion moves it where `moved`: its name, unkeyed
+	limen::stl::string clipCreature( limen::graph::ImportContext& import, int32_t nodeID, const ext::lgs::Skeleton& skeleton, const MotionClip& clip, const limen::stl::string& motion, bool moved );
 	bool readPose( const limen::stl::string& motion, float fraction, limen::stl::unordered_map<int32_t, pod::Vector4f>& rotations );
 	void buildCreature( limen::graph::ImportContext& import, int32_t nodeID, const ext::lgs::Skeleton& skeleton, const limen::stl::unordered_map<int32_t, pod::Vector4f>& pose );
+	// a creature's body standing on its feet, the game's units and axes: from its lowest joint to its type's highest sphere, as wide as its widest
+	bool creatureBody( int32_t type, const ext::lgs::Skeleton& skeleton, pod::Vector3f& bottom, pod::Vector3f& top, float& radius );
 	void processLinks( limen::graph::ImportContext& import, impl::DarkContext& ctx );
 	void processSongs( limen::graph::ImportContext& import, impl::DarkContext& ctx );
 	void processSchema( limen::graph::ImportContext& import, impl::DarkContext& ctx );

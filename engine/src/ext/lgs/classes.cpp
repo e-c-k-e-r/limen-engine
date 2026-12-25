@@ -133,6 +133,15 @@ bool ext::lgs::describeClass( limen::graph::ImportContext& import, const pod::No
 		builder.behavior( "ItemBehavior" );
 		wrote = true;
 	}
+	// what can be hurt: its health, what it takes of each kind of damage (its vulnerability)
+	if ( dark.vitals && !::isSet( builder, "health.health" ) ) {
+		builder.behavior( "HealthBehavior" );
+		builder.set( "health.health", dark.vitals->health );
+		if ( !dark.vitals->takes.empty() ) builder.set( "health.takes", dark.vitals->takes );
+		// a creature's death: its motion, and where it falls it stays, in no one's way
+		if ( !dark.vitals->death.empty() ) builder.set( "health.death.animation", dark.vitals->death ).set( "health.death.solid", false );
+		wrote = true;
+	}
 	// what stacks: its kind and how many it is, all of a kind one (the game's stacks have no most but its inventory's room)
 	if ( dark.stack && !::isSet( builder, "item.kind" ) ) {
 		builder.set( "item.kind", dark.stack->kind );
@@ -194,7 +203,7 @@ bool ext::lgs::describeClass( limen::graph::ImportContext& import, const pod::No
 				if ( setting.clip > 0 ) builder.set( name + "clip", setting.clip );
 				if ( !setting.ammo.empty() ) builder.set( name + "ammo", setting.ammo );
 				// its other ammo, switched to in turn (AP, HE)
-				if ( !setting.alternates.empty() ) { builder.set( name + "alternates", setting.alternates ); builder.set( name + "alternateDamage", setting.alternateDamage ); }
+				if ( !setting.alternates.empty() ) { builder.set( name + "alternates", setting.alternates ); builder.set( name + "alternateDamage", setting.alternateDamage ); builder.set( name + "alternateHurts", setting.alternateHurts ); }
 				if ( setting.reload > 0.0f ) builder.set( "weapon.reload", setting.reload );
 			} else builder.set( name + "shares", true );
 			if ( !setting.hits && !setting.projectile ) continue;
@@ -208,6 +217,7 @@ bool ext::lgs::describeClass( limen::graph::ImportContext& import, const pod::No
 				builder.set( name + "speed", setting.speed );
 			} else builder.set( name + "kind", limen::stl::string( "hitscan" ) );
 			builder.set( name + "damage", setting.damage );
+			if ( setting.hurts ) builder.set( name + "hurts", setting.hurts );
 			builder.set( name + "bullets", (uint32_t) ( rounds * setting.pellets ) );
 			builder.set( name + "uses", (uint32_t) ( rounds * setting.uses ) );
 			if ( held ) builder.set( name + "automatic", true );

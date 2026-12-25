@@ -274,6 +274,16 @@ namespace impl {
 					}
 				}
 
+				// a living creature stands on its feet where the mission saved it, upright (impl::creatureBody)
+				pod::Vector3f bottom, top;
+				float radius = 0.0f;
+				if ( !object.ai.empty() && hasSaved && ctx.skeletons.count( meshPath ) && impl::creatureBody( ctx.creatures.at( objectID ).type, ctx.skeletons.at( meshPath ), bottom, top, radius ) ) {
+					const pod::Vector3f from = impl::convertPos_NewDark( bottom ) * physicalScale, to = impl::convertPos_NewDark( top ) * physicalScale;
+					physics.set( "physics.radius", radius * impl::darkToMeters * physicalScale ).set( "physics.offset", ( from + to ) * 0.5f ).set( "physics.angularFactor", pod::Vector3f{ 0, 0, 0 } );
+					if ( from == to ) physics.set( "physics.type", "sphere" );
+					else physics.set( "physics.type", "capsule" ).set( "physics.up", ( to - from ) * 0.5f ).set( "physics.height", 0.0f );
+				}
+
 				PropertyPhysState physState;
 				if ( ctx.findInheritedProperty( objectID, ctx.properties.physState, physState ) ) {
 					pod::Vector3f vel = impl::convertPos_NewDark(physState.velocity); // units a second
@@ -352,6 +362,14 @@ namespace impl {
 					LIMEN_MSG_DEBUG_IN( Asset, "Creature {} ({}): posed from {}, {} rotations, {}", objectID, builder.draft().name, hasCretPose ? "a motion" : "what the mission saved", rotations.size(), meshPath );
 					impl::buildCreature( import, (int32_t) nodeID, ctx.skeletons.at( meshPath ), rotations );
 					if ( !idle.empty() && !clip.rotations.empty() ) impl::playCreature( import, (int32_t) nodeID, ctx.skeletons.at( meshPath ), clip, idle, (float) ( objectID % 97 ) * 0.173f );
+					// one that can die: its death, the game's for its tags and Crumple, Die (aideath.cpp), falling as the motion moves its root
+					if ( object.vitals && hasSaved ) {
+						limen::stl::string tags, death;
+						impl::MotionClip dying;
+						ctx.findInheritedProperty( objectID, ctx.properties.motActorTags, tags );
+						tags += tags.empty() ? "crumple, die" : ", crumple, die";
+						if ( ctx.motions.find( impl::actorOfCreature( ctx.creatures.at( objectID ).type ), tags, death ) && impl::readClip( death, dying ) ) object.vitals->death = impl::clipCreature( import, (int32_t) nodeID, ctx.skeletons.at( meshPath ), dying, death, true );
+					}
 					limen::graph::builderOf( import ).set( "graph.renderer.skinned", true );
 				} else {
 					LIMEN_MSG_DEBUG_IN( Asset, "Creature {} ({}): no pose", objectID, builder.draft().name );

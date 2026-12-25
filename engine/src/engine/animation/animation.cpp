@@ -439,6 +439,21 @@ bool limen::animator::play( limen::Object& root, const limen::stl::string& clip,
 	else { animator->blend.a = -std::numeric_limits<float>::max(); animator->blend.map.clear(); }
 	return true;
 }
+bool limen::animator::playOn( limen::Object& root, int32_t skin, const limen::stl::string& clip, bool loop, float time ) {
+	auto& resources = limen::graph::ofHolder<limen::graph::Resources>( root );
+	auto* animator = limen::animator::of( root );
+	if ( !animator || skin < 0 ) return false;
+	limen::stl::string key = limen::graph::modelOf( root ).key;
+	if ( key != "" ) key += ":";
+	const limen::stl::string name = key + clip;
+	auto found = resources.animations.map.find( name );
+	if ( found == resources.animations.map.end() ) return false;
+	::readClip( root, name, found->second );
+	auto& players = animator->players;
+	players.erase( std::remove_if( players.begin(), players.end(), [&]( const auto& player ) { return player.skin == skin; } ), players.end() );
+	players.emplace_back( limen::Animator::Player{ .name = name, .skin = skin, .speed = 1, .time = std::max( 0.0f, time ), .loop = loop } );
+	return true;
+}
 float limen::animator::length( limen::Object& root, const limen::stl::string& clip ) {
 	auto& resources = limen::graph::ofHolder<limen::graph::Resources>( root );
 	limen::stl::string key = limen::graph::modelOf( root ).key;
