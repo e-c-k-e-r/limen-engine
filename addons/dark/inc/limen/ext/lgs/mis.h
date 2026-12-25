@@ -2,6 +2,7 @@
 #if LIMEN_USE_LGS
 #include <limen/config.h>
 #include <limen/engine/graph/graph.h>
+#include <limen/utils/io/vfs.h>
 
 #include <optional>
 
@@ -11,7 +12,7 @@ namespace ext {
 		// a model of the game's on its own (OBJ://<name>.bin: a gun's hand model seen from the eye): its mesh, its materials the game's textures
 		void LIMEN_API readBin( limen::graph::ImportContext& import, const limen::stl::string& filename );
 		// dark-object://<id>.json: an archetype of the game's (a projectile) as a description, from its gamesys
-		void LIMEN_API mountObjects();
+		limen::vfs::Mount LIMEN_API mountObjects();
 
 		// a dark object's properties and links as the importer reads them; import-time only
 		struct LIMEN_API DarkObject {

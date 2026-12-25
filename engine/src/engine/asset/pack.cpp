@@ -790,7 +790,7 @@ limen::stl::vector<limen::stl::string> limen::pack::mountAddons() {
 			if ( !reader->open( "addons://" + name ) ) { LIMEN_MSG_ERROR( "addon {} is not mounted: {}", name, reader->why ); continue; }
 			mountRoot( reader, priority++ );
 		} else {
-			limen::vfs::mountRoot( LIMEN_ADDONS + name, priority++ );
+			limen::vfs::mountRoot( LIMEN_ADDONS + name, priority++, false, true ); // (read only: data/'s writes and folders stay data/'s)
 		}
 		LIMEN_MSG_INFO( "addon {} mounted", name );
 	}

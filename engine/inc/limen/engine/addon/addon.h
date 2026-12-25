@@ -49,5 +49,8 @@ namespace limen {
 		bool LIMEN_API disable( const limen::stl::string& name );
 		bool LIMEN_API enabled( const limen::stl::string& name );
 		limen::stl::string LIMEN_API refused(); // why the last change was refused ("": it wasn't)
+		// a native addon built into the engine (make GAMES_LINKED=1: the Source and Dark game modes): its library is never loaded, its folder is
+		// its content; said before the addons are found (a static registration of the linked code)
+		void LIMEN_API linked( const limen::stl::string& name );
 	}
 }

@@ -5,7 +5,7 @@
 	],
 	"metadata": {
 		// a template: New Game lists each mission of the mounted game, started in it with the mission as its graph's
-		"game": { "name": "Dark Engine", "maps": [ "game://Data/*.MIS" ] },
+		"game": { "name": "Dark Engine", "addon": "dark", "maps": [ "game://Data/*.MIS" ] },
 		"light": {
 			"ambient": [ 0, 0, 0 ],
 			"exposure": 0.75,

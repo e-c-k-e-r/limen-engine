@@ -92,3 +92,6 @@ bin/dreamcast/generated/
 
 # Scratch assets
 zz_*
+
+# a dev build's record of the game addons it built (addon.cpp builtHash)
+bin/exe/built/

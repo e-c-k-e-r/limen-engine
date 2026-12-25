@@ -2,7 +2,7 @@
 #include "mis_internal.h"
 #include <limen/ext/lgs/import.h>
 #include <limen/engine/graph/importer.h>
-#include "../../engine/light/behavior.h"
+#include <limen/engine/light/behavior.h>
 #include <limen/utils/string/ext.h>
 
 namespace impl {

@@ -8,7 +8,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limen/utils/memory/map.h>
-#include "../light/behavior.h"
+#include <limen/engine/light/behavior.h>
 
 namespace {
 	typedef limen::Meshlet_T<limen::graph::mesh::Skinned, uint32_t> Meshlet;

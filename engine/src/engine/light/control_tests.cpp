@@ -2,7 +2,7 @@
 // a Dark host's lights and its use, records
 #include "control.h"
 #include <limen/engine/description/description.h>
-#include "behavior.h"
+#include <limen/engine/light/behavior.h>
 #include <limen/engine/io/io.h>
 #include <limen/engine/object/object.h>
 #include <limen/engine/instantiator/instantiator.h>

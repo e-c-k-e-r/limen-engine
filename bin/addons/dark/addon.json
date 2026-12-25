@@ -1,0 +1,6 @@
+{
+	"name": "dark",
+	"description": "Dark Engine games as a game mode: System Shock 2's and Thief's missions, models, creatures and sounds read from the game's own files, their objects as the engine's",
+	"version": "1",
+	"library": "dark"
+}

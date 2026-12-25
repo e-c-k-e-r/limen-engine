@@ -110,6 +110,7 @@ namespace {
 		uint64_t nextToken = 1;
 		limen::stl::vector<Entry> entries;
 		limen::stl::vector<Loaded> loaded;
+		limen::stl::vector<limen::stl::string> linked; // natives built into the engine: their folders are content
 	};
 	Registry& registry() {
 		static auto* instance = new Registry; // never destroyed: loaded modules outlive main
@@ -214,9 +215,19 @@ namespace {
 	// its hash is kept as theirs, engine.addons.trusted ({ library: hash }), and a library changed since is not run until enabled again
 	constexpr const char* TRUSTED = "engine.addons.trusted";
 	const char* OFF = "off until it is enabled: a native add-on runs with the engine's permissions";
+	// a dev build's own: the hash the build recorded of a library it just built (exe/built/<file>.sha512, beside the engine: not in addons/, where
+	// anything put there could vouch for itself), so a rebuilt game addon runs without being enabled again; "" none, or not a dev build
+	limen::stl::string builtHash( const limen::stl::string& library ) {
+	#if LIMEN_DEV_ENV && !LIMEN_ENV_DREAMCAST
+		std::ifstream file( ( "./exe/built/" + limen::io::filename( library ) + ".sha512" ).c_str() );
+		std::string hash;
+		if ( file && file >> hash && hash.size() == 128 ) return limen::stl::string( hash.c_str() );
+	#endif
+		return "";
+	}
 	limen::stl::string trustOf( const limen::stl::string& library ) {
 		const ext::json::Value trusted = limen::settings::get( TRUSTED );
-		if ( !trusted.is_object() || !trusted.contains( library ) ) return "";
+		if ( !trusted.is_object() || !trusted.contains( library ) ) return ::builtHash( library );
 		return trusted[library].as<limen::stl::string>( "" );
 	}
 	void trust( const limen::stl::string& library, const limen::stl::string& hash ) {
@@ -417,7 +428,7 @@ namespace {
 		const limen::stl::string hash = ::hashOf( bytes ), trusted = ::trustOf( entryEntry.meta.library );
 		if ( trusted.empty() ) { registry().refused = entryEntry.meta.why = ::OFF; return false; }
 		if ( trusted != hash ) { setError( entryEntry, "its library changed since it was enabled: enable it again to run it" ); return false; }
-		if ( const auto why = ::attested( entryEntry.meta.library, bytes ); !why.empty() ) { setError( entryEntry, why ); return false; }
+		if ( hash != ::builtHash( entryEntry.meta.library ) ) if ( const auto why = ::attested( entryEntry.meta.library, bytes ); !why.empty() ) { setError( entryEntry, why ); return false; }
 
 		Loaded item;
 		item.name = entryEntry.meta.name;
@@ -634,6 +645,11 @@ limen::stl::vector<pod::Addon> limen::addon::list() {
 	return out;
 }
 
+void limen::addon::linked( const limen::stl::string& name ) {
+	auto& linked = registry().linked;
+	if ( std::find( linked.begin(), linked.end(), name ) == linked.end() ) linked.emplace_back( name );
+}
+
 void limen::addon::refresh() {
 	Registry& r = registry();
 	if ( r.busy ) { r.refused = "an add-on is being changed"; return; } // (a script of one: the change holds a place in the list)
@@ -683,11 +699,15 @@ void limen::addon::refresh() {
 			if ( entry.meta.name.empty() ) entry.meta.name = ::baseNameOf( root );
 			entry.meta.icon = ::resolveInRoot( entry.meta.icon, rootUri );
 			entry.meta.library = ::resolveInRoot( entry.meta.library, rootUri );
+			// a library named without its extension is this platform's (source: source.so, source.dll)
+			if ( !entry.meta.library.empty() && limen::io::filename( entry.meta.library ).find( '.' ) == limen::stl::string::npos && !limen::module::extension().empty() ) entry.meta.library += "." + limen::module::extension();
 			entry.meta.script = ::resolveInRoot( entry.meta.script, rootUri );
 			const bool hasLibrary = !entry.meta.library.empty();
 			const bool hasScript = !entry.meta.script.empty();
 			if ( hasLibrary && hasScript ) LIMEN_MSG_WARNING( "addon {}: it has both a library and a script; loading the library", root );
 			entry.meta.kind = hasLibrary ? "native" : hasScript ? "lua" : "content";
+			// built into the engine: its folder is all of it that is left to mount
+			if ( hasLibrary && std::find( registry().linked.begin(), registry().linked.end(), entry.meta.name ) != registry().linked.end() ) { entry.meta.kind = "content"; entry.meta.library.clear(); }
 			const bool wanted = entry.meta.enabled;
 			entry.wantedEnabled = wanted;
 			if ( entry.meta.kind == "content" ) {

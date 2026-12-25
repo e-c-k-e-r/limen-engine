@@ -20,7 +20,7 @@
 #include <cfloat>
 #include <limen/engine/description/description.h>
 #include <limen/utils/tests/tests.h>
-#include "../../engine/light/behavior.h"
+#include <limen/engine/light/behavior.h>
 
 namespace {
 	const limen::stl::string citizen = "valve://models/humans/group01/male_02.mdl";
@@ -1470,3 +1470,23 @@ TEST(Valve_ItsImportSettingsAreItsOwnTablesUnderGraph, {
 	EXPECT_TRUE( !listed.animations && listed.sequences.size() == 2 && listed.sequences[1] == "run" );
 	EXPECT_TRUE( limen::graph::isImporterTable( &limen::graph::importerTableOf<ext::valve::Import>() ) );
 })
+
+#if LIMEN_USE_VALVE
+#include <limen/engine/asset/asset.h>
+#include <limen/utils/image/image.h>
+// the loaders its library registers: Source's textures and materials as images, maps as graphs (they go as it closes)
+TEST(Valve_ItsFilesAreReadAsTheKindsItsReadersRead, {
+	EXPECT_TRUE( limen::asset::loaderOf( "materials/a.vtf", TYPE_HASH(pod::Image) ) != NULL );
+	EXPECT_TRUE( limen::asset::loaderOf( "materials/a.vmt", TYPE_HASH(pod::Image) ) != NULL );
+	EXPECT_TRUE( limen::asset::loaderOf( "maps/a.bsp", TYPE_HASH(limen::graph::Staged) ) != NULL );
+})
+// (when Half-Life 2's textures are mounted)
+TEST_WHEN(Valve_ASourceMaterialIsReadAloneAsItsAlbedo, limen::asset::exists( "valve://materials/brick/brickwall001a.vmt" ), {
+	const limen::stl::string uri = "valve://materials/brick/brickwall001a.vmt";
+	const bool had = limen::asset::has( uri );
+	auto* image = limen::asset::load<pod::Image>( uri );
+	EXPECT_TRUE( image != NULL );
+	if ( image ) { EXPECT_GT( image->size.x, 0u ); EXPECT_GT( image->pixels.size(), size_t(0) ); }
+	if ( !had ) limen::asset::remove( uri );
+})
+#endif

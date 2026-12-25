@@ -105,6 +105,23 @@ else ifneq (,$(findstring dreamcast,$(ARCH)))
 	include makefiles/platforms/dreamcast.mk
 endif
 
+# Source and Dark (addons/source, addons/dark, owner 12-25): game modes built as native addons into bin/addons/<name>/, or with GAMES_LINKED=1
+# compiled into the engine as before (Windows' default until the engine exports what they call). The Dreamcast plays their exports
+GAMES 				:= $(if $(findstring dreamcast,$(ARCH)),,source dark)
+ifneq (,$(findstring win64,$(ARCH)))
+	GAMES_LINKED 	?= 1
+endif
+GAMES_LINKED 		?= 0
+ifeq ($(GAMES_LINKED),1)
+	SRCS_DLL 		+= $(foreach game,$(GAMES),$(shell find ./addons/$(game)/src -name "*.cpp"))
+	GAMES_LINKED_OBJS := $(patsubst %.cpp,%.$(PREFIX).o,$(foreach game,$(GAMES),$(shell find ./addons/$(game)/src -name "*.cpp"))) # (in OBJS_DLL, read from SRCS_DLL as it is used)
+	INCS 			+= $(foreach game,$(GAMES),-I./addons/$(game)/inc)
+else
+	REQ_DEPS 		:= $(filter-out valve lgs,$(REQ_DEPS))
+endif
+# (the platform's rule for the engine's library named its objects before these were added)
+$(EX_DLL): $(GAMES_LINKED_OBJS)
+
 include makefiles/dependencies.mk
 
 # (after the platform's makefile: it may name the renderer)
@@ -135,6 +152,36 @@ $(PREFIX): $(TEST_ADDON)
 $(TEST_ADDON): $(TEST_ADDON_SRC) $(EX_DLL)
 	$(CXX) $(FLAGS) -shared -o $(TEST_ADDON) $(TEST_ADDON_SRC) $(LIBS) $(INCS) -l$(LIB_NAME)
 endif
+
+# a game addon: its objects with its own define and headers, its library against the engine's, beside its addon.json and data
+ifneq ($(GAMES_LINKED),1)
+define GAME_ADDON
+GAME_$(1)_OBJS 		:= $$(patsubst %.cpp,%.$$(PREFIX).game.o,$$(shell find ./addons/$(1)/src -name "*.cpp"))
+GAME_$(1)_LIB 		:= $$(BIN_DIR)/addons/$(1)/$(1)$$(DLIB_EXTENSION)
+GAME_LIBS 			+= $$(GAME_$(1)_LIB)
+GAME_OBJS 			+= $$(GAME_$(1)_OBJS)
+$$(GAME_$(1)_OBJS): FLAGS += -DLIMEN_USE_$(2) -DLIMEN_ADDON_GAME=1
+$$(GAME_$(1)_OBJS): INCS += -I./addons/$(1)/inc
+$$(PREFIX): $$(GAME_$(1)_LIB)
+$$(GAME_$(1)_LIB): $$(GAME_$(1)_OBJS) $$(EX_DLL)
+	@mkdir -p $$(dir $$@) $$(BIN_DIR)/exe/built
+	$$(CXX) $$(FLAGS) -shared -o $$@ $$(GAME_$(1)_OBJS) $$(LIBS) -l$$(LIB_NAME)
+	@sha512sum $$@ | cut -d' ' -f1 > $$(BIN_DIR)/exe/built/$$(notdir $$@).sha512 # (a dev build trusts what it built: addon.cpp builtHash)
+endef
+$(if $(findstring source,$(GAMES)),$(eval $(call GAME_ADDON,source,VALVE)))
+$(if $(findstring dark,$(GAMES)),$(eval $(call GAME_ADDON,dark,LGS)))
+-include $(GAME_OBJS:.o=.d)
+endif
+# (an addon's objects apart from the same sources linked in: switching GAMES_LINKED never links the other's)
+%.$(PREFIX).game.o: %.cpp
+	$(CXX) $(FLAGS) -MMD -MP $(INCS) -c $< -o $@
+# what the engine compiles differently linked or not is rebuilt as GAMES_LINKED changes
+GAMES_STAMP 		:= ./engine/src/engine/games.$(PREFIX).tmp
+GAMES_WAS 			:= $(shell cat $(GAMES_STAMP) 2>/dev/null)
+ifneq ($(GAMES_WAS),$(GAMES_LINKED))
+$(shell echo "$(GAMES_LINKED)" > $(GAMES_STAMP))
+endif
+./engine/src/engine/ext.$(PREFIX).o: $(GAMES_STAMP)
 
 # -MMD -MP: each object also writes a %.d next to it listing the headers it included, so a header edit rebuilds exactly the objects that use it
 %.$(PREFIX).o: %.cpp
@@ -191,6 +238,7 @@ clean:
 	@-rm -f $(OBJS_DLL)
 	@-rm -f $(OBJS)
 	@-rm -f $(BIN_DIR)/test_addon$(DLIB_EXTENSION) $(BIN_DIR)/test_addon.elf
+	@-rm -f $(GAME_OBJS) $(GAME_LIBS)
 
 clean-shaders:
 	@-rm -f $(TARGET_SHADERS)

@@ -1,4 +1,4 @@
-#include "behavior.h"
+#include <limen/engine/light/behavior.h>
 #include <limen/engine/light/flash.h>
 #include <limen/engine/description/description.h>
 #include <limen/engine/instantiator/instantiator.h>

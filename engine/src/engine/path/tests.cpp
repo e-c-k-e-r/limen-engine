@@ -1,5 +1,5 @@
 // `test Path`: trains along nodes, shared node state, corner waits, lift legs and riders, on a private I/O clock
-#include "behavior.h"
+#include <limen/engine/path/behavior.h>
 #include <limen/engine/description/description.h>
 #include <limen/engine/io/io.h>
 #include <limen/engine/object/object.h>
@@ -10,9 +10,6 @@
 #include <limen/ext/json/json.h>
 #include <limen/utils/tests/tests.h>
 #include <limen/utils/io/fmt.h>
-#if LIMEN_USE_LGS
-#include <limen/ext/lgs/mis.h>
-#endif
 
 #include <algorithm>
 #include <memory>
@@ -284,59 +281,6 @@ TEST(Path_ALiftsNextLegIsRepointedAndRecorded, {
 	EXPECT_NEAR( ::at( again ).y, 0.0f, 1.0e-4f );
 })
 
-#if LIMEN_USE_LGS
-// a Dark lift as imported: each TPath link's speed and pause become its TerrPt's leg speed and wait; a path limit stops it there
-TEST(Path_ADarkLiftGoesItsLegsAtItsTPathSpeedsAndPauses, {
-	Bench b( 0x50A00006 );
-	// a Dark object imported: its description's keys, its id, its behaviours bound
-	const auto imported = [&]( const ext::lgs::DarkObject& dark, const char* name, const pod::Vector3f& place ) -> limen::Object& {
-		limen::graph::ImportContext import;
-		const auto& node = limen::graph::ownModel( import ).nodes.emplace_back();
-		ext::lgs::describeClass( import, node, dark );
-		const auto& built = limen::graph::builderOf( import, node ).draft();
-		ext::json::Value keys; // its chain's, farthest first
-		const auto chain = built.chain();
-		for ( auto it = chain.rbegin(); it != chain.rend(); ++it ) ext::json::overlay( keys, limen::description::toJson( **it )["metadata"] );
-		keys["io"]["id"] = built.id.value; // "#id" targets it
-		limen::stl::vector<limen::stl::string> names;
-		for ( const auto* behavior : built.behaviors ) if ( auto named = limen::instantiator::behaviorNameOf( behavior ); !named.empty() ) names.emplace_back( named );
-		auto& e = b.make( name, ext::json::encode( keys ), {}, place );
-		for ( const auto& n : names ) if ( n == "PathNodeBehavior" || n == "PathFollowerBehavior" ) limen::instantiator::attach( n, e );
-		for ( const auto& n : names ) {
-			if ( n == "PathNodeBehavior" ) limen::PathNodeBehavior::initialize( e );
-			if ( n == "PathFollowerBehavior" ) limen::PathFollowerBehavior::initialize( e );
-		}
-		return e;
-	};
-	using Dark = ext::lgs::DarkObject;
-	const auto linked = []( const char* flavor, int32_t object, float speed = 0, float pause = 0, bool limit = true ) { Dark::Link link; link.flavor = flavor; link.object = object; link.speed = speed; link.pause = pause; link.limit = limit; return link; };
-	Dark ten, eleven, twelve, elevator;
-	ten.id = 10; ten.links = { linked( "TPath", 11, 1.5f, 0.5f, false ) }; ten.from = { linked( "TPathInit", 20 ) };
-	eleven.id = 11; eleven.links = { linked( "TPath", 12, 3.0f, 0.5f, false ) };
-	twelve.id = 12; twelve.links = { linked( "TPath", 10, 1.0f, 0.0f, true ) };
-	elevator.id = 20; elevator.movingTerrain = false; elevator.links = { linked( "TPathInit", 10 ), linked( "TPathNext", 11 ) };
-	imported( ten, "10", { 0, 0, 0 } );
-	imported( eleven, "11", { 0, 3, 0 } );
-	imported( twelve, "12", { 3, 3, 0 } );
-	auto& lift = imported( elevator, "lift", { 0, 0, 0 } );
-	limen::io::tick( *b.state );
-	EXPECT_EQ( follower( lift ).target, limen::stl::string( "TPathNext" ) );
-	EXPECT_FALSE( limen::PathFollowerBehavior::moving( lift ) ); // not active: still until told
-	b.send( lift, "TurnOn" );
-	b.run( 1.0 );
-	EXPECT_NEAR( ::at( lift ).y, 1.5f, 1.0e-3f ); // 10's leg: 1.5 m/s
-	b.run( 1.25 );
-	EXPECT_TRUE( ::near( ::at( lift ), { 0, 3, 0 }, 1.0e-4f ) ); // pausing at 11
-	b.run( 0.5 );
-	EXPECT_TRUE( ::at( lift ).x > 0.5f && ::at( lift ).x < 1.5f ); // 11's leg, 3 m/s
-	b.run( 1.5 );
-	EXPECT_TRUE( ::near( ::at( lift ), { 3, 3, 0 }, 1.0e-4f ) ); // 12's path limit stops it
-	b.run( 1.0 );
-	EXPECT_TRUE( ::near( ::at( lift ), { 3, 3, 0 }, 1.0e-4f ) );
-	const auto links = limen::io::linksOf( lift, "TPathNext" );
-	EXPECT_TRUE( links.size() == 1 && links.front()->target == "#10" );
-})
-#endif
 
 // riders move with a follower: bodies by friction, a controller that sets its own velocity on top of its ground's
 TEST(Path_WhatStandsOnAFollowerIsCarried, {

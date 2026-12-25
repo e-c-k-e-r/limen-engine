@@ -10,7 +10,7 @@
 #include <limen/utils/string/ext.h>
 #include <limen/utils/math/quaternion.h>
 #include <limen/utils/renderer/backend.h>
-#include "../../engine/light/behavior.h"
+#include <limen/engine/light/behavior.h>
 
 #include <algorithm>
 #include <cmath>

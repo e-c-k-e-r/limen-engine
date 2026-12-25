@@ -27,7 +27,7 @@
 #endif
 #include <limen/engine/description/description.h>
 #include <limen/utils/init/init.h>
-#include "../light/behavior.h"
+#include <limen/engine/light/behavior.h>
 
 const limen::property::Table& limen::gi::Cache::properties() {
 	using Self = limen::gi::Cache;

@@ -61,10 +61,11 @@
 #include <limen/utils/debug/draw.h>
 #include <limen/utils/text/world.h>
 #include <limen/engine/effect/effect.h>
-#include <limen/ext/valve/vpk.h>
-#include <limen/ext/valve/items.h>
+#if LIMEN_USE_VALVE
+#include <limen/ext/valve/addon.h>
+#endif
 #if LIMEN_USE_LGS
-#include <limen/ext/lgs/mis.h>
+#include <limen/ext/lgs/addon.h>
 #endif
 
 
@@ -647,19 +648,12 @@ void LIMEN_API limen::initialize() {
 		limen::console::initialize();
 	}
 
+	// the Source and Dark addons linked in (GAMES_LINKED=1): what their libraries mount as they open (addons/source, addons/dark)
 #if LIMEN_USE_VALVE
-	/* Mount games */ {
-		auto& games = limen::config["engine"]["ext"]["valve"]["games"];
-		for ( const auto& uri : games ) ext::valve::mountGame( uri.get<limen::stl::string>() );
-	}
-	/* Load VPKs */ {
-		auto& vpks = limen::config["engine"]["ext"]["valve"]["vpks"];
-		for ( const auto& uri : vpks ) ext::valve::mountVpk( uri.get<limen::stl::string>() );
-		ext::valve::mountItems(); // valve-item://<class>.json: Source's items as descriptions
-	}
+	ext::valve::mountAll();
 #endif
 #if LIMEN_USE_LGS
-	ext::lgs::mountObjects(); // dark-object://<id>.json: the Dark games' archetypes (a projectile) as descriptions
+	ext::lgs::mountAll();
 #endif
 
 	/* Create initial scene (kludge) */ {

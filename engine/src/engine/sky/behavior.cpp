@@ -10,7 +10,7 @@
 #include <limen/utils/init/init.h>
 #include <limen/engine/property/entity.h>
 #include "../nav/agent/behavior.h"
-#include "../light/behavior.h"
+#include <limen/engine/light/behavior.h>
 #include "../scene/ext_behavior.h"
 
 #include <cmath>

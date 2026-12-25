@@ -1,6 +1,6 @@
 #if LIMEN_USE_LGS
 #include "mis_internal.h"
-#include "../../engine/audio/music/behavior.h"
+#include <limen/engine/audio/music/behavior.h>
 #include <limen/utils/string/ext.h>
 #include <limen/engine/sound/sound.h>
 

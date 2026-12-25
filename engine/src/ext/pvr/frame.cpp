@@ -5,7 +5,7 @@
 #include <limen/utils/memory/unordered_set.h>
 #include <limen/utils/mesh/lighting.h>
 #include <limen/utils/debug/profile.h>
-#include "../../engine/light/behavior.h"
+#include <limen/engine/light/behavior.h>
 #include <cmath>
 #if LIMEN_USE_SH4ZAM
 #include <shz_xmtrx.h>

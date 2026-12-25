@@ -1,4 +1,4 @@
-#include "behavior.h"
+#include <limen/engine/light/behavior.h>
 #include <limen/engine/description/description.h>
 #include "../scene/ext_behavior.h"
 #include <cmath>

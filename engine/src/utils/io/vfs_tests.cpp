@@ -70,4 +70,31 @@ TEST_WHEN(Vfs_AFolderMountedAtAPointIsReadThereByItsNames, limen::unit_test::wri
 	EXPECT_FALSE( limen::vfs::exists( "zzpoint://dev/scene.json" ) );
 	std::filesystem::remove_all( limen::vfs::resolveBase( "user://tmp/zz_vfs_point/" ).c_str() );
 })
+
+// an addon's folder over data/: read where it has a file, never written to, and a folder (data:// itself) is data/'s; a/../b is b
+TEST_WHEN(Vfs_AnOverlayAnswersForItsFilesAndTakesNoWrite, limen::unit_test::writable(), {
+	EXPECT_EQ( limen::io::normalize( "data://scenes/a/../b/c.json" ), limen::stl::string( "data://scenes/b/c.json" ) );
+	EXPECT_EQ( limen::io::normalize( "../x/y" ), limen::stl::string( "../x/y" ) );
+	EXPECT_EQ( limen::io::normalize( "a/b/../../../c" ), limen::stl::string( "../c" ) );
+	EXPECT_EQ( limen::io::normalize( "sys:///home/../tmp/" ), limen::stl::string( "sys:///tmp/" ) );
+
+	const limen::stl::string over = "user://tmp/zz_vfs_overlay/";
+	limen::vfs::mkdir( over );
+	const limen::stl::string text = "{ \"name\": \"zz overlay\" }";
+	limen::vfs::write( over + "zz_overlay_only.json", text.data(), text.size() );
+	const auto base = limen::vfs::resolveBase( "data://" );
+	{
+		const auto mounted = limen::vfs::mountRoot( limen::vfs::resolveBase( over ), 1000, true, true );
+		EXPECT_TRUE( limen::vfs::exists( "data://zz_overlay_only.json" ) );
+		EXPECT_EQ( limen::vfs::resolveBase( "data://zz_overlay_only.json" ), limen::vfs::resolveBase( over + "zz_overlay_only.json" ) );
+		EXPECT_EQ( limen::vfs::resolveBase( "data://" ), base ); // (a folder: data/'s)
+		const limen::stl::string written = "zz";
+		EXPECT_EQ( limen::vfs::write( "data://zz_overlay_written.txt", written.data(), written.size() ), written.size() );
+		EXPECT_TRUE( std::filesystem::exists( ( base + "zz_overlay_written.txt" ).c_str() ) ); // (data/'s, not the overlay's)
+		EXPECT_FALSE( std::filesystem::exists( ( limen::vfs::resolveBase( over ) + "zz_overlay_written.txt" ).c_str() ) );
+		std::filesystem::remove( ( base + "zz_overlay_written.txt" ).c_str() );
+	}
+	EXPECT_FALSE( limen::vfs::exists( "data://zz_overlay_only.json" ) );
+	std::filesystem::remove_all( limen::vfs::resolveBase( over ).c_str() );
+})
 #endif

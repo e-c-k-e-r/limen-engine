@@ -6,7 +6,7 @@
 #include <limen/engine/graph/graph.h>
 #include <limen/utils/tests/tests.h>
 #include <fstream>
-#include "../../engine/light/behavior.h"
+#include <limen/engine/light/behavior.h>
 
 TEST(Gltf_APunctualLightIsAPointASpotWithItsConeInDegreesOrASunWithoutARange, {
 	limen::graph::ImportContext import;

@@ -65,28 +65,9 @@ TEST(Asset_AFileIsReadAsEachKindItsImportersRead, {
 	EXPECT_TRUE( limen::asset::loaderOf( "a.glb" ) && limen::asset::loaderOf( "a.glb" )->kind == TYPE_HASH(limen::graph::Staged) ); // (what a model is, asked as nothing)
 	EXPECT_TRUE( limen::asset::loaderOf( "a.glb", TYPE_HASH(pod::Image) ) != NULL ); // (and its images, alone: #image/<n>)
 #endif
-#if LIMEN_USE_VALVE
-	EXPECT_TRUE( limen::asset::loaderOf( "materials/a.vtf", TYPE_HASH(pod::Image) ) != NULL );
-	EXPECT_TRUE( limen::asset::loaderOf( "materials/a.vmt", TYPE_HASH(pod::Image) ) != NULL );
-	EXPECT_TRUE( limen::asset::loaderOf( "maps/a.bsp", TYPE_HASH(limen::graph::Staged) ) != NULL );
-#endif
-#if LIMEN_USE_LGS
-	EXPECT_TRUE( limen::asset::loaderOf( "fam/a.pcx", TYPE_HASH(pod::Image) ) != NULL );
-#endif
 	EXPECT_TRUE( limen::asset::loaderOf( "a.png", TYPE_HASH(limen::graph::Staged) ) == NULL );
 })
 
-#if LIMEN_USE_VALVE
-// (when Half-Life 2's textures are mounted)
-TEST_WHEN(Asset_ASourceMaterialIsReadAloneAsItsAlbedo, limen::asset::exists( "valve://materials/brick/brickwall001a.vmt" ), {
-	const limen::stl::string uri = "valve://materials/brick/brickwall001a.vmt";
-	const bool had = limen::asset::has( uri );
-	auto* image = limen::asset::load<pod::Image>( uri );
-	EXPECT_TRUE( image != NULL );
-	if ( image ) { EXPECT_GT( image->size.x, 0u ); EXPECT_GT( image->pixels.size(), size_t(0) ); }
-	if ( !had ) limen::asset::remove( uri );
-})
-#endif
 
 #if LIMEN_USE_GLTF
 // (when the model is there: data/models is not in the repository)
@@ -133,23 +114,3 @@ TEST(Asset_ASavedGraphsImageIsReadAloneByName, {
 })
 #endif
 
-#if LIMEN_USE_LGS
-namespace {
-	// a graph of System Shock 2's MEDSCI1 in the scene (loaded by the dark scene)
-	bool medsciLoaded() {
-		if ( limen::scene::scenes.empty() ) return false;
-		for ( auto* entity : limen::scene::current().getGraph() ) if ( limen::graph::instanceOf( std::as_const( *entity ) ) && limen::string::lowercase( limen::graph::modelOf( *entity ).uri ).ends_with( "medsci1.mis" ) ) return true;
-		return false;
-	}
-}
-// (when the mission is loaded: its game's archives are mounted while a graph of it is)
-TEST_WHEN(Asset_ALoadedMissionsTextureIsReadAlone, ::medsciLoaded(), {
-	const limen::stl::string uri = "game://Data/MEDSCI1.MIS#texture/medsci_2/white";
-	const bool had = limen::asset::has( uri );
-	auto* image = limen::asset::load<pod::Image>( uri );
-	EXPECT_TRUE( image != NULL );
-	if ( image ) EXPECT_GT( image->size.x, 0u );
-	EXPECT_TRUE( limen::asset::load<pod::Image>( "game://Data/MEDSCI1.MIS#texture/nothing/here" ) == NULL );
-	if ( !had ) limen::asset::remove( uri );
-})
-#endif

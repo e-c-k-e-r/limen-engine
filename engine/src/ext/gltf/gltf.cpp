@@ -23,7 +23,7 @@
 
 #include <gltf/tiny_gltf.h>
 #include <limen/ext/gltf/gltf.h>
-#include "../../engine/light/behavior.h"
+#include <limen/engine/light/behavior.h>
 
 namespace {
 	typedef limen::Meshlet_T<limen::graph::mesh::Skinned, uint32_t> Meshlet;

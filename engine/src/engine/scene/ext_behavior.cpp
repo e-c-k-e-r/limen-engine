@@ -32,7 +32,7 @@
 #include <limen/ext/ext.h>
 #include <limen/ext/openvr/openvr.h>
 
-#include "../light/behavior.h"
+#include <limen/engine/light/behavior.h>
 #include "../audio/emitter/behavior.h"
 #include "../sky/camera.h"
 

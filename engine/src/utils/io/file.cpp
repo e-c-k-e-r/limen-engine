@@ -211,6 +211,26 @@ limen::stl::string limen::io::normalize( const limen::stl::string& path ) {
 
 	clean = limen::string::replace(clean, "//", "/");
 
+	// a/../b is b: a folder walked out of again is never asked for (a mount over another that has no `a`, an addon's folder, would refuse the
+	// path); a leading .. stays
+	if ( clean == ".." || clean.starts_with( "../" ) || clean.find( "/../" ) != limen::stl::string::npos || clean.ends_with( "/.." ) ) {
+		const bool absolute = clean.front() == '/', trailing = clean.back() == '/';
+		limen::stl::vector<limen::stl::string> parts;
+		size_t from = 0;
+		while ( from <= clean.size() ) {
+			size_t to = clean.find( '/', from );
+			if ( to == limen::stl::string::npos ) to = clean.size();
+			const auto part = clean.substr( from, to - from );
+			from = to + 1;
+			if ( part.empty() || part == "." ) continue;
+			if ( part == ".." && !parts.empty() && parts.back() != ".." ) parts.pop_back();
+			else if ( part != ".." || !absolute ) parts.emplace_back( part );
+		}
+		clean = absolute ? "/" : "";
+		for ( size_t i = 0; i < parts.size(); ++i ) clean += ( i ? "/" : "" ) + parts[i];
+		if ( trailing && !parts.empty() ) clean += "/";
+	}
+
 	return CACHE_QUERY(scheme + clean);
 }
 // would just use readAsBuffer and convert to string, but that's double the memory cost
