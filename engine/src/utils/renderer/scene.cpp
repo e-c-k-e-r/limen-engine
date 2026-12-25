@@ -238,7 +238,7 @@ namespace {
 				instance.objectID = shown[i]->slot;
 				instance.jointID = shown[i]->joints ? (int32_t) shown[i]->joint0 : -1;
 				if ( instance.cubemapID < 0 ) instance.cubemapID = shown[i]->probe;
-				if ( 3 <= command.indices && !shown[i]->still && stops ) {
+				if ( 3 <= command.indices && !shown[i]->still && stops && !( batch.state.view > 0.0f ) ) { // (a view model is not in the world's light)
 					batch.dynamicRows.emplace_back( row );
 					batch.dynamicTriangles.emplace_back( command.indices / 3 );
 				}

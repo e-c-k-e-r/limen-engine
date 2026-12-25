@@ -26,7 +26,7 @@ void lambert() {
 		if ( surface.material.lightmapped && lights[i].type >= 0 ) continue;
 		if ( lights[i].power <= 0.0 || lightMasked( i ) ) continue;
 		// sky is outside the world, only the sun reaches it
-		if ( surface.object.flags.x != 0 && !isDirectional( lights[i] ) ) continue;
+		if ( surface.object.flags.x == 1u && !isDirectional( lights[i] ) ) continue;
 	#endif
 		// incoming light to surface (non-const to normalize it later)
 	#if LIGHTING_IN_WORLD_SPACE

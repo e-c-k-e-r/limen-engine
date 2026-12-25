@@ -182,6 +182,10 @@ namespace ext {
 				pod::Matrix4f view, projection;
 			} worldText; // the frame's (limen::renderer::worldText)
 			struct {
+				limen::stl::vector<limen::renderer::WorldSprite> sprites;
+				pod::Matrix4f view, projection;
+			} worldSprites; // the frame's (limen::renderer::worldSprites)
+			struct {
 				limen::stl::vector<limen::renderer::DebugVertex> lines;
 				limen::stl::vector<limen::renderer::WorldGlyph> labels;
 				limen::renderer::TextureId atlas = 0;

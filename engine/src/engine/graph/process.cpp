@@ -842,7 +842,11 @@ limen::renderer::ObjectId graphdetail::addObject( limen::Object& root, const pod
 	object.color = overrides.color;
 	if ( overrides.ambient.size() == 6 ) limen::graph::setAmbient( object, overrides.ambient.data() );
 #if !LIMEN_ENV_DREAMCAST
-	if ( limen::graph::nameOf( model, index ) == "skybox" || overrides.sky ) {
+	// a view model: seen from the eye with its own field of view (its fog's start)
+	if ( const float view = limen::graph::drawDefaultsOf( root ).view; view > 0.0f && !overrides.sky && limen::graph::nameOf( model, index ) != "skybox" ) {
+		object.sky = 2;
+		object.fogStart = view * ( 3.14159265358979f / 180.0f );
+	} else if ( limen::graph::nameOf( model, index ) == "skybox" || overrides.sky ) {
 		object.sky = 1;
 		const auto& fog = overrides.fog;
 		if ( fog.enabled ) {

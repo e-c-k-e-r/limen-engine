@@ -205,7 +205,7 @@ void postProcess() {
 	fog( surface.ray, surface.fragment.rgb, surface.fragment.a );
 #endif
 	// fog by distance (a map's: Source's env_fog_controller), toward its colour from `from` to `to`, at most `most`; not the sky (the 3D sky has its own)
-	if ( ubo.settings.fog.distance.z > 0.0 && !USE_SKYBOX_ON_DIVERGENCE && surface.object.flags.x == 0 ) {
+	if ( ubo.settings.fog.distance.z > 0.0 && !USE_SKYBOX_ON_DIVERGENCE && surface.object.flags.x != 1u ) {
 		const float3 distance = ubo.settings.fog.distance;
 		const uint packed = ubo.settings.fog.distanceColor;
 		const float3 colour = float3( packed & 255u, ( packed >> 8 ) & 255u, ( packed >> 16 ) & 255u ) / 255.0;
@@ -216,7 +216,7 @@ void postProcess() {
 	if ( ( ubo.settings.fog.waterColor & 0x1000000u ) != 0u && ubo.settings.fog.waterEnd > 0.0 ) {
 		const uint packed = ubo.settings.fog.waterColor;
 		const float3 colour = max( float3( packed & 255u, ( packed >> 8 ) & 255u, ( packed >> 16 ) & 255u ) / 255.0, float3( 0.01 ) );
-		const float distance = ( USE_SKYBOX_ON_DIVERGENCE || surface.object.flags.x != 0 ) ? 1.0e4 : length( surface.position.eye );
+		const float distance = ( USE_SKYBOX_ON_DIVERGENCE || surface.object.flags.x == 1u ) ? 1.0e4 : length( surface.position.eye );
 		const float height = surface.ray.origin.y - ubo.settings.fog.waterSurface, slope = surface.ray.direction.y;
 		float from = 0.0, to = distance; // the part of the ray that is in the water
 		if ( height >= 0.0 ) from = slope < -1.0e-4 ? min( height / -slope, distance ) : distance;
@@ -411,7 +411,7 @@ void populateSurface() {
 		float4 pNDC = mul(ubo.eyes[surface.pass].previous, previousWorld);
 		float4 cNDC = mul(ubo.eyes[surface.pass].model, float4(surface.position.world, 1));
 		pixelPreviousDepth = pNDC.w;
-		pixelDepth = drawn && surface.object.flags.x == 0 ? cNDC.w : 0.0; // (none: nothing, or the sky's room, which its own eye sees)
+		pixelDepth = drawn && surface.object.flags.x != 1u ? cNDC.w : 0.0; // (none: nothing, or the sky's room, which its own eye sees)
 		pNDC /= pNDC.w;
 		cNDC /= cNDC.w;
 
@@ -453,7 +453,7 @@ void giScreenPass( uint2 at ) {
 void tileLights() {
 	const uint2 renderSize = uint2( imageSizeXY( imageColor ) );
 	const bool inside = globalInvocationID.x < renderSize.x && globalInvocationID.y < renderSize.y && !USE_SKYBOX_ON_DIVERGENCE;
-	const bool sky = inside && surface.object.flags.x != 0;
+	const bool sky = inside && surface.object.flags.x == 1u;
 	tileBuild( ( globalInvocationID.x & 15u ) | ( ( globalInvocationID.y & 15u ) << 4u ), inside && !sky, sky, !surface.material.lightmapped, surface.position.world, length( surface.position.world - surface.ray.origin ) );
 }
 #else
@@ -481,7 +481,7 @@ void directLighting() {
 	// paths already have sky and ambient, a flat ambient on top is light twice
 	bool paths = false;
 #if RT
-	paths = ubo.settings.rt.samples > 0 && ubo.settings.rt.paths > 0 && surface.object.flags.x == 0 && !USE_SKYBOX_ON_DIVERGENCE && !( surface.material.lightmapped && ubo.settings.rt.lightmapsHaveGI != 0u && max3( surface.material.transmit ) <= 0.0 );
+	paths = ubo.settings.rt.samples > 0 && ubo.settings.rt.paths > 0 && surface.object.flags.x != 1u && !USE_SKYBOX_ON_DIVERGENCE && !( surface.material.lightmapped && ubo.settings.rt.lightmapsHaveGI != 0u && max3( surface.material.transmit ) <= 0.0 );
 #endif
 	if ( !paths ) ambientLighting( probeReflected ? 1.0 - surface.material.metallic : 1.0 ); // (a metal's ambient is its reflection, its probe's when it has one)
 	surface.light.rgb += surface.material.indirect.rgb; // add indirect lighting
@@ -497,7 +497,7 @@ void directLighting() {
 
 	surface.fragment.rgb += surfaceUnlit ? unlit : surface.light.rgb;
 
-	if ( surface.object.flags.x != 0 && ( surface.object.flags.y & 0x1000000u ) != 0 ) {
+	if ( surface.object.flags.x == 1u && ( surface.object.flags.y & 0x1000000u ) != 0 ) {
 		const float fogStart = asfloat( surface.object.flags.z ), fogEnd = asfloat( surface.object.flags.w );
 		const float3 fogColor = float3( surface.object.flags.y & 255u, ( surface.object.flags.y >> 8 ) & 255u, ( surface.object.flags.y >> 16 ) & 255u ) / 255.0;
 		const float fogged = saturate( ( length( surface.position.world - ubo.eyes[surface.pass].skyEye.xyz ) - fogStart ) / max( fogEnd - fogStart, 0.0001 ) );
@@ -508,7 +508,7 @@ void directLighting() {
 void indirectLighting() {
 	probeReflected = false;
 	// sky and undrawn pixels are not in the world
-	if ( surface.object.flags.x != 0 || USE_SKYBOX_ON_DIVERGENCE ) return;
+	if ( surface.object.flags.x == 1u || USE_SKYBOX_ON_DIVERGENCE ) return;
 	GIResult gi = giSum();
 	// pixels with paths and grid get the mean of them, weighted by `rt.field`
 	bool covered = false;

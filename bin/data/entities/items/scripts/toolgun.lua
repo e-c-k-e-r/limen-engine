@@ -85,4 +85,5 @@ ent:bind( "tick", function( self )
 		if done == "pair" then done = pair( holder, prop, at ) end
 	end
 	sound( holder, done and "select" or "deny" )
+	if done then inventory.animate( ent, "fire" ) end
 end )

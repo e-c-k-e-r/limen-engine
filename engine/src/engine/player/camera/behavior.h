@@ -11,6 +11,8 @@
 
 namespace limen {
 	namespace PlayerCameraBehavior {
+		// its view kicked by degrees up, right and rolled (Source's ViewPunch: the spring's speed given twenty times it); false: no such camera
+		bool kick( limen::Object&, const pod::Vector3f& degrees );
 		// property change flags
 		enum Changes : uint32_t { LENS = 1, EYE = 2 }; // its camera's projection, its camera's mount
 		LIMEN_BEHAVIOR_DEFINE_TYPE();
@@ -58,6 +60,8 @@ namespace limen {
 			bool wasFloored = true;
 			float stairOffset = 0.0f;
 			float previousStairOffset = 0.0f;
+			// a kick (a weapon's: Source's ViewPunch), degrees up, right, rolled: a damped spring of the camera's turn back to none (DecayPunchAngle)
+			struct { pod::Vector3f angle = {}, velocity = {}, applied = {}; } punch;
 
 			// its look in a record (a save's player): its camera's turn about the body, and how far it is turned
 			void pack( limen::Object&, limen::record::Writer& );

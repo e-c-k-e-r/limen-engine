@@ -1,0 +1,12 @@
+{
+	"name": "Energy Ball",
+	// Half-Life 2's prop_combine_ball, the AR2's second trigger's: it flies on without gravity, bouncing off what it touches as fast as it came, and what has
+	// health it touches dies (DMG_DISSOLVE), for sk_weapon_ar2_alt_fire_duration (2 s); then its sound, harming nothing (its DoExplosion's shock rings only)
+	// its body as Source's client draws it: a sprite of effects/ar2_altfire1 (its frames 25 a second), its radius (10 units) across both ways; its mass 150 kg
+	"behaviors": [ "ExplosiveBehavior", "SpriteBehavior" ],
+	"metadata": {
+		"physics": { "type": "sphere", "radius": 0.254, "mass": 150, "gravity": [ 0, 0, 0 ], "inertia": false, "restitution": 1, "restitutionCombine": "max", "friction": 0, "frictionCombine": "min" },
+		"explosive": { "damage": 0, "fuse": 2, "sound": "script:NPC_CombineBall.Explosion", "strike": { "damage": 1000, "sound": "script:NPC_CombineBall.KillImpact", "bounce": "script:NPC_CombineBall.Impact" } },
+		"sprite": { "image": "valve://materials/effects/ar2_altfire1.vmt", "size": 0.508, "fps": 25 }
+	}
+}

@@ -1,0 +1,14 @@
+{
+	"name": "View",
+	// what an item is in the player's hand, seen from the eye (item.view): its model as a graph of its own, skinned, every clip of it read (a Source
+	// model's sequences), drawn over the world with its own field of view (graph.renderer.view, the item's)
+	"import": "/model.json",
+	"metadata": {
+		"graph": {
+			"exporter": { "unwrap": false },
+			"baking": { "enabled": false },
+			"renderer": { "skinned": true },
+			"valve": { "animations": true }
+		}
+	}
+}

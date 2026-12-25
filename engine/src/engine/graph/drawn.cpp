@@ -50,6 +50,7 @@ namespace {
 		state.clockwise = limen::graph::modelOf( root ).clockwise;
 		state.cull = defaults.cull;
 		state.sky = name == "skybox" || overrides.sky;
+		if ( !state.sky && defaults.view > 0.0f ) state.view = defaults.view * ( 3.14159265358979f / 180.0f );
 		const uint8_t face = overrides.face != 0xFF ? overrides.face : defaults.frontFace;
 		if ( face == limen::graph::DrawDefaults::CW ) state.clockwise = true;
 		else if ( face == limen::graph::DrawDefaults::CCW ) state.clockwise = false;
@@ -63,7 +64,7 @@ namespace {
 			const auto& material = found->second;
 			if ( material.modeCull == pod::Material::CullMode::NONE ) state.cull = limen::renderer::Cull::NONE;
 			// forward tests the world's depth; sky is seen through the sky camera
-			if ( ( material.modeAlpha == pod::Material::AlphaMode::BLEND || material.modeAlpha == pod::Material::AlphaMode::ADDITIVE ) && !state.sky ) state.forward = true;
+			if ( ( material.modeAlpha == pod::Material::AlphaMode::BLEND || material.modeAlpha == pod::Material::AlphaMode::ADDITIVE ) && !state.sky && !( state.view > 0.0f ) ) state.forward = true;
 		}
 		state.skinned = defaults.skinned;
 		state.instanced = !defaults.separate;

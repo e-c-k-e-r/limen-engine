@@ -1,0 +1,12 @@
+{
+	"name": "Grenade",
+	// Half-Life 2's npc_grenade_frag, thrown: it bounces, and explodes as its fuse runs out (GRENADE_TIMER 3 s, sk_plr_dmg_fraggrenade, sk_fraggrenade_radius 250 units)
+	"import": "/model.json",
+	"behaviors": [ "ExplosiveBehavior" ],
+	"assets": [ "valve://models/weapons/w_npcnade.mdl" ],
+	"metadata": {
+		"physics": { "type": "sphere", "radius": 0.08, "mass": 1, "restitution": 0.3 },
+		"explosive": { "flash": 200, "sprite": { "image": "valve://materials/sprites/zerogxplode.vmt", "size": 4.5, "seconds": 1.2 }, "damage": 125, "radius": 6.35, "fuse": 3, "sound": "script:BaseGrenade.Explode" },
+		"graph": { "key": "valve://models/weapons/w_npcnade.mdl", "exporter": { "unwrap": false }, "baking": { "enabled": false } }
+	}
+}

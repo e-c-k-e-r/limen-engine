@@ -24,6 +24,7 @@ const limen::property::Table& limen::graph::DrawDefaults::properties() {
 		LIMEN_PROPERTY( skinned, "graph.renderer.skinned", "skinned (animated)" ).effects( REDRAW | SKIN | WAKE ),
 		LIMEN_PROPERTY( separate, "graph.renderer.separate", "draw each mesh alone, not instanced" ).effects( REDRAW ),
 		LIMEN_PROPERTY( render, "graph.renderer.render", "draw its meshes" ).effects( REDRAW ),
+		LIMEN_PROPERTY( view, "graph.renderer.view", "a view model's field of view, degrees: drawn from the eye over everything; 0 none" ).min( 0 ).effects( REDRAW ),
 		LIMEN_PROPERTY( shaders.vertex, "graph.shaders.vertex", "vertex shader (skinned./instanced. prefixed)" ).effects( REDRAW ).file(),
 		LIMEN_PROPERTY( shaders.geometry, "graph.shaders.geometry", "geometry shader; none = off" ).effects( REDRAW ).file(),
 		LIMEN_PROPERTY( shaders.fragment, "graph.shaders.fragment", "fragment shader; none = deferred's (forward's if blended)" ).effects( REDRAW ).file(),

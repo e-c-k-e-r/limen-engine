@@ -1411,6 +1411,52 @@ void ext::pvr::encodeWorld( State& s, const View* view, Frame& frame ) {
 		}
 	}
 
+	// pictures in the world (limen::effect), translucent: a header for each run of one texture, blend and depth; added ones by their colour
+	// (premultiplied by its alpha, the texel's not read), darkening ones twice the texel times what is behind (Source's DecalModulate)
+	const auto& sprites = s.worldSprites;
+	if ( !sprites.sprites.empty() ) {
+		using Sprite = limen::renderer::WorldSprite;
+		const pod::Matrix4f clip = limen::matrix::multiply( sprites.projection, sprites.view );
+		auto& out = frame.lists[(uint8_t) List::TR];
+		Pass pass;
+		pass.list = List::TR;
+		const Sprite* run = NULL;
+		for ( const auto& sprite : sprites.sprites ) {
+			const auto* texture = s.textures.get( sprite.texture );
+			if ( !texture || texture->memory == vram::NONE ) continue;
+			if ( !run || run->texture != sprite.texture || run->blend != sprite.blend || run->depth != sprite.depth ) {
+				run = &sprite;
+				HeaderDesc desc;
+				desc.list = List::TR;
+				desc.depth = sprite.depth ? Depth::GEQUAL : Depth::ALWAYS;
+				desc.depthWrite = false;
+				desc.alpha = true;
+				Shading shading = Shading::MODULATE_ALPHA;
+				if ( sprite.blend == Sprite::ADDITIVE ) { desc.source = Blend::ONE; desc.destination = Blend::ONE; shading = Shading::MODULATE; }
+				else if ( sprite.blend == Sprite::MODULATE ) { desc.source = Blend::OTHER_COLOR; desc.destination = Blend::OTHER_COLOR; shading = Shading::MODULATE; }
+				else { desc.source = Blend::SOURCE_ALPHA; desc.destination = Blend::INVERSE_SOURCE_ALPHA; }
+				::sample( desc, *texture, shading );
+				pass.header = compile( desc );
+				*out.grow( 1 ) = Parameter( pass.header );
+				++s.counts.headers;
+			}
+			pod::Vector4f c = sprite.color;
+			if ( sprite.blend == Sprite::ADDITIVE ) c = { c.x * c.w, c.y * c.w, c.z * c.w, 1.0f };
+			else if ( sprite.blend == Sprite::MODULATE ) c = { 1, 1, 1, 1 };
+			// one added brighter than white (a muzzle's flash, x3): as many quads as it takes, each a share (a vertex colour is at most 1)
+			const int passes = sprite.blend == Sprite::ADDITIVE ? std::clamp<int>( (int) std::ceil( std::max( { c.x, c.y, c.z } ) ), 1, 4 ) : 1;
+			for ( int k = 0; k < 3; ++k ) c[k] = std::clamp( c[k] / (float) passes, 0.0f, 1.0f );
+			c.w = std::clamp( c.w, 0.0f, 1.0f );
+			const uint32_t argb = ::argbOf( c );
+			const auto& uv = sprite.uv;
+			const Corner corners[4] = {
+				{ sprite.corners[0], { uv.x, uv.w }, argb }, { sprite.corners[1], { uv.x, uv.y }, argb },
+				{ sprite.corners[2], { uv.z, uv.y }, argb }, { sprite.corners[3], { uv.z, uv.w }, argb },
+			};
+			for ( int p = 0; p < passes; ++p ) s.counts.vertices += ::quad( out, pass, clip, corners, screen );
+		}
+	}
+
 	const auto& debug = s.debug;
 	if ( ( debug.lines.empty() && debug.labels.empty() ) || !view || view->camera.count == 0 ) return;
 	const pod::Matrix4f clip = limen::matrix::multiply( view->camera.eyes[0].projection, view->camera.eyes[0].view );
@@ -1551,7 +1597,7 @@ void ext::pvr::encode( State& s, const View& view, Frame& frame ) {
 	blobs.clear();
 	const bool blobbing = shadowsMode == S::BLOB && ::blobTexture( s, frame.shadowScale );
 	if ( blobbing || projecting ) s.drawables.each( [&]( uint32_t, Drawable& d ) {
-		if ( d.scene != view.scene || d.state.sky || d.state.cull == limen::renderer::Cull::BOTH ) return;
+		if ( d.scene != view.scene || d.state.sky || d.state.view > 0.0f || d.state.cull == limen::renderer::Cull::BOTH ) return;
 		auto* held = s.meshes.get( d.mesh );
 		if ( !held || !held->mesh || held->mesh->indirect.count == 0 ) return;
 		const limen::Mesh& mesh = *held->mesh;
@@ -1600,12 +1646,20 @@ void ext::pvr::encode( State& s, const View& view, Frame& frame ) {
 		if ( d.commands.size() < mesh.indirect.count ) return; // not laid out yet
 		const auto* commands = d.commands.data();
 		const auto& eye = view.camera.eyes[0];
-		const pod::Matrix4f viewProjection = limen::matrix::multiply( eye.projection, d.state.sky ? view.camera.sky[0] : eye.view );
+		pod::Matrix4f lens = eye.projection;
+		// a view model: the eye's projection narrowed to its own field of view, its near nearer, its 1/w scaled up in front of everything
+		if ( d.state.view > 0.0f ) {
+			const float k = ( 1.0f / std::tan( 0.5f * d.state.view ) ) / std::max( 1.0e-6f, std::abs( lens(1,1) ) );
+			for ( int r = 0; r < 4; ++r ) { lens(r,0) *= k; lens(r,1) *= k; }
+			if ( lens(2,2) == 1.0f ) lens(2,3) = -2.0f * 0.01f; // (an infinite one's near, 1 cm)
+		}
+		const pod::Matrix4f viewProjection = limen::matrix::multiply( lens, d.state.sky ? view.camera.sky[0] : eye.view );
 		const Cull cull = ::cullOf( d.state );
 		const bool fogged = ( underwater || distant ) && !d.state.sky, hued = underwater && !d.state.sky; // (by the table; in the water's hue)
 		// a map's sky geometry (seen by the sky's camera) behind the world and in front of the sky's cube: its 1/w scaled down as the cube's is, less
 		Screen placed = screen;
 		if ( d.state.sky ) placed.depth = 1.0e-3f;
+		else if ( d.state.view > 0.0f ) placed.depth = 100.0f; // (a view model: nearer than the world's near plane, 1/w 10)
 		if ( held->reached.size() != mesh.indirect.count ) held->reached.assign( mesh.indirect.count, ~0u );
 		// what skins it, when an instance of it has joints (the mesh's positions, joints and weights)
 		auto& skinning = held->skinning;

@@ -550,11 +550,18 @@ uint4 uvec2_16x4( uint2 i ) {
 #if BUFFER_REFERENCE && DEFERRED_SAMPLING
 
 #if BARYCENTRIC_CALCULATE
-// where a sky pixel is: ray from the sky's camera against its triangle's plane, depth is cleared for it
+// where a pixel of what is not seen as the world is, its depth not the world's: a ray against its triangle's plane, from the sky's camera for the sky's room
+// (depth is cleared for it), from the eye with its own field of view for a view model (its depth a band of its own)
 float3 skyPoint( float2 ndc, float3 a, float3 n ) {
 	const float4 eyeNear = mul( ubo.eyes[surface.pass].iProjection, float4( ndc, 0.5, 1.0 ) );
-	const float3 direction = normalize( mul( (float3x3) ubo.eyes[surface.pass].iView, normalize( (eyeNear / eyeNear.w).xyz ) ) );
-	const float3 origin = ubo.eyes[surface.pass].skyEye.xyz;
+	float3 toward = normalize( (eyeNear / eyeNear.w).xyz );
+	float3 origin = ubo.eyes[surface.pass].skyEye.xyz;
+	if ( surface.object.flags.x == 2u ) {
+		toward.xy /= ( 1.0 / tan( 0.5 * asfloat( surface.object.flags.z ) ) ) / abs( ubo.eyes[surface.pass].projection[1][1] );
+		toward = normalize( toward );
+		origin = ubo.eyes[surface.pass].eyePos.xyz;
+	}
+	const float3 direction = normalize( mul( (float3x3) ubo.eyes[surface.pass].iView, toward ) );
 	const float facing = dot( direction, n );
 	return origin + direction * ( abs( facing ) > 1.0e-6 ? dot( a - origin, n ) / facing : 0.0 );
 }
@@ -698,10 +705,11 @@ void populateSurface( InstanceAddresses instanceAddresses, uint3 indices ) {
 	surface.previousPosition = tri.vertex.position;
 #if BARYCENTRIC_CALCULATE
 	if ( surface.object.flags.x != 0 ) {
-		const float3 skyOrigin = ubo.eyes[surface.pass].skyEye.xyz;
+		const float3 skyOrigin = surface.object.flags.x == 2u ? ubo.eyes[surface.pass].eyePos.xyz : ubo.eyes[surface.pass].skyEye.xyz; // (a view model's eye is the eye)
 		surface.position.world = mul( surface.object.model, float4( tri.vertex.position, 1.0 ) ).xyz;
 		surface.position.eye = mul( (float3x3) ubo.eyes[surface.pass].view, surface.position.world - skyOrigin );
 		surface.ray.origin = skyOrigin;
+		if ( surface.object.flags.x == 2u ) surface.ray.direction = normalize( surface.position.world - skyOrigin );
 	}
 #endif
 #if SKIN_VERTICES

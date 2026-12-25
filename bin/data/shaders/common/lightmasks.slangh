@@ -36,7 +36,9 @@ uint giLightMaskOfVoxel( uint voxelIndex ) {
 static bool lightMaskPrepared = false;
 void lightMaskPrepare() {
 	lightMaskBase = LIGHT_NO_MASK;
-	if ( !surface.material.lightmapped && surface.object.flags.x == 0 && giStaticPresent() ) lightMaskBase = giLightMaskAt( surface.position.world + surface.normal.world * ( giStaticVoxelSize() * 0.75 ) );
+	// (a view model's are the eye's, where it is held from, a voxel back from what it looks at: what of it reaches past the eye, into a wall or a portal
+	// before it, is not in there)
+	if ( !surface.material.lightmapped && surface.object.flags.x != 1u && giStaticPresent() ) lightMaskBase = giLightMaskAt( surface.object.flags.x == 2u ? surface.ray.origin - surface.ray.direction * giStaticVoxelSize() : surface.position.world + surface.normal.world * ( giStaticVoxelSize() * 0.75 ) );
 	lightMaskPrepared = true;
 }
 #else

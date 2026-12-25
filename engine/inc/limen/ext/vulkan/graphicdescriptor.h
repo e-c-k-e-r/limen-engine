@@ -54,6 +54,7 @@ namespace ext {
 		// to-do: port the rest
 			struct {
 				bool enabled = true;
+				bool own = false; // these factors over its render target's attachment's (a sprite that multiplies what is behind)
 				VkBlendFactor			srcColorBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA;
 				VkBlendFactor			dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
 				VkBlendOp				colorBlendOp = VK_BLEND_OP_ADD;

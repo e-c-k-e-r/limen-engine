@@ -23,6 +23,7 @@
 #include <limen/utils/string/base64.h>
 #include <limen/ext/valve/water.h>
 #include <limen/ext/valve/classes.h>
+#include <limen/ext/valve/items.h>
 #include <limen/engine/ext.h>
 #include <limen/utils/memory/unordered_set.h>
 #include <limen/utils/memory/memcpy.h>
@@ -2317,7 +2318,8 @@ namespace impl {
 				builder.orientation( limen::quaternion::euler( pyr ) );
 			}
 
-			// parse model
+			// parse model: a weapon's or an item's its own (ext::valve::describeItem)
+			if ( entity.text( "model" ).empty() ) if ( const auto world = ext::valve::itemModel( classname ); !world.empty() ) entity.keys["model"] = world;
 			auto model = entity.text( "model" );
 			if ( classname == "hostage_entity" ) model.clear();
 			if ( classname.starts_with( "prop_dynamic" ) && !entity.text( "DefaultAnim" ).empty() ) model.clear(); // an animated prop imports its model on its own, see describeEntity

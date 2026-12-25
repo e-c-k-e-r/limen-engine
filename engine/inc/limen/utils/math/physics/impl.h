@@ -62,6 +62,7 @@ namespace limen {
 		void LIMEN_API applyForce( pod::PhysicsBody& body, const pod::Vector3f& force );
 		void LIMEN_API applyForceAtPoint( pod::PhysicsBody& body, const pod::Vector3f& force, const pod::Vector3f& point );
 		void LIMEN_API applyImpulse( pod::PhysicsBody& body, const pod::Vector3f& impulse );
+		void LIMEN_API applyImpulseAtPoint( pod::PhysicsBody& body, const pod::Vector3f& impulse, const pod::Vector3f& point ); // turns it too, about its centre of mass
 		void LIMEN_API applyTorque( pod::PhysicsBody& body, const pod::Vector3f& torque );
 
 		// frozen body: not simulated, nothing wakes it, others stop against it

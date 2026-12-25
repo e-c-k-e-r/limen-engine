@@ -147,7 +147,7 @@ float shadowFactor( Light light, float def ) {
 #if RT
 	return shadowFactorRT( light, def );
 #else
-	if ( surface.object.flags.x != 0 ) return 1.0;
+	if ( surface.object.flags.x == 1u ) return 1.0;
 	if ( light.typeMap != 0 ) {
 		// (a map not drawn yet has no place in the table, -1, and is not read: as a 2D one)
 		if ( light.typeMap == 1 ? ( light.indexMap < 0 || light.indexMap >= int(CUBEMAPS) ) : !validTextureIndex( light.indexMap ) ) return giShadow( light, def );

@@ -128,6 +128,21 @@ namespace limen {
 			const pod::Matrix4f& projection;
 		};
 
+		// pictures in the world, a frame's worth (limen::effect: explosions, decals, tracers): quads of a texture in the forward pass, corners in the world
+		struct LIMEN_API WorldSprite {
+			pod::Vector3f corners[4]; // its quad's, in order round it
+			pod::Vector4f uv = { 0, 0, 1, 1 }; // its texture's: top left, bottom right
+			pod::Vector4f color = { 1, 1, 1, 1 };
+			TextureId texture = 0;
+			enum Blend : uint8_t { ALPHA, ADDITIVE, MODULATE } blend = ALPHA; // over what is behind by its alpha; added to it (light, fire); darkening it as its texel is below grey (Source's DecalModulate)
+			bool depth = true; // hidden behind what is in front of it
+		};
+		struct LIMEN_API WorldSprites {
+			const limen::stl::vector<WorldSprite>& sprites;
+			const pod::Matrix4f& view; // the eye's
+			const pod::Matrix4f& projection;
+		};
+
 		// debug lines and labels in the world, a frame's worth (limen::debug: the physics' shapes, drawLine, drawText)
 		struct LIMEN_API DebugVertex {
 			pod::Vector3f position;
@@ -278,6 +293,7 @@ namespace limen {
 			Cull cull = Cull::BACK;
 			bool clockwise = true; // its front faces wind clockwise
 			bool sky = false; // a map's sky geometry: drawn behind everything
+			float view = 0.0f; // a view model's field of view, radians up and down: drawn from the eye over everything, with its own; 0 none
 			bool forward = false; // blended: the forward pass
 			bool skinned = false;
 			bool instanced = false;
@@ -330,6 +346,7 @@ namespace limen {
 			void (*overlay)( const Overlay& ) = NULL;
 			void (*worldText)( const WorldText& ) = NULL;
 			void (*debug)( const Debug& ) = NULL;
+			void (*worldSprites)( const WorldSprites& ) = NULL; // (none: not drawn)
 
 			// views
 			ViewId (*createView)( const ViewDesc& ) = NULL;
@@ -401,6 +418,7 @@ namespace limen {
 		inline void overlay( const Overlay& frame ) { backend->overlay( frame ); }
 		inline void worldText( const WorldText& frame ) { backend->worldText( frame ); }
 		inline void debug( const Debug& frame ) { backend->debug( frame ); }
+		inline void worldSprites( const WorldSprites& frame ) { if ( backend->worldSprites ) backend->worldSprites( frame ); }
 
 		inline ViewId createView( const ViewDesc& desc ) { return backend->createView( desc ); }
 		inline void destroyView( ViewId view ) { if ( view ) backend->destroyView( view ); }

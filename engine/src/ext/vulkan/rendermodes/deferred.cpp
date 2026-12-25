@@ -1395,6 +1395,21 @@ void ext::vulkan::DeferredRenderMode::createCommandBuffers( const limen::stl::ve
 						device->LIMEN_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, FMT_FORMAT("graphic[{}]", currentDraw) );
 						graphic->record( commandBuffer, descriptor, 0, currentDraw++, frame );
 					}
+					// view models last, in a band of depth of their own nearest the eye: over everything, never into a wall
+					static constexpr float VIEW_DEPTH = 0.01f;
+					VkViewport viewViewport = viewport;
+					if ( skyBand ) viewViewport.minDepth = 1.0f - VIEW_DEPTH; else viewViewport.maxDepth = VIEW_DEPTH;
+					bool viewed = false;
+					for ( auto graphic : graphics ) {
+						if ( graphic->descriptor.renderMode != this->getName() ) continue;
+						if ( graphic->descriptor.renderTarget != 0 ) continue;
+						if ( graphic->descriptor.aux != 2 ) continue;
+						if ( !viewed ) { vkCmdSetViewport(commandBuffer, 0, 1, &viewViewport); viewed = true; }
+						ext::vulkan::GraphicDescriptor descriptor = bindGraphicDescriptor(graphic->descriptor, currentSubpass);
+						device->LIMEN_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, FMT_FORMAT("graphic[view][{}]", currentDraw) );
+						graphic->record( commandBuffer, descriptor, 0, currentDraw++, frame );
+					}
+					if ( viewed ) vkCmdSetViewport(commandBuffer, 0, 1, &viewport);
 				}
 			device->LIMEN_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::END, "renderPass[end]" );
 			vkCmdEndRenderPass(commandBuffer);

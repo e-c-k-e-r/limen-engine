@@ -356,6 +356,11 @@ namespace {
 			std::lock_guard<std::mutex> lock( s.mutex );
 			s.debug.lines = frame.lines; s.debug.labels = frame.labels; s.debug.atlas = frame.atlas; s.debug.depth = frame.depth; s.debug.width = frame.width;
 		},
+		.worldSprites = []( const limen::renderer::WorldSprites& frame ) {
+			auto& s = state();
+			std::lock_guard<std::mutex> lock( s.mutex );
+			s.worldSprites.sprites = frame.sprites; s.worldSprites.view = frame.view; s.worldSprites.projection = frame.projection;
+		},
 		.createView = ext::pvr::createView,
 		.destroyView = ext::pvr::destroyView,
 		.setScale = []( limen::renderer::ViewId, float ) {},

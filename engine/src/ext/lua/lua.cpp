@@ -1,5 +1,7 @@
 #include <limen/engine/editor/editor.h>
 #include <limen/engine/inventory/inventory.h>
+#include <limen/engine/inventory/weapon.h>
+#include <limen/engine/effect/effect.h>
 #include <limen/utils/debug/profile.h>
 #include <limen/ext/lua/lua.h>
 
@@ -244,6 +246,32 @@ namespace binds {
 		limen::stl::vector<limen::Object*> items( limen::Object& holder ) { return limen::inventory::items( holder ); }
 		limen::Object* holder( limen::Object& item ) { return limen::inventory::holderOf( item ); }
 		limen::stl::string name( limen::Object& item ) { return limen::inventory::nameOf( item ); }
+		uint32_t count( limen::Object& holder, const limen::stl::string& kind ) { return limen::inventory::count( holder, kind ); }
+		uint32_t add( limen::Object& holder, const limen::stl::string& kind, uint32_t n ) { return limen::inventory::add( holder, kind, n ); }
+		uint32_t spend( limen::Object& holder, const limen::stl::string& kind, uint32_t n ) { return limen::inventory::spend( holder, kind, n ); }
+		bool animate( limen::Object& item, const limen::stl::string& what ) { return limen::inventory::animate( item, what ); }
+		// where its shots leave its view model, as the eye sees it; nil none
+		sol::optional<pod::Vector3f> muzzle( limen::Object& item ) { pod::Vector3f at; if ( limen::inventory::muzzle( item, at ) ) return at; return sol::nullopt; }
+	}
+	// pictures in the world for a while (limen::effect): blend "alpha", "additive" or "modulate"; a normal lays it on a surface
+	namespace effect {
+		void add( const limen::stl::string& image, const pod::Vector3f& at, float size, float seconds, sol::optional<limen::stl::string> blend, sol::optional<pod::Vector3f> normal ) {
+			limen::effect::Sprite sprite;
+			sprite.image = image; sprite.at = at; sprite.size = size; sprite.seconds = seconds;
+			const auto way = blend.value_or( "alpha" );
+			sprite.blend = way == "additive" ? 1 : way == "modulate" ? 2 : 0;
+			if ( normal ) sprite.normal = *normal;
+			limen::effect::add( sprite );
+		}
+		void streak( const pod::Vector3f& from, const pod::Vector3f& to, const limen::stl::string& image, float width, float seconds ) { limen::effect::streak( from, to, image, width, { 1, 1, 1, 1 }, seconds ); }
+	}
+	// a weapon's triggers, 1 and 2 as Lua counts; its clip (-1 none) and its holder's ammo for it
+	namespace weapon {
+		void trigger( limen::Object& weapon, uint32_t which, bool down ) { limen::weapon::trigger( weapon, which > 1 ? 1 : 0, down ); }
+		bool reload( limen::Object& weapon ) { return limen::weapon::reload( weapon ); }
+		int32_t clip( limen::Object& weapon, sol::optional<uint32_t> which ) { return limen::weapon::clip( weapon, which && *which > 1 ? 1 : 0 ); }
+		uint32_t ammo( limen::Object& weapon, sol::optional<uint32_t> which ) { return limen::weapon::ammo( weapon, which && *which > 1 ? 1 : 0 ); }
+		bool is( limen::Object& weapon ) { return limen::weapon::is( weapon ); }
 	}
 	namespace entities {
 		limen::Object* get( const uint& uid ) { auto* found = limen::Entity::globalFindByUid( uid ); return found ? &found->as<limen::Object>() : NULL; } // nil when there is none
@@ -669,6 +697,26 @@ void ext::lua::initialize() {
 		ext::lua::native::set<&::binds::inventory::items>( inventory, "items" );
 		ext::lua::native::set<&::binds::inventory::holder>( inventory, "holder" );
 		ext::lua::native::set<&::binds::inventory::name>( inventory, "name" );
+		ext::lua::native::set<&::binds::inventory::count>( inventory, "count" );
+		ext::lua::native::set<&::binds::inventory::add>( inventory, "add" );
+		ext::lua::native::set<&::binds::inventory::spend>( inventory, "spend" );
+		ext::lua::native::set<&::binds::inventory::animate>( inventory, "animate" );
+		ext::lua::native::set<&::binds::inventory::muzzle>( inventory, "muzzle" );
+	}
+	// `effect` table: pictures in the world (limen::effect)
+	{
+		auto effect = state["effect"].get_or_create<sol::table>();
+		ext::lua::native::set<&::binds::effect::add>( effect, "add" );
+		ext::lua::native::set<&::binds::effect::streak>( effect, "streak" );
+	}
+	// `weapon` table: what shoots (limen::weapon)
+	{
+		auto weapon = state["weapon"].get_or_create<sol::table>();
+		ext::lua::native::set<&::binds::weapon::trigger>( weapon, "trigger" );
+		ext::lua::native::set<&::binds::weapon::reload>( weapon, "reload" );
+		ext::lua::native::set<&::binds::weapon::clip>( weapon, "clip" );
+		ext::lua::native::set<&::binds::weapon::ammo>( weapon, "ammo" );
+		ext::lua::native::set<&::binds::weapon::is>( weapon, "is" );
 	}
 	// `inputs` table
 	{

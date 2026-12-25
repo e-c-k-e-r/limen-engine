@@ -695,6 +695,7 @@ namespace {
 		.overlay = ext::opengl::overlay,
 		.worldText = ext::opengl::worldText,
 		.debug = ext::opengl::debug,
+		.worldSprites = ext::opengl::worldSprites,
 		.createView = ext::opengl::createView,
 		.destroyView = ext::opengl::destroyView,
 		.setScale = ext::opengl::setScale,

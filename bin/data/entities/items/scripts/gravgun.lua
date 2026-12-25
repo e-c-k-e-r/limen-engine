@@ -28,12 +28,13 @@ ent:bind( "tick", function( self )
 	if inputs.action( "attack" ) then
 		if timers.fire:elapsed() <= 0.5 then return end
 		timers.fire:reset()
-		if carried ~= 0 then holder:callHook( "player:Throw.%UID%", { force = 50 } ) return end
+		if carried ~= 0 then holder:callHook( "player:Throw.%UID%", { force = 50 } ) inventory.animate( ent, "fire" ) return end
 		local prop = aimed( holder, eye, reach.punt )
 		if not prop then return end
 		local physics = prop:getComponent( "PhysicsBody" )
 		physics:applyImpulse( forward * physics:getMass() * 20 )
 		sound( holder, "phys_launch" .. math.random( 1, 4 ) )
+		inventory.animate( ent, "fire" )
 	elseif carried == 0 and inputs.action( "attack2" ) then
 		local prop = aimed( holder, eye, reach.pull )
 		if not prop then return end
@@ -43,6 +44,7 @@ ent:bind( "tick", function( self )
 		if prop:property( "holdable" ) and distanceSquared <= catch * catch then
 			holder:callHook( "player:Carry.%UID%", { uid = prop:uid() } )
 			sound( holder, "select" )
+			inventory.animate( ent, "fire2" )
 		else
 			-- (pulled on, it went faster the nearer it came, past the player and away)
 			physics:applyImpulse( forward * -physics:getMass() * 500 / distanceSquared )

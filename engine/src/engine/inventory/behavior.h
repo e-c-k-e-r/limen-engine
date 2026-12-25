@@ -6,6 +6,7 @@
 #include <limen/engine/scene/scene.h>
 #include <limen/engine/property/property.h>
 #include <limen/engine/inventory/inventory.h>
+#include <limen/engine/damage/damage.h>
 
 namespace limen { namespace record { class Writer; class Reader; } }
 
@@ -23,17 +24,36 @@ namespace limen {
 			uint32_t stack = 1; // most in one: one of its kind given where one has room is added to it
 			limen::stl::string kind; // what stacks with it; its name when empty
 			bool take = true; // a use takes it, by one that takes
+			bool touch = false; // touching it takes it, by one that takes (Source's weapons and ammo)
+			uint32_t most = 0; // the most of its kind one holds (Source's ammo): what is past it is lost as it is taken, none taken at the most; 0 no limit
+			bool unique = false; // one of its kind is all one holds: another is not taken (a tool)
+			float heal = 0.0f; // health given to who takes it, and it is gone (a health kit): none taken at full health
+			float armor = 0.0f; // armour given likewise, up to the most the taker holds (a battery)
 			bool keep = false; // never let go (the player's tools): not dropped, not given on
 			bool stowed = false; // in something from its start (Dark's contained): out of the world until what holds it takes it
+			// what it is in hand, seen from the player's eye (a view model): drawn over the world with its own field of view, its clips played as it is used
+			struct {
+				limen::stl::string model; // none: nothing shown
+				limen::stl::string prefab = "/view.json"; // what it is made from under its model
+				float fov = 0.0f; // its field of view, degrees up and down as the camera's; 0 the eye's
+				pod::Vector3f offset = {}; // from the eye, metres: right, up, forward
+				// its clips by what it does (idle, draw, fire, fire2, empty, reload, hit, miss), one of them picked; a name without one plays the clip of that name
+				limen::stl::unordered_map<limen::stl::string, limen::stl::vector<limen::stl::string>> animations;
+				struct { limen::stl::string node; pod::Vector3f offset = {}; } muzzle; // where its shots leave it: a node of its model, a place from it; none none
+			} view;
 
 			// runtime state, not properties
 			struct {
 				size_t holder = 0;
 				bool out = false; // out of the world (its draws hidden, its body out of collisions and frozen)
 				bool hand = false; // in its holder's hand: thawed
+				bool froze = false; // it froze itself (stowed): only that is undone, not a freeze of another's (a region's far from the player)
 				uint32_t category = 0; // its body's collision category before it was stowed
 				bool categorized = false;
 				float reach = 0.0f; // how far its body reached from its middle as it was stowed (what is let out is clear of the eye by it)
+				size_t view = 0; // its view model's entity, while in the player's hand
+				limen::stl::string pending; // what its view is to play once its model is in
+				struct { double last = -1.0, bob = 0.0; pod::Vector3f facing = {}; } sway; // its view's lag behind the eye and its bob
 			} run;
 			static const limen::property::Table& properties();
 			void pack( limen::Object&, limen::record::Writer& );
@@ -43,6 +63,88 @@ namespace limen {
 		bool settle( limen::Object& );
 		// what it stacks with
 		const limen::stl::string& kindOf( limen::Object& );
+		// its view model made, in front of `holder`'s eye (the player's, as it is taken in hand), or gone (NULL)
+		void view( limen::Object&, limen::Object* holder );
+	}
+
+	// an item that shoots, strikes or throws while in hand: its trigger (its holder's attack and attack2, or limen::weapon::trigger), its clip and its
+	// holder's ammo (items of a kind), reloads; Source's weapons' numbers by default (metres, seconds)
+	namespace WeaponBehavior {
+		enum Kind : uint8_t { NONE, HITSCAN, PROJECTILE, MELEE, THROWN };
+		// a trigger's: what it does as it is pulled
+		struct LIMEN_API Fire {
+			uint8_t kind = NONE;
+			float damage = 0.0f; // a bullet's or a strike's (a projectile's is its own)
+			uint32_t hurts = limen::damage::BULLET; // its damage's kinds (limen::damage bits)
+			uint32_t bullets = 1; // a shot's (a shotgun's pellets)
+			float spread = 0.0f; // degrees across the cone they leave in (Source's VECTOR_CONE_nDEGREES)
+			float range = 1440.0f; // metres a bullet goes, a strike reaches (Source's 56756 units)
+			float rate = 0.5f; // seconds from a shot to the next
+			float tap = 0.0f; // seconds from a shot to one pressed for again, when sooner than `rate` (the pistol's); 0 none
+			bool automatic = false; // held, it fires again
+			float impulse = 0.0f; // N s a bullet pushes what it hits (Source's BULLET_IMPULSE); a strike's pushes as its damage
+			limen::stl::string ammo; // the kind of item it uses; none: it needs none
+			uint32_t uses = 1; // ammo a shot
+			int32_t clip = -1; // rounds a clip holds; -1 none, it uses its holder's ammo as it fires
+			bool shares = false; // it fires from the first trigger's clip (a shotgun's second barrel)
+			uint32_t brings = 0; // rounds its first holder is given as ammo (Source's default_clip of one without a clip: a grenade)
+			uint32_t most = 0; // the most of its ammo one holds (Source's sk_max_*), for the ammo it gives; 0 no limit
+			limen::stl::string projectile; // PROJECTILE and THROWN: a description launched
+			float speed = 0.0f; // its speed, m/s
+			limen::stl::string sound; // a shot's; a strike's that misses
+			limen::stl::string hit; // a strike's that hits
+			limen::stl::string animation; // its view model's (`fire`)
+			// its holder's view thrown a shot (degrees up, right, rolled; Source's ViewPunch): between min and max, and as it is held `climb` more up
+			// (a third of it across, an eighth rolled, either way) by `climbs` seconds of it (a machine gun's)
+			struct { pod::Vector3f min = {}, max = {}; float climb = 0.0f, climbs = 0.0f; } kick;
+			float flash = 0.0f; // its muzzle's light at a shot (Source's dlight), its power; 0 none
+			// its muzzle's flash at a shot: one of these pictures there, `size` metres across (as its view model is drawn), for a frame or so; none none
+			struct { limen::stl::vector<limen::stl::string> images; float size = 0.1f; } muzzle;
+			// once its shot's animation is done (`delay` seconds): its view plays this, and this sound (the shotgun's pump)
+			struct { limen::stl::string animation, sound; float delay = 0.0f; } after;
+			// before its shot: `delay` seconds from the pull, and this sound and its view's animation then (the AR2's energy ball's charge); 0 none
+			struct { limen::stl::string animation, sound; float delay = 0.0f; } charge;
+			// a bullet's or a strike's mark where it hits what does not move: one of its surface's pictures (`default`: any other's), `size` metres across
+			limen::stl::unordered_map<limen::stl::string, limen::stl::vector<limen::stl::string>> decals;
+			float decal = 0.12f;
+			limen::stl::string tracer; // a streak from the muzzle to where a bullet goes, a picture; none: none
+			uint32_t tracers = 1; // every how many bullets has one
+		};
+		LIMEN_BEHAVIOR_DEFINE_TYPE();
+		EXT_BEHAVIOR_DEFINE_TRAITS();
+		EXT_BEHAVIOR_DEFINE_FUNCTIONS();
+		LIMEN_BEHAVIOR_DEFINE_STATE(
+			Fire primary, secondary;
+			float reload = 1.5f; // seconds a reload takes; one round's when `single`
+			bool single = false; // it loads a round at a time (a shotgun's)
+			float reloadStart = 0.0f, reloadEnd = 0.0f; // one that loads a round at a time: seconds before its first round, after its last (its view's `reload start`, `reload end`)
+			float deploy = 0.5f; // seconds from being taken in hand until it fires
+			struct { limen::stl::string empty, reload, deploy; } sounds; // as its trigger is pulled with nothing to fire; reloading; taken in hand
+
+			// runtime state, not properties
+			struct {
+				int32_t clip[2] = { -1, -1 }; // rounds in its clips; -1 unfilled (full as it starts)
+				double next = 0.0; // when it fires again
+				double loaded = 0.0; // when its reload is done; 0 none
+				bool down[2] = { false, false }; // its triggers held
+				bool was[2] = { false, false }; // as they were at its last tick
+				double since[2] = { 0.0, 0.0 }; // when each was pulled
+				double after = 0.0; uint32_t afterOf = 0; // when its last shot's after comes, of which trigger; 0 none
+				double charged = 0.0; uint32_t chargeOf = 0; // when a charged shot goes, of which trigger; 0 none
+				bool reloading = false; // one that loads a round at a time is in its reload (its start played)
+				uint32_t bullets = 0; // fired, for its tracers
+				bool dry[2] = { false, false }; // pulled with nothing to fire: once a pull
+				bool reloadHeld = false;
+				bool hand = false; // in hand as it last ticked
+				bool brought = false; // what it brings was given
+			} run;
+			static const limen::property::Table& properties();
+			void pack( limen::Object&, limen::record::Writer& );
+			void unpack( limen::Object&, limen::record::Reader& );
+		);
+		// it is being taken: a weapon of a kind its holder has gives its rounds as ammo and is gone (1), or is not taken when none could be (-1, Source's);
+		// else (0) its first holder is given the rounds it brings
+		int taken( limen::Object& holder, limen::Object& item );
 	}
 
 	// what an entity holds: what it starts with, what it takes, what it gives (a chest), what falls where it dies

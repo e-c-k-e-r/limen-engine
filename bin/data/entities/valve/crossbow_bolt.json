@@ -1,0 +1,12 @@
+{
+	"name": "Bolt",
+	// Half-Life 2's crossbow_bolt: nearly straight on (a twentieth of gravity), what it touches hurt (sk_plr_dmg_crossbow), not an explosion: the hit's reach is its own
+	"import": "/model.json",
+	"behaviors": [ "ExplosiveBehavior" ],
+	"assets": [ "valve://models/crossbow_bolt.mdl" ],
+	"metadata": {
+		"physics": { "type": "sphere", "radius": 0.03, "mass": 0.5, "gravity": [ 0, -0.49, 0 ], "inertia": false },
+		"explosive": { "damage": 100, "radius": 0.3, "kind": 2, "contact": true, "sound": "script:Weapon_Crossbow.BoltHitWorld" },
+		"graph": { "key": "valve://models/crossbow_bolt.mdl", "exporter": { "unwrap": false }, "baking": { "enabled": false } }
+	}
+}

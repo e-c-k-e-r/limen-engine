@@ -320,6 +320,7 @@ void ext::vulkan::RenderTargetRenderMode::createCommandBuffers( const limen::stl
 					if ( pipeline == metadata.pipeline ) continue;
 					for ( auto graphic : graphics ) {
 						if ( graphic->descriptor.renderMode != this->getTarget() ) continue;
+						if ( graphic->descriptor.aux == 2 ) continue; // (a view model casts no shadow)
 						ext::vulkan::GraphicDescriptor descriptor = bindGraphicDescriptor(graphic->descriptor, currentPass);
 						descriptor.pipeline = pipeline;
 						if ( pipeline == ext::vulkan::settings::pipelines::names::culling ) {
@@ -358,6 +359,7 @@ void ext::vulkan::RenderTargetRenderMode::createCommandBuffers( const limen::stl
 						size_t currentDraw = 0;
 						for ( auto graphic : graphics ) {
 							if ( graphic->descriptor.renderMode != this->getTarget() ) continue;
+							if ( graphic->descriptor.aux == 2 ) continue;
 							ext::vulkan::GraphicDescriptor descriptor = bindGraphicDescriptor(graphic->descriptor, currentPass);
 							device->LIMEN_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, FMT_FORMAT("graphic[{}]", currentDraw) );
 							graphic->record( commandBuffer, descriptor, currentPass, currentDraw++, frame );

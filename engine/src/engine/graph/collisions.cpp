@@ -114,6 +114,12 @@ namespace {
 	}
 }
 
+int32_t limen::graph::materialAt( const pod::PhysicsBody& body, uint32_t feature ) {
+	const auto held = ::heldOf( body );
+	if ( !held.root ) return -1;
+	const int32_t material = ::materialOfFeature( body, feature, *held.root );
+	return material >= 0 ? material : held.material;
+}
 void limen::graph::soundCollisions( limen::physics::World& world ) {
 	const auto& settings = ::settings;
 	static State state;

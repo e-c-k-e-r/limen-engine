@@ -62,7 +62,9 @@ namespace {
 	};
 }
 
-TEST(Mdl_ASkeletonIsNodesAndASkinWhoseInverseBindMatricesUndoTheirNodes, {
+// the bones are nodes posed as Source poses a model nothing plays (its first sequence's first frame: the citizen's `ragdoll`), the skin's inverse binds
+// undo the bind pose the file's vertices are in
+TEST(Mdl_ASkeletonIsNodesAndASkinWhoseInverseBindMatricesUndoTheBindPose, {
 	if ( !available() ) return;
 	Model model;
 	auto& import = model.import;
@@ -72,20 +74,44 @@ TEST(Mdl_ASkeletonIsNodesAndASkinWhoseInverseBindMatricesUndoTheirNodes, {
 	EXPECT_TRUE( skin.joints.size() == 56 );
 	EXPECT_TRUE( skin.inverseBindMatrices.size() == 56 );
 	EXPECT_TRUE( import.model->nodes[56].skin == 0 && import.model->nodes[56].mesh == 0 );
-
-	float worst = 0.0f;
 	for ( size_t i = 0; i < 56; ++i ) {
 		EXPECT_TRUE( skin.joints[i] == (int32_t) i );
 		EXPECT_TRUE( import.model->nodes[i].parent < (int32_t) i ); // a bone comes after the one it hangs from
-		auto product = skin.inverseBindMatrices[i] * limen::graph::placeOf( import, (int32_t) i );
-		auto identity = limen::matrix::identity();
-		for ( size_t k = 0; k < 16; ++k ) worst = std::max( worst, std::abs( product[k] - identity[k] ) );
 	}
-	EXPECT_TRUE( worst < 1.0e-4f );
 
-	// the pelvis is where the file puts it: 38.57 inches up
+	// the pelvis is where the file puts it: 38.57 inches up, bound and posed
+	auto bound = limen::transform::fromMatrix( limen::matrix::inverse( skin.inverseBindMatrices[0] ) );
+	EXPECT_NEAR( bound.position.y, 38.57f * 0.0254f, 0.01f );
 	auto pelvis = limen::transform::fromMatrix( limen::graph::placeOf( import, 0 ) );
-	EXPECT_NEAR( pelvis.position.y, 38.57f * 0.0254f, 0.01f );
+	EXPECT_NEAR( pelvis.position.y, 38.57f * 0.0254f, 0.05f );
+})
+
+// a rigid model whose bind pose lies another way than its sequence: the crossbow bolt's vertices run along the file's -y, its `idle` turns them along +x,
+// as it flies (the engine's +z, forward); it came out of the crossbow sideways
+TEST(Mdl_AModelIsPosedAsItsFirstSequenceIsNotAsItsBindPose, {
+	const limen::stl::string bolt = "valve://models/crossbow_bolt.mdl";
+	if ( !limen::vfs::exists( bolt ) ) return;
+	Model model( NULL, bolt );
+	auto& import = model.import;
+	auto& skin = model.resources().skins[import.model->skins[0]];
+	auto& mesh = model.resources().meshes[import.model->meshes[0]];
+	pod::Vector3f lo = { 1e9f, 1e9f, 1e9f }, hi = { -1e9f, -1e9f, -1e9f };
+	size_t vertices = 0;
+	for ( const auto& view : mesh.buffer_views ) {
+		auto posView = view["position"];
+		auto jointsView = view["joints"];
+		for ( auto i = 0; i < view.vertex.count; ++i ) {
+			auto pos = limen::mesh::fetchVertex( view, posView, i );
+			auto joint = limen::mesh::fetchVertexAttribute<pod::Vector4us>( view, jointsView, i )[0];
+			auto placed = limen::matrix::multiply( limen::matrix::multiply( limen::graph::placeOf( import, joint ), skin.inverseBindMatrices[joint] ), pos );
+			for ( int a = 0; a < 3; ++a ) { lo[a] = std::min( lo[a], placed[a] ); hi[a] = std::max( hi[a], placed[a] ); }
+			++vertices;
+		}
+	}
+	EXPECT_TRUE( vertices > 0 );
+	EXPECT_NEAR( hi.z - lo.z, 21.6f * 0.0254f, 0.01f );
+	EXPECT_TRUE( hi.z > 0.5f ); // (its tip ahead)
+	EXPECT_TRUE( hi.x - lo.x < 0.03f && hi.y - lo.y < 0.03f );
 })
 
 TEST(Mdl_TheVerticesAreBoneRelativeAndNearTheirBones, {

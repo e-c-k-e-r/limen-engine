@@ -91,6 +91,9 @@ namespace limen {
 			static const limen::property::Table& properties();
 		};
 		Wave LIMEN_API waveOf( int32_t materialID, const limen::stl::string& event );
+		// played once where `at` is, on no entity (a bullet's impact, an explosion): the current scene's, still there as it ends; the file, "" none
+		limen::stl::string LIMEN_API playAt( const pod::Vector3f& at, const Wave&, float radius = NAN );
+		limen::stl::string LIMEN_API playAt( const pod::Vector3f& at, const limen::stl::string& ref, const Play& = {} );
 		// a graph's `sound.schemas` and `sound.surfaces`
 		struct LIMEN_API GraphSounds {
 			limen::stl::vector<Schema> schemas;

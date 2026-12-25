@@ -2,6 +2,13 @@
 #include <limen/engine/description/description.h>
 
 #include <limen/engine/io/io.h>
+#include <limen/engine/animation/animator.h>
+#include <limen/engine/instantiator/instantiator.h>
+#include <limen/utils/camera/camera.h>
+#include <limen/utils/io/fmt.h>
+#include <limen/utils/time/time.h>
+#include <limen/utils/math/transform.h>
+#include <cmath>
 #include <limen/engine/graph/graph.h>
 #include <limen/engine/graph/visibility.h>
 #include <limen/engine/object/behavior.h>
@@ -67,6 +74,45 @@ namespace {
 		return true;
 	}
 
+	// its view in front of the eye, swaying as Source's does: lagging behind the eye's turn (CalcViewModelLag), moved by its pitch, and bobbing as
+	// its holder walks (HL2's CalcViewmodelBob); Source's units, metres here
+	void sway( limen::Object& self, State& m, limen::Object& view ) {
+		auto* holder = limen::inventory::holderOf( self );
+		if ( !holder || !holder->hasComponent<pod::Camera>() ) return;
+		constexpr float UNIT = 0.0254f, RAD = 3.14159265358979f / 180.0f, PI = 3.14159265358979f;
+		auto& sway = m.run.sway;
+		const auto eye = limen::transform::flatten( holder->getComponent<pod::Camera>().transform );
+		const auto axes = limen::transform::axes( eye );
+		const double now = limen::time::current;
+		const float dt = sway.last < 0.0 ? 0.0f : (float) std::clamp( now - sway.last, 0.0, 0.1 );
+		sway.last = now;
+		pod::Vector3f offset = {};
+		// the facing it lags with chases the eye's, faster the further behind (more than 1.5 apart); it sits back by 5 units of the difference
+		if ( limen::vector::dot( sway.facing, sway.facing ) < 0.5f ) sway.facing = axes.forward;
+		const pod::Vector3f difference = axes.forward - sway.facing;
+		const float apart = limen::vector::norm( difference );
+		sway.facing = limen::vector::normalize( sway.facing + difference * ( 5.0f * ( apart > 1.5f ? apart / 1.5f : 1.0f ) * dt ) );
+		offset -= difference * ( 5.0f * UNIT );
+		// by its pitch (degrees, down positive)
+		const float pitch = std::asin( std::clamp( -axes.forward.y, -1.0f, 1.0f ) ) / RAD;
+		offset -= ( axes.forward * 0.035f + axes.right * 0.03f + axes.up * 0.02f ) * ( pitch * UNIT );
+		// the bob: its holder's speed across the ground, up to 320 units, a cycle of 0.45 s up and down, twice that across
+		float speed = 0.0f;
+		if ( holder->hasComponent<pod::PhysicsBody>() ) { const auto& v = holder->getComponent<pod::PhysicsBody>().velocity; speed = std::min( 320.0f, std::sqrt( v.x * v.x + v.z * v.z ) / UNIT ); }
+		sway.bob += dt * ( speed / 320.0f );
+		const auto cycleOf = [&]( double period ) { const float c = (float) ( std::fmod( sway.bob, period ) / period ); return c < 0.5f ? PI * c / 0.5f : PI + PI * ( c - 0.5f ) / 0.5f; };
+		const float vertical = std::clamp( speed * 0.005f * ( 0.3f + 0.7f * std::sin( cycleOf( 0.45 ) ) ), -7.0f, 4.0f );
+		const float lateral = std::clamp( speed * 0.005f * ( 0.3f + 0.7f * std::sin( cycleOf( 0.9 ) ) ), -7.0f, 4.0f );
+		offset += ( axes.forward * ( vertical * 0.1f ) + pod::Vector3f{ 0, vertical * 0.1f, 0 } + axes.right * ( lateral * 0.8f ) ) * UNIT;
+		// in the eye's own axes; turned as it bobs (Source's pitch down less 0.4 of it, yaw left less 0.3 across, roll 0.5)
+		auto& transform = view.getComponent<pod::Transform<>>();
+		transform.position = m.view.offset + limen::quaternion::rotate( limen::quaternion::inverse( eye.orientation ), offset );
+		transform.orientation = limen::quaternion::multiply( limen::quaternion::multiply(
+			limen::quaternion::axisAngle( pod::Vector3f{ 1, 0, 0 }, -vertical * 0.4f * RAD ),
+			limen::quaternion::axisAngle( pod::Vector3f{ 0, 1, 0 }, lateral * 0.3f * RAD ) ),
+			limen::quaternion::axisAngle( pod::Vector3f{ 0, 0, 1 }, vertical * 0.5f * RAD ) );
+	}
+
 	void changed( limen::Entity& entity, const limen::property::Property& ) { entity.wake(); }
 	static limen::init::Registration itemProperties( []{ limen::property::bind<limen::ItemBehavior::State>( ::changed ); } );
 }
@@ -75,16 +121,83 @@ bool limen::ItemBehavior::settle( limen::Object& self ) {
 	auto& m = this->getComponent<State>();
 	const bool out = m.run.out;
 	const bool done = ::drawn( self, out ) & ::bodily( self, m, out );
-	if ( !done ) { self.freeze( false ); return false; }
-	// stowed and not in hand: nothing of it ticks until it is let out or taken in hand
-	self.freeze( out && !m.run.hand );
-	return true;
+	// stowed and not in hand: nothing of it ticks until it is let out or taken in hand; while it waits on its instance or body it ticks
+	const bool frozen = done && out && !m.run.hand;
+	if ( frozen != m.run.froze ) { self.freeze( frozen ); m.run.froze = frozen; }
+	return done;
 }
 const limen::stl::string& limen::ItemBehavior::kindOf( limen::Object& self ) {
 	const auto& m = this->getComponent<State>();
 	if ( !m.kind.empty() ) return m.kind;
 	if ( !m.name.empty() ) return m.name;
 	return self.name();
+}
+
+void limen::ItemBehavior::view( limen::Object& self, limen::Object* holder ) {
+	auto& m = this->getComponent<State>();
+	if ( auto* had = m.run.view ? limen::Entity::find( m.run.view ) : nullptr ) had->as<limen::Object>().queueDeletion();
+	m.run.view = 0;
+	m.run.pending.clear();
+	m.run.sway = {};
+	// only the player's eye shows one
+	if ( !holder || m.view.model.empty() || !holder->hasComponent<pod::Camera>() || limen::scene::scenes.empty() || &limen::scene::current().getPlayer() != holder ) return;
+	float fov = m.view.fov;
+	if ( fov <= 0.0f ) { fov = 90.0f; limen::property::get( *holder, "camera.settings.fov", fov ); }
+	limen::description::Builder made;
+	made.name( FMT_FORMAT( "{} (view)", self.name() ) );
+	if ( !m.view.prefab.empty() ) made.prefab( self.resolveURI( m.view.prefab ) );
+	made.asset( self.resolveURI( m.view.model ) );
+	made.set( "graph.renderer.view", fov );
+	for ( const auto& message : made.report().messages ) LIMEN_MSG_WARNING( "{}'s view: {}", self.name(), message );
+	auto& entity = limen::instantiator::instantiate( "Object" ).as<limen::Object>();
+	self.addChild( entity );
+	entity.load( std::make_shared<const limen::description::Description>( made.build() ), {} );
+	auto& transform = entity.getComponent<pod::Transform<>>();
+	transform.reference = &holder->getComponent<pod::Camera>().transform; // (where the eye is, as it moves)
+	transform.position = m.view.offset;
+	entity.initialize();
+	m.run.view = entity.uid();
+	self.wake();
+}
+bool limen::inventory::muzzle( limen::Object& item, pod::Vector3f& at, float* scale ) {
+	if ( !item.hasComponent<limen::ItemBehavior::State>() ) return false;
+	const auto& m = item.getComponent<limen::ItemBehavior::State>();
+	auto* view = m.run.view ? limen::Entity::find( m.run.view ) : nullptr;
+	auto* holder = limen::inventory::holderOf( item );
+	if ( !view || !holder || m.view.muzzle.node.empty() || !holder->hasComponent<pod::Camera>() ) return false;
+	auto& root = view->as<limen::Object>();
+	if ( !limen::animator::of( root ) ) return false;
+	const auto& model = limen::graph::modelOf( root );
+	const auto* node = limen::graph::find( model, m.view.muzzle.node );
+	if ( !node ) return false;
+	const pod::Vector3f place = limen::matrix::multiply<float>( limen::animator::worldOf( root, (int32_t) ( node - model.nodes.data() ) ), m.view.muzzle.offset, 1.0f );
+	// its view's lens (as the renderer's: the eye's projection, across scaled by the view's over the eye's) puts it further across the eye by that
+	const auto& camera = holder->getComponent<pod::Camera>();
+	float fov = m.view.fov;
+	if ( fov <= 0.0f ) { fov = 90.0f; limen::property::get( *holder, "camera.settings.fov", fov ); }
+	const float k = ( 1.0f / std::tan( 0.5f * fov * ( 3.14159265358979f / 180.0f ) ) ) / std::max( 1.0e-6f, std::abs( limen::camera::projection( camera )(1,1) ) );
+	const auto eye = limen::transform::flatten( camera.transform );
+	const auto axes = limen::transform::axes( eye );
+	const pod::Vector3f from = place - eye.position;
+	at = eye.position + axes.right * ( limen::vector::dot( from, axes.right ) * k ) + axes.up * ( limen::vector::dot( from, axes.up ) * k ) + axes.forward * limen::vector::dot( from, axes.forward );
+	if ( scale ) *scale = k;
+	return true;
+}
+bool limen::inventory::animate( limen::Object& item, const limen::stl::string& what, const limen::stl::string& then ) {
+	if ( !item.hasComponent<limen::ItemBehavior::State>() ) return false;
+	auto& m = item.getComponent<limen::ItemBehavior::State>();
+	auto* view = m.run.view ? limen::Entity::find( m.run.view ) : nullptr;
+	if ( !view ) return false;
+	// its model still to come: played as it is in
+	if ( !limen::animator::of( view->as<limen::Object>() ) ) { m.run.pending = what; return false; }
+	m.run.pending.clear();
+	// one of its clips for it, else the clip of its name
+	const auto clipOf = [&]( const limen::stl::string& name ) {
+		const auto found = m.view.animations.find( name );
+		if ( found == m.view.animations.end() || found->second.empty() ) return name;
+		return found->second[found->second.size() == 1 ? 0 : (size_t) std::rand() % found->second.size()];
+	};
+	return limen::animator::play( view->as<limen::Object>(), clipOf( what ), clipOf( then ) );
 }
 
 void limen::ItemBehavior::initialize( limen::Object& self ) {
@@ -105,11 +218,23 @@ void limen::ItemBehavior::initialize( limen::Object& self ) {
 }
 void limen::ItemBehavior::tick( limen::Object& self ) {
 	const uint32_t token = this->wakeToken();
+	auto& m = this->getComponent<State>();
+	// in the player's hand with no view (as a load gives it back): its view made
+	if ( m.run.hand && !m.run.view && !m.view.model.empty() ) if ( auto* holder = limen::inventory::holderOf( self ) ) view( self, holder );
+	// its view: idle once its model is in and nothing plays (it ticks while it has one)
+	if ( auto* view = m.run.view ? limen::Entity::find( m.run.view ) : nullptr ) {
+		auto* animator = limen::animator::of( view->as<limen::Object>() );
+		if ( animator && !m.run.pending.empty() ) limen::inventory::animate( self, limen::stl::string( m.run.pending ) );
+		if ( animator && animator->sequence.empty() ) limen::inventory::animate( self, "idle" );
+		::sway( self, m, view->as<limen::Object>() );
+		settle( self );
+		return;
+	}
 	if ( settle( self ) ) this->sleepAt( limen::scene::SLEEP_MOVER, token );
 }
 static limen::init::Registration ItemBehaviorSleeper( []{ limen::scene::registerSleeper( &limen::ItemBehavior::tick, limen::scene::SLEEP_MOVER ); } );
 void limen::ItemBehavior::render( limen::Object& self ) {}
-void limen::ItemBehavior::destroy( limen::Object& self ) {}
+void limen::ItemBehavior::destroy( limen::Object& self ) { view( self, NULL ); }
 #undef this
 
 const limen::property::Table& limen::ItemBehavior::State::properties() {
@@ -121,8 +246,20 @@ const limen::property::Table& limen::ItemBehavior::State::properties() {
 		LIMEN_PROPERTY( stack, "item.stack", "most in one: one of its kind is added where one has room" ).min( 1 ),
 		LIMEN_PROPERTY( kind, "item.kind", "what stacks with it; its name when empty" ),
 		LIMEN_PROPERTY( take, "item.take", "a use takes it, by one that takes" ),
+		LIMEN_PROPERTY( touch, "item.touch", "touching it takes it, by one that takes" ),
+		LIMEN_PROPERTY( most, "item.most", "the most of its kind one holds: past it is lost as it is taken; 0 no limit" ).min( 0 ),
+		LIMEN_PROPERTY( unique, "item.unique", "one of its kind is all one holds: another is not taken" ),
+		LIMEN_PROPERTY( heal, "item.heal", "health given to who takes it, and it is gone; none taken at full health" ).min( 0 ),
+		LIMEN_PROPERTY( armor, "item.armor", "armour given to who takes it, up to its most, and it is gone" ).min( 0 ),
 		LIMEN_PROPERTY( keep, "item.keep", "never let go: not dropped, not given on" ),
 		LIMEN_PROPERTY( stowed, "item.stowed", "in something from its start: out of the world until taken in" ),
+		LIMEN_PROPERTY( view.model, "item.view.model", "what it is in hand, seen from the player's eye (a view model): a model; none: nothing" ).file(),
+		LIMEN_PROPERTY( view.prefab, "item.view.prefab", "what its view is made from under its model" ).file(),
+		LIMEN_PROPERTY( view.fov, "item.view.fov", "its view's field of view, degrees up and down as the camera's; 0 the eye's" ).min( 0 ),
+		LIMEN_PROPERTY( view.offset, "item.view.offset", "its view from the eye, metres: right, up, forward" ),
+		LIMEN_PROPERTY( view.muzzle.node, "item.view.muzzle.node", "where its shots leave its view: a node of its model (a bone)" ),
+		LIMEN_PROPERTY( view.muzzle.offset, "item.view.muzzle.offset", "where from that node, metres" ),
+		LIMEN_PROPERTY( view.animations, "item.view.animations", "its view's clips by what it does (idle, draw, fire, fire2, empty, reload, hit, miss), one picked" ),
 	} );
 	return table;
 }
@@ -143,6 +280,5 @@ void limen::ItemBehavior::State::unpack( limen::Object& self, limen::record::Rea
 	count = std::max<uint32_t>( 1, had );
 	run.out = ( flags & 1 ) != 0;
 	run.hand = ( flags & 2 ) != 0;
-	self.freeze( false ); // (settled again on its tick)
-	self.wake();
+	self.wake(); // (settled again on its tick)
 }

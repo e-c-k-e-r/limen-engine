@@ -5,6 +5,9 @@
 #include <limen/utils/string/ext.h>
 #include <limen/engine/property/property.h>
 #include <limen/utils/audio/audio.h>
+#include <limen/utils/audio/emitter.h>
+#include <limen/engine/asset/asset.h>
+#include <limen/engine/scene/scene.h>
 #include "../audio/emitter/behavior.h"
 
 #include <algorithm>
@@ -89,6 +92,45 @@ limen::stl::string limen::sound::surfaceOf( int32_t materialID ) {
 	const auto& surfaces = limen::graph::ofCurrentScene<limen::sound::Surfaces>().byMaterial;
 	auto found = surfaces.find( resources.materials.keys[materialID] );
 	return found == surfaces.end() ? limen::stl::string( "default" ) : found->second;
+}
+namespace {
+	// the scene's sounds played at a place: their emitter is moved by nothing, each source stays where it was played
+	struct Points { limen::AudioEmitter emitter; };
+}
+limen::stl::string limen::sound::playAt( const pod::Vector3f& at, const Wave& wave, float radius ) {
+	if ( wave.filename.empty() || limen::scene::scenes.empty() ) return "";
+	limen::stl::string filename = wave.filename;
+	if ( !limen::asset::has( filename ) ) {
+		auto payload = limen::asset::resolveToPayload( filename, "" );
+		payload.type = limen::asset::Type::AUDIO;
+		payload.audio.streamed = 0;
+		filename = limen::asset::load( payload );
+		if ( filename.empty() ) return "";
+	}
+#if LIMEN_AUDIO_MAPPED_VOLUMES
+	const float mix = limen::audio::volumes.count( "sfx" ) > 0 ? limen::audio::volumes.at( "sfx" ) : 1.0f;
+#else
+	const float mix = limen::audio::volumes::sfx;
+#endif
+	auto& points = limen::scene::current().getComponent<::Points>();
+	auto& source = points.emitter.emit( filename, &limen::asset::get<limen::audio::Clip>( filename ), false );
+	limen::audio::spatial( source, true );
+	limen::audio::loop( source, false );
+	limen::audio::position( source, at );
+	limen::audio::pitch( source, wave.pitch );
+	limen::audio::gain( source, mix * wave.volume );
+	if ( !limen::property::isUnset( radius ) ) limen::audio::maxDistance( source, radius );
+	limen::audio::play( source );
+	return filename;
+}
+limen::stl::string limen::sound::playAt( const pod::Vector3f& at, const limen::stl::string& ref, const Play& how ) {
+	Resolved resolved;
+	if ( !resolve( ref, NULL, resolved ) ) return "";
+	Wave wave;
+	wave.filename = resolved.waves[resolved.waves.size() == 1 ? 0 : (size_t) std::rand() % resolved.waves.size()];
+	wave.volume = ::pick( resolved.volume ) * how.volume;
+	wave.pitch = ::pick( resolved.pitch ) * how.pitch;
+	return playAt( at, wave, !limen::property::isUnset( how.radius ) ? how.radius : resolved.radius );
 }
 const limen::property::Table& limen::sound::Wave::properties() {
 	using Self = limen::sound::Wave;

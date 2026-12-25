@@ -1,5 +1,5 @@
 // the binds: a key's (or a controller button's) command line, run when it is pressed (`;` between commands); one that starts with + is an action, held while the key is: what the game reads
-// actions: forward back moveleft moveright jump duck speed walk use noclip flashlight spawnmenu context attack attack2 attack3, and strafe freelook (a drive stick's: below); any console
+// actions: forward back moveleft moveright jump duck speed walk use noclip flashlight spawnmenu context attack attack2 attack3 reload, and strafe freelook (a drive stick's: below); any console
 //   command runs once (`bind F5 "screenshot"`; `slot n` takes an item of that slot in hand, `drop` lets go of the one in hand)
 // `bind <key> <command>` / `unbind <key>` in the console, the settings menu's Controls; Escape and a pad's start (the menu), ` (the console) and the editor's keys are not binds
 // binds: the keys', the mouse's, and the VR hands' (left_hand, right_hand: a, b, stick, trigger, grip, trackpad, system)
@@ -15,7 +15,7 @@
 			"W": "+forward", "S": "+back", "A": "+moveleft", "D": "+moveright",
 			"Space": "+jump", "LControl": "+duck", "LShift": "+speed", "LAlt": "+walk",
 			"E": "+use", "V": "+noclip", "F": "+flashlight", "Q": "+spawnmenu", "C": "+context",
-			"Mouse1": "+attack", "Mouse2": "+attack2", "Mouse3": "+attack3", "G": "drop",
+			"Mouse1": "+attack", "Mouse2": "+attack2", "Mouse3": "+attack3", "R": "+reload", "G": "drop",
 			"Num1": "slot 1", "Num2": "slot 2", "Num3": "slot 3", "Num4": "slot 4", "Num5": "slot 5", "Num6": "slot 6", "Num7": "slot 7", "Num8": "slot 8", "Num9": "slot 9",
 			"left_hand": { "trigger": "+attack2", "a": "+duck", "b": "+flashlight" },
 			"right_hand": { "trigger": "+attack", "a": "+jump", "b": "+use" }

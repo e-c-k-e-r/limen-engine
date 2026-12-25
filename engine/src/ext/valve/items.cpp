@@ -1,0 +1,499 @@
+// Source's weapons and items as the engine's (limen::inventory, limen::WeaponBehavior): a weapon_* entity an item that fires, its script's (scripts/<class>.txt,
+// or Garry's Mod's scripts/weapons/) world and view models, slot, clip, ammo and sounds, what it does Half-Life 2's code's (weapon_*.cpp: rates, spreads,
+// bullets, projectiles; sequence durations where its code takes them) and skill.cfg's (damage, the most ammo held); item_ammo_* its ammo, item_healthkit
+// and item_healthvial health (items.cpp, healthkit.cpp); all taken by a touch. Metres (a unit is 0.0254), seconds
+#include <limen/config.h>
+#if LIMEN_USE_VALVE
+#include <limen/ext/valve/items.h>
+#include <limen/ext/valve/keyvalues.h>
+#include <limen/ext/valve/mdl.h>
+#include <limen/engine/damage/damage.h>
+#include <limen/utils/io/file.h>
+#include <limen/utils/io/fmt.h>
+#include <limen/utils/string/ext.h>
+#include <limen/utils/io/vfs.h>
+#include <limen/ext/json/json.h>
+#include <limen/engine/inventory/inventory.h>
+#include <limen/engine/property/entity.h>
+
+#include <algorithm>
+#include <cctype>
+#include <cmath>
+#include <mutex>
+
+namespace {
+	using Builder = limen::description::Builder;
+	constexpr float UNIT = 0.0254f;
+	enum Kind : uint8_t { NONE, HITSCAN, PROJECTILE, MELEE, THROWN }; // limen::WeaponBehavior::Kind
+	namespace D = limen::damage;
+
+	// hl2_gamerules.cpp's GetAmmoDef: its damage and most from skill.cfg (as shipped; a mounted cfg/skill.cfg read over them), a bullet's push from its
+	// grains and feet a second (BULLET_IMPULSE); the name an item of it shows
+	struct Ammo { const char* kind; const char* name; const char* damageVar; const char* mostVar; float damage; float most; float grains, feet; uint32_t hurts; };
+	const Ammo AMMO[] = {
+		{ "AR2", "Pulse Ammo", "sk_plr_dmg_ar2", "sk_max_ar2", 8, 60, 200, 1225, D::BULLET },
+		{ "AR2AltFire", "Energy Balls", "", "sk_max_ar2_altfire", 0, 3, 0, 0, D::DISSOLVE },
+		{ "Pistol", "Pistol Ammo", "sk_plr_dmg_pistol", "sk_max_pistol", 5, 150, 200, 1225, D::BULLET },
+		{ "SMG1", "SMG Ammo", "sk_plr_dmg_smg1", "sk_max_smg1", 4, 225, 200, 1225, D::BULLET },
+		{ "357", ".357 Rounds", "sk_plr_dmg_357", "sk_max_357", 40, 12, 800, 5000, D::BULLET },
+		{ "XBowBolt", "Crossbow Bolts", "sk_plr_dmg_crossbow", "sk_max_crossbow", 100, 10, 800, 8000, D::BULLET },
+		{ "Buckshot", "Buckshot", "sk_plr_dmg_buckshot", "sk_max_buckshot", 8, 30, 400, 1200, D::BULLET },
+		{ "RPG_Round", "Rockets", "sk_plr_dmg_rpg_round", "sk_max_rpg_round", 100, 3, 0, 0, D::BLAST },
+		{ "SMG1_Grenade", "SMG Grenades", "sk_plr_dmg_smg1_grenade", "sk_max_smg1_grenade", 100, 3, 0, 0, D::BLAST },
+		{ "Grenade", "Grenades", "sk_plr_dmg_grenade", "sk_max_grenade", 150, 5, 0, 0, D::BLAST },
+	};
+	// items.cpp's ammo boxes (SIZE_AMMO_*), their models
+	struct Box { const char* classname; const char* kind; uint32_t count; const char* model; };
+	const Box BOXES[] = {
+		{ "item_ammo_pistol", "Pistol", 20, "models/items/boxsrounds.mdl" },
+		{ "item_ammo_pistol_large", "Pistol", 100, "models/items/boxsrounds.mdl" }, // (the large boxes are the small ones' models: there are no others)
+		{ "item_ammo_smg1", "SMG1", 45, "models/items/boxmrounds.mdl" },
+		{ "item_ammo_smg1_large", "SMG1", 225, "models/items/boxmrounds.mdl" },
+		{ "item_ammo_ar2", "AR2", 20, "models/items/combine_rifle_cartridge01.mdl" },
+		{ "item_ammo_ar2_large", "AR2", 100, "models/items/combine_rifle_cartridge01.mdl" },
+		{ "item_ammo_357", "357", 6, "models/items/357ammo.mdl" },
+		{ "item_ammo_357_large", "357", 20, "models/items/357ammobox.mdl" },
+		{ "item_ammo_crossbow", "XBowBolt", 6, "models/items/crossbowrounds.mdl" },
+		{ "item_box_buckshot", "Buckshot", 20, "models/items/boxbuckshot.mdl" },
+		{ "item_rpg_round", "RPG_Round", 1, "models/weapons/w_missile_closed.mdl" },
+		{ "item_ammo_smg1_grenade", "SMG1_Grenade", 1, "models/items/ar2_grenade.mdl" },
+		{ "item_ammo_ar2_altfire", "AR2AltFire", 1, "models/items/combine_rifle_ammo01.mdl" },
+		// (the same, by their other names)
+		{ "item_box_srounds", "Pistol", 20, "models/items/boxsrounds.mdl" },
+		{ "item_large_box_srounds", "Pistol", 100, "models/items/boxsrounds.mdl" },
+		{ "item_box_mrounds", "SMG1", 45, "models/items/boxmrounds.mdl" },
+		{ "item_large_box_mrounds", "SMG1", 225, "models/items/boxmrounds.mdl" },
+		{ "item_box_lrounds", "AR2", 20, "models/items/combine_rifle_cartridge01.mdl" },
+		{ "item_large_box_lrounds", "AR2", 100, "models/items/combine_rifle_cartridge01.mdl" },
+		{ "item_ar2_grenade", "SMG1_Grenade", 1, "models/items/ar2_grenade.mdl" },
+	};
+	// healthkit.cpp's (sk_healthkit, sk_healthvial) and item_battery.cpp's (sk_battery, the suit's armour)
+	struct Kit { const char* classname; const char* name; const char* var; float amount; bool armor; const char* model; };
+	const Kit KITS[] = {
+		{ "item_healthkit", "Health Kit", "sk_healthkit", 25, false, "models/items/healthkit.mdl" },
+		{ "item_healthvial", "Health Vial", "sk_healthvial", 10, false, "models/healthvial.mdl" },
+		{ "item_battery", "Battery", "sk_battery", 15, true, "models/items/battery.mdl" },
+	};
+
+	// a trigger as its weapon's code has it: `timed` the view model's activities whose sequences' lengths are its rate where it has them (Source's
+	// SequenceDuration); its sound a key of the script's SoundData, or a sound ref; ammo the script's for it, or the first trigger's
+	struct Trigger {
+		uint8_t kind = NONE;
+		float rate = 0.5f; const char* timed = "";
+		float tap = 0.0f, spread = 0.0f; uint32_t bullets = 1, uses = 1; bool automatic = false;
+		float range = 0.0f; float damage = -1.0f; uint32_t hurts = D::BULLET; // (a strike's: its own damage; else its ammo's)
+		const char* projectile = ""; float speed = 0.0f;
+		const char* sound = "single_shot"; const char* hit = "";
+		bool shares = false, firstAmmo = false;
+		const char* animation = "";
+		// its AddViewKick's ViewPunch, as degrees up and right (Source's pitch and yaw negated), each between two; DoMachineGunKick's climb (half its
+		// most vertical kick) over its slide limit
+		float up[2] = { 0, 0 }, right[2] = { 0, 0 }, roll[2] = { 0, 0 }; float climb = 0, climbs = 0;
+		// what comes once its shot's animation (`timed`'s first activity) is done: an animation and a sound of SoundData (the shotgun's pump)
+		const char* after = ""; const char* afterSound = "";
+		// seconds from the pull to its shot, a sound of SoundData and an animation then (the AR2's ball: SecondaryAttack's, then its DelayedAttack)
+		float charge = 0.0f; const char* chargeSound = ""; const char* chargeAnimation = "";
+	};
+	struct Weapon { const char* classname; Trigger primary, secondary; bool single = false; };
+	const Weapon WEAPONS[] = {
+		{ "weapon_crowbar", { .kind = MELEE, .rate = 0.4f, .range = 75 * UNIT, .damage = 10, .hurts = D::CLUB, .hit = "melee_hit", .up = { -2, -1 }, .right = { 1, 2 } } },
+		{ "weapon_stunstick", { .kind = MELEE, .rate = 0.8f, .range = 75 * UNIT, .damage = 10, .hurts = D::SHOCK | D::CLUB, .hit = "melee_hit" } },
+		{ "weapon_pistol", { .kind = HITSCAN, .rate = 0.5f, .tap = 0.1f, .spread = 1, .automatic = true, .up = { -0.5f, -0.25f }, .right = { -0.6f, 0.6f } } },
+		{ "weapon_357", { .kind = HITSCAN, .rate = 0.75f, .up = { 8, 8 }, .right = { -2, 2 } } },
+		{ "weapon_smg1", { .kind = HITSCAN, .rate = 0.075f, .spread = 5, .automatic = true, .up = { 0.1f, 0.1f }, .right = { -0.033f, 0.033f }, .roll = { -0.05f, 0.05f }, .climb = 0.5f, .climbs = 2 },
+			{ .kind = PROJECTILE, .rate = 1.0f, .projectile = "ent://valve/grenade_ar2.json", .speed = 1000 * UNIT, .sound = "double_shot" } },
+		{ "weapon_ar2", { .kind = HITSCAN, .rate = 0.1f, .spread = 3, .automatic = true, .up = { 0.1f, 0.1f }, .right = { -0.033f, 0.033f }, .roll = { -0.05f, 0.05f }, .climb = 4, .climbs = 5 },
+			{ .kind = PROJECTILE, .rate = 1.0f, .projectile = "ent://valve/prop_combine_ball.json", .speed = 1000 * UNIT, .sound = "double_shot", .up = { 8, 12 }, .right = { -2, -1 },
+				.charge = 0.5f, .chargeSound = "special1", .chargeAnimation = "charge" } },
+		{ "weapon_shotgun", { .kind = HITSCAN, .rate = 0.87f, .timed = "ACT_VM_PRIMARYATTACK+ACT_SHOTGUN_PUMP", .spread = 10, .bullets = 7, .up = { 1, 2 }, .right = { -2, 2 }, .after = "pump", .afterSound = "special1" },
+			{ .kind = HITSCAN, .rate = 1.03f, .timed = "ACT_VM_SECONDARYATTACK+ACT_SHOTGUN_PUMP", .spread = 10, .bullets = 12, .uses = 2, .sound = "double_shot", .shares = true, .firstAmmo = true, .up = { -5, 5 }, .after = "pump", .afterSound = "special1" }, true },
+		{ "weapon_crossbow", { .kind = PROJECTILE, .rate = 0.67f, .timed = "ACT_VM_PRIMARYATTACK", .projectile = "ent://valve/crossbow_bolt.json", .speed = 3500 * UNIT, .up = { 2, 2 } } },
+		{ "weapon_rpg", { .kind = PROJECTILE, .rate = 2.8f, .timed = "ACT_VM_PRIMARYATTACK+ACT_VM_RELOAD", .projectile = "ent://valve/rpg_missile.json", .speed = 1500 * UNIT } },
+		{ "weapon_frag", { .kind = THROWN, .rate = 1.8f, .timed = "ACT_VM_THROW+ACT_VM_DRAW", .projectile = "ent://valve/npc_grenade_frag.json", .speed = 1200 * UNIT, .sound = "script:WeaponFrag.Throw", .animation = "throw" },
+			{ .kind = THROWN, .rate = 1.8f, .timed = "ACT_VM_HAULBACK+ACT_VM_DRAW", .projectile = "ent://valve/npc_grenade_frag.json", .speed = 350 * UNIT, .sound = "special1", .firstAmmo = true, .animation = "lob" } },
+	};
+	// what the item's view plays, by the view model's activities
+	struct Act { const char* what; const char* activity; };
+	const Act ACTIVITIES[] = {
+		{ "idle", "ACT_VM_IDLE" }, { "draw", "ACT_VM_DRAW" }, { "holster", "ACT_VM_HOLSTER" },
+		{ "fire", "ACT_VM_PRIMARYATTACK" }, { "fire2", "ACT_VM_SECONDARYATTACK" }, { "throw", "ACT_VM_THROW" }, { "lob", "ACT_VM_HAULBACK" },
+		{ "empty", "ACT_VM_DRYFIRE" }, { "reload", "ACT_VM_RELOAD" }, { "hit", "ACT_VM_HITCENTER" }, { "miss", "ACT_VM_MISSCENTER" },
+		{ "pump", "ACT_SHOTGUN_PUMP" }, { "charge", "ACT_VM_FIDGET" }, { "reload start", "ACT_SHOTGUN_RELOAD_START" }, { "reload end", "ACT_SHOTGUN_RELOAD_FINISH" },
+	};
+	// Source's viewmodel_fov, 54 degrees across a 4:3 screen, as the engine's up and down
+	const float VIEW_FOV = 2.0f * std::atan( std::tan( 27.0f * 3.14159265f / 180.0f ) * 0.75f ) * 180.0f / 3.14159265f;
+
+	// Source's bullet holes (decals/<kind>/shot1-5, DecalModulate) by the surface's kind, its surfaceproperties names
+	limen::stl::unordered_map<limen::stl::string, limen::stl::vector<limen::stl::string>> shotDecals() {
+		const auto five = []( const char* kind ) { limen::stl::vector<limen::stl::string> out; for ( int i = 1; i <= 5; ++i ) out.emplace_back( FMT_FORMAT( "valve://materials/decals/{}/shot{}.vmt", kind, i ) ); return out; };
+		limen::stl::unordered_map<limen::stl::string, limen::stl::vector<limen::stl::string>> decals;
+		decals["default"] = five( "concrete" );
+		for ( const char* metal : { "metal", "metalpanel", "metalvent", "metalgrate", "metal_box", "metal_barrel", "chainlink", "solidmetal", "metalvehicle", "computer" } ) decals[metal] = five( "metal" );
+		for ( const char* wood : { "wood", "wood_crate", "wood_box", "wood_plank", "wood_panel", "wood_solid", "wood_furniture", "wood_lowdensity" } ) decals[wood] = five( "wood" );
+		for ( const char* glass : { "glass", "glassbottle", "combine_glass" } ) decals[glass] = five( "glass" );
+		return decals;
+	}
+	const Weapon* weaponOf( const limen::stl::string& classname ) { for ( const auto& w : WEAPONS ) if ( classname == w.classname ) return &w; return NULL; }
+	const Box* boxOf( const limen::stl::string& classname ) { for ( const auto& b : BOXES ) if ( classname == b.classname ) return &b; return NULL; }
+	const Kit* kitOf( const limen::stl::string& classname ) { for ( const auto& k : KITS ) if ( classname == k.classname ) return &k; return NULL; }
+	const Ammo* ammoOf( const limen::stl::string& kind ) { for ( const auto& a : AMMO ) if ( limen::string::lowercase( kind ) == limen::string::lowercase( a.kind ) ) return &a; return NULL; }
+
+	// read once, the games' archives stay mounted while the program runs
+	std::mutex mutex;
+	struct Read {
+		bool skill = false, strings = false;
+		limen::stl::unordered_map<limen::stl::string, float> cvars; // skill.cfg's, lowercase
+		limen::stl::unordered_map<limen::stl::string, limen::stl::string> tokens; // lowercase, without #
+		limen::stl::unordered_map<limen::stl::string, ext::valve::KeyValues> scripts; // by class
+	} read;
+	// skill.cfg's value of a cvar, else `fallback`
+	float cvar( const char* name, float fallback ) {
+		if ( !name || !*name ) return fallback;
+		std::lock_guard<std::mutex> lock( ::mutex );
+		if ( !::read.skill ) {
+			::read.skill = true;
+			if ( limen::io::exists( "valve://cfg/skill.cfg" ) ) for ( auto line : limen::string::split( limen::io::readAsString( "valve://cfg/skill.cfg" ), "\n" ) ) {
+				line = limen::string::trim( line.substr( 0, line.find( "//" ) ) );
+				const auto space = line.find_first_of( " \t" );
+				if ( space == limen::stl::string::npos ) continue;
+				auto value = limen::string::trim( line.substr( space ) );
+				value.erase( std::remove( value.begin(), value.end(), '"' ), value.end() );
+				char* end = NULL;
+				const float number = std::strtof( value.c_str(), &end );
+				if ( end != value.c_str() ) ::read.cvars[limen::string::lowercase( line.substr( 0, space ) )] = number;
+			}
+		}
+		const auto found = ::read.cvars.find( name );
+		return found != ::read.cvars.end() ? found->second : fallback;
+	}
+	// a weapon's script: WeaponData's block
+	const ext::valve::KeyValues* scriptOf( const limen::stl::string& classname ) {
+		std::lock_guard<std::mutex> lock( ::mutex );
+		if ( auto found = ::read.scripts.find( classname ); found != ::read.scripts.end() ) return found->second.block ? &found->second : NULL;
+		auto& script = ::read.scripts[classname];
+		for ( const auto& path : { FMT_FORMAT( "valve://scripts/{}.txt", classname ), FMT_FORMAT( "valve://scripts/weapons/{}.txt", classname ) } ) {
+			if ( !limen::io::exists( path ) ) continue;
+			ext::valve::KeyValues root;
+			ext::valve::parseKeyValues( root, limen::io::readAsString( path ) );
+			if ( const auto* data = root.find( "WeaponData" ); data && data->block ) { script = *data; break; }
+		}
+		return script.block ? &script : NULL;
+	}
+	// UTF-16 (little end first, a BOM or none) as UTF-8
+	limen::stl::string utf8( const limen::stl::vector<uint8_t>& bytes ) {
+		limen::stl::string out;
+		size_t at = bytes.size() >= 2 && bytes[0] == 0xFF && bytes[1] == 0xFE ? 2 : 0;
+		for ( ; at + 1 < bytes.size(); at += 2 ) {
+			uint32_t c = bytes[at] | ( bytes[at + 1] << 8 );
+			if ( 0xD800 <= c && c < 0xDC00 && at + 3 < bytes.size() ) { c = 0x10000 + ( ( c - 0xD800 ) << 10 ) + ( ( bytes[at + 2] | ( bytes[at + 3] << 8 ) ) - 0xDC00 ); at += 2; }
+			if ( c < 0x80 ) out += (char) c;
+			else if ( c < 0x800 ) { out += (char) ( 0xC0 | ( c >> 6 ) ); out += (char) ( 0x80 | ( c & 0x3F ) ); }
+			else if ( c < 0x10000 ) { out += (char) ( 0xE0 | ( c >> 12 ) ); out += (char) ( 0x80 | ( ( c >> 6 ) & 0x3F ) ); out += (char) ( 0x80 | ( c & 0x3F ) ); }
+			else { out += (char) ( 0xF0 | ( c >> 18 ) ); out += (char) ( 0x80 | ( ( c >> 12 ) & 0x3F ) ); out += (char) ( 0x80 | ( ( c >> 6 ) & 0x3F ) ); out += (char) ( 0x80 | ( c & 0x3F ) ); }
+		}
+		return out;
+	}
+	// a sound of the script's SoundData by its key, or a sound ref as given (`script:`); "" none
+	limen::stl::string soundOf( const ext::valve::KeyValues* script, const limen::stl::string& key ) {
+		if ( key.empty() ) return "";
+		if ( key.starts_with( "script:" ) ) return key;
+		const auto* sounds = script ? script->find( "SoundData" ) : NULL;
+		const auto name = sounds ? limen::string::trim( sounds->get( key ) ) : limen::stl::string();
+		if ( name.empty() || name.ends_with( "null.wav" ) ) return "";
+		const auto lower = limen::string::lowercase( name );
+		if ( lower.ends_with( ".wav" ) || lower.ends_with( ".mp3" ) ) return "valve://sound/" + limen::string::replace( lower, "\\", "/" );
+		return "script:" + name;
+	}
+	int32_t number( const ext::valve::KeyValues* script, const char* key, int32_t fallback ) {
+		const auto text = script ? limen::string::trim( script->get( key ) ) : limen::stl::string();
+		return text.empty() ? fallback : (int32_t) std::strtol( text.c_str(), NULL, 10 );
+	}
+	// a view model for its script's: Half-Life 2's v_ where Garry's Mod names its c_ (arms of their own, not in the model)
+	limen::stl::string viewOf( const ext::valve::KeyValues* script ) {
+		auto model = script ? limen::string::lowercase( limen::string::replace( limen::string::trim( script->get( "viewmodel" ) ), "\\", "/" ) ) : limen::stl::string();
+		if ( model.empty() ) return "";
+		const auto slash = model.rfind( '/' ) + 1;
+		if ( model.compare( slash, 2, "c_" ) == 0 ) {
+			const auto own = model.substr( 0, slash ) + "v_" + model.substr( slash + 2 );
+			if ( limen::io::exists( "valve://" + own ) ) model = own;
+		}
+		return "valve://" + model;
+	}
+	limen::stl::string nameOf( const limen::stl::string& classname ) {
+		auto name = classname.substr( classname.find( '_' ) + 1 );
+		if ( !name.empty() ) name[0] = (char) std::toupper( name[0] );
+		return name;
+	}
+}
+
+limen::stl::string ext::valve::localized( const limen::stl::string& token ) {
+	std::lock_guard<std::mutex> lock( ::mutex );
+	if ( !::read.strings ) {
+		::read.strings = true;
+		for ( const char* file : { "valve://resource/hl2_english.txt", "valve://resource/ep2_english.txt", "valve://resource/episodic_english.txt", "valve://resource/cstrike_english.txt" } ) {
+			if ( !limen::io::exists( file ) ) continue;
+			limen::stl::vector<uint8_t> bytes;
+			if ( !limen::io::readAsBuffer( bytes, file ) ) continue;
+			ext::valve::KeyValues root;
+			ext::valve::parseKeyValues( root, ::utf8( bytes ) );
+			const auto* lang = root.find( "lang" );
+			const auto* tokens = lang ? lang->find( "Tokens" ) : NULL;
+			if ( tokens ) for ( const auto& entry : tokens->children ) if ( !entry.block ) ::read.tokens.emplace( limen::string::lowercase( entry.key ), entry.value );
+		}
+	}
+	const auto key = limen::string::lowercase( token.starts_with( "#" ) ? token.substr( 1 ) : token );
+	const auto found = ::read.tokens.find( key );
+	if ( found == ::read.tokens.end() ) return "";
+	auto text = found->second;
+	if ( const auto newline = text.find( "\\n" ); newline != limen::stl::string::npos ) text = text.substr( 0, newline );
+	return limen::string::trim( text );
+}
+
+bool ext::valve::describesItem( const limen::stl::string& classname ) {
+	return ::weaponOf( classname ) || ::boxOf( classname ) || ::kitOf( classname ) || classname == "item_dynamic_resupply";
+}
+limen::stl::string ext::valve::resupplyFor( limen::Object& player ) {
+	// item_dynamic_resupply.cpp's needs: health to all of it, armour to 0.3 of its most, ammo to half its most for each weapon carried; the most needed
+	float best = 0.0f;
+	limen::stl::string chosen;
+	const auto need = [&]( float n, const limen::stl::string& what ) { if ( n > best ) { best = n; chosen = what; } };
+	float health = 1.0f, max = 0.0f, armor = 0.0f, armorMax = 0.0f;
+	limen::property::get( player, "health.health", health ); limen::property::get( player, "health.max", max );
+	limen::property::get( player, "health.armor", armor ); limen::property::get( player, "health.armorMax", armorMax );
+	if ( max > 0.0f ) need( 1.0f - health / max, 1.0f - health / max > 0.5f ? "item_healthkit" : "item_healthvial" );
+	if ( armorMax > 0.0f ) need( 0.3f - armor / armorMax, "item_battery" );
+	for ( auto* item : limen::inventory::items( player ) ) {
+		limen::stl::string kind;
+		uint32_t most = 0;
+		limen::property::get( *item, "weapon.primary.ammo", kind ); limen::property::get( *item, "weapon.primary.most", most );
+		if ( kind.empty() || most == 0 ) continue;
+		for ( const auto& box : BOXES ) if ( box.kind == kind ) { need( 0.5f - (float) limen::inventory::count( player, kind ) / (float) most, box.classname ); break; }
+	}
+	return chosen;
+}
+limen::stl::string ext::valve::itemModel( const limen::stl::string& classname ) {
+	if ( classname == "item_item_crate" ) return "models/items/item_item_crate.mdl";
+	if ( classname == "item_healthcharger" ) return "models/props_combine/health_charger001.mdl";
+	if ( classname == "item_suitcharger" ) return "models/props_combine/suit_charger001.mdl";
+	if ( const auto* box = ::boxOf( classname ) ) return box->model;
+	if ( const auto* kit = ::kitOf( classname ) ) return kit->model;
+	if ( !::weaponOf( classname ) ) return "";
+	const auto* script = ::scriptOf( classname );
+	return script ? limen::string::lowercase( limen::string::replace( limen::string::trim( script->get( "playermodel" ) ), "\\", "/" ) ) : limen::stl::string();
+}
+
+void ext::valve::describeItem( Builder& b, const limen::stl::string& classname ) {
+	b.behavior( "ItemBehavior" );
+	b.set( "item.touch", true );
+	// ammo: of a kind, held up to its most
+	if ( const auto* box = ::boxOf( classname ) ) {
+		const auto* ammo = ::ammoOf( box->kind );
+		b.set( "item.name", limen::stl::string( ammo ? ammo->name : box->kind ) );
+		b.set( "item.kind", limen::stl::string( box->kind ) );
+		b.set( "item.count", box->count );
+		const uint32_t most = ammo ? (uint32_t) ::cvar( ammo->mostVar, ammo->most ) : 0;
+		b.set( "item.stack", std::max( most, box->count ) );
+		b.set( "item.most", most );
+		return;
+	}
+	// health: given to who takes it
+	if ( const auto* kit = ::kitOf( classname ) ) {
+		b.set( "item.name", limen::stl::string( kit->name ) );
+		b.set( kit->armor ? "item.armor" : "item.heal", ::cvar( kit->var, kit->amount ) );
+		return;
+	}
+	const auto* weapon = ::weaponOf( classname );
+	if ( !weapon ) return;
+	const auto* script = ::scriptOf( classname );
+	if ( !script ) LIMEN_MSG_WARNING( "{}: no script (scripts/{}.txt): its numbers are Half-Life 2's own", classname, classname );
+	b.behavior( "WeaponBehavior" );
+	const auto printed = script ? ext::valve::localized( script->get( "printname" ) ) : limen::stl::string();
+	b.set( "item.name", printed.empty() ? ::nameOf( classname ) : printed );
+	b.set( "item.kind", classname );
+	b.set( "item.slot", (uint32_t) std::clamp<int32_t>( ::number( script, "bucket", 0 ) + 1, 1, 9 ) );
+
+	// its view model, and what it plays by its sequences' activities, how long they take
+	const auto view = ::viewOf( script );
+	limen::stl::vector<ext::valve::Sequence> sequences;
+	if ( !view.empty() && ext::valve::mdlSequences( view, sequences ) ) {
+		b.set( "item.view.model", view );
+		b.set( "item.view.fov", ::VIEW_FOV );
+		limen::stl::unordered_map<limen::stl::string, limen::stl::vector<limen::stl::string>> animations;
+		for ( const auto& act : ::ACTIVITIES ) for ( const auto& sequence : sequences ) if ( sequence.activity == act.activity ) animations[act.what].emplace_back( sequence.name );
+		b.set( "item.view.animations", animations );
+		// where its shots leave it: its `muzzle` attachment, a place on a bone
+		limen::stl::vector<ext::valve::Attachment> attachments;
+		if ( ext::valve::mdlAttachments( view, attachments ) ) for ( const auto& a : attachments ) if ( limen::string::lowercase( a.name ) == "muzzle" && !a.bone.empty() ) {
+			b.set( "item.view.muzzle.node", a.bone );
+			b.set( "item.view.muzzle.offset", a.position );
+			break;
+		}
+	}
+	// a sequence's length by activity (its first's), 0 none
+	const auto lasts = [&]( const limen::stl::string& activity ) { for ( const auto& s : sequences ) if ( s.activity == activity ) return s.seconds; return 0.0f; };
+	const auto timed = [&]( const char* activities, float fallback ) {
+		float sum = 0.0f;
+		for ( const auto& activity : limen::string::split( activities, "+" ) ) { const float s = lasts( activity ); if ( s <= 0.0f ) return fallback; sum += s; }
+		return sum > 0.0f ? sum : fallback;
+	};
+
+	// its triggers: the code's, their ammo and clips the script's
+	for ( uint32_t which = 0; which < 2; ++which ) {
+		const Trigger& t = which ? weapon->secondary : weapon->primary;
+		if ( t.kind == NONE ) continue;
+		const limen::stl::string name = which ? "weapon.secondary." : "weapon.primary.";
+		static const char* const KINDS[] = { "none", "hitscan", "projectile", "melee", "thrown" };
+		b.set( name + "kind", limen::stl::string( KINDS[t.kind] ) );
+		b.set( name + "rate", *t.timed ? timed( t.timed, t.rate ) : t.rate );
+		if ( t.tap > 0.0f ) b.set( name + "tap", t.tap );
+		if ( t.automatic ) b.set( name + "automatic", true );
+		if ( t.spread > 0.0f ) b.set( name + "spread", t.spread );
+		if ( t.bullets > 1 ) b.set( name + "bullets", t.bullets );
+		if ( t.uses != 1 ) b.set( name + "uses", t.uses );
+		if ( t.range > 0.0f ) b.set( name + "range", t.range );
+		if ( *t.projectile ) { b.set( name + "projectile", limen::stl::string( t.projectile ) ); b.set( name + "speed", t.speed ); }
+		if ( const auto sound = ::soundOf( script, t.sound ); !sound.empty() ) b.set( name + "sound", sound );
+		if ( const auto hit = ::soundOf( script, t.hit ); !hit.empty() ) b.set( name + "hit", hit );
+		if ( *t.animation ) b.set( name + "animation", limen::stl::string( t.animation ) );
+		if ( t.shares ) b.set( name + "shares", true );
+		if ( t.up[0] || t.up[1] || t.right[0] || t.right[1] || t.roll[0] || t.roll[1] ) {
+			b.set( name + "kick.min", pod::Vector3f{ t.up[0], t.right[0], t.roll[0] } );
+			b.set( name + "kick.max", pod::Vector3f{ t.up[1], t.right[1], t.roll[1] } );
+		}
+		if ( t.climb > 0.0f ) { b.set( name + "kick.climb", t.climb ); b.set( name + "kick.climbs", t.climbs ); }
+		if ( t.kind == HITSCAN ) {
+			b.set( name + "flash", 4.0f ); // (a muzzle's light: every gun's, as Source's)
+			// its muzzle's flash: FX_MuzzleEffect's effects/muzzleflash1-4, the AR2's combinemuzzle1-2
+			limen::stl::vector<limen::stl::string> flashes;
+			if ( classname == "weapon_ar2" ) for ( int i = 1; i <= 2; ++i ) flashes.emplace_back( FMT_FORMAT( "valve://materials/effects/combinemuzzle{}.vmt", i ) );
+			else for ( int i = 1; i <= 4; ++i ) flashes.emplace_back( FMT_FORMAT( "valve://materials/effects/muzzleflash{}.vmt", i ) );
+			b.set( name + "muzzle.images", flashes );
+			b.set( name + "muzzle.size", 0.1f );
+			b.set( name + "decals", ::shotDecals() ); // (a bullet's hole by the surface's kind: decals/<kind>/shot1-5)
+			b.set( name + "tracer", limen::stl::string( "valve://materials/effects/spark.vmt" ) );
+			b.set( name + "tracers", 2u ); // (FireBulletsInfo's m_iTracerFreq)
+		}
+		if ( *t.after ) {
+			b.set( name + "after.animation", limen::stl::string( t.after ) );
+			if ( const auto sound = ::soundOf( script, t.afterSound ); !sound.empty() ) b.set( name + "after.sound", sound );
+			const auto activities = limen::string::split( t.timed, "+" );
+			b.set( name + "after.delay", activities.empty() ? 0.0f : lasts( activities.front() ) );
+		}
+		if ( t.charge > 0.0f ) {
+			b.set( name + "charge.delay", t.charge );
+			if ( const auto sound = ::soundOf( script, t.chargeSound ); !sound.empty() ) b.set( name + "charge.sound", sound );
+			if ( *t.chargeAnimation ) b.set( name + "charge.animation", limen::stl::string( t.chargeAnimation ) );
+		}
+		// its ammo: the script's for this trigger (the first's when it fires from it), its damage, push and most
+		const limen::stl::string key = which && !t.firstAmmo ? "secondary_ammo" : "primary_ammo";
+		const auto* ammo = ::ammoOf( script ? limen::string::trim( script->get( key ) ) : "" );
+		float damage = t.damage;
+		if ( ammo ) {
+			b.set( name + "ammo", limen::stl::string( ammo->kind ) );
+			b.set( name + "most", (uint32_t) ::cvar( ammo->mostVar, ammo->most ) );
+			if ( damage < 0.0f ) damage = ::cvar( ammo->damageVar, ammo->damage );
+			b.set( name + "hurts", ammo->hurts );
+			// BULLET_IMPULSE: its mass in grains (0.002285 / 16 lb, 0.454 kg each) at its speed, times 3.5 (Source's exaggeration), kg units a second
+			if ( ammo->grains > 0.0f ) b.set( name + "impulse", ammo->feet * 12.0f * ( ammo->grains * 0.002285f / 16.0f * 0.454f ) * 3.5f * UNIT );
+		} else b.set( name + "hurts", t.hurts );
+		if ( damage > 0.0f ) b.set( name + "damage", damage );
+		// its clip, and what its first holder is given beyond it (CBaseCombatCharacter::Weapon_Equip: all of a clipless one's default, a clip's extra)
+		if ( !t.shares ) {
+			const int32_t clip = ::number( script, which ? "clip2_size" : "clip_size", -1 );
+			const int32_t given = ::number( script, which ? "default_clip2" : "default_clip", clip );
+			if ( clip > 0 ) b.set( name + "clip", clip );
+			if ( ammo && given > 0 && given > std::max<int32_t>( clip, 0 ) ) b.set( name + "brings", (uint32_t) ( clip > 0 ? given - clip : given ) );
+		}
+	}
+	// its reload (one round's for one that loads a round at a time) and its draw, as long as their sequences
+	b.set( "weapon.reload", timed( "ACT_VM_RELOAD", 1.5f ) );
+	if ( weapon->single ) {
+		b.set( "weapon.single", true );
+		b.set( "weapon.reloadStart", lasts( "ACT_SHOTGUN_RELOAD_START" ) );
+		b.set( "weapon.reloadEnd", lasts( "ACT_SHOTGUN_RELOAD_FINISH" ) );
+	}
+	b.set( "weapon.deploy", timed( "ACT_VM_DRAW", 0.5f ) );
+	if ( const auto empty = ::soundOf( script, "empty" ); !empty.empty() ) b.set( "weapon.sounds.empty", empty );
+	if ( const auto reload = ::soundOf( script, "reload" ); !reload.empty() ) b.set( "weapon.sounds.reload", reload );
+}
+
+bool ext::valve::describesCharger( const limen::stl::string& classname ) { return classname == "item_healthcharger" || classname == "item_suitcharger"; }
+void ext::valve::describeCharger( Builder& b, const limen::stl::string& classname, int32_t flags ) {
+	// healthkit.cpp's CNewWallHealth and item_suitcharger.cpp's CNewRecharge: a point every tenth of a second while used, its sounds
+	if ( classname == "item_healthcharger" ) {
+		b.set( "charger.health", ::cvar( "sk_healthcharger", 50 ) );
+		b.set( "charger.sounds.start", limen::stl::string( "script:WallHealth.Start" ) );
+		b.set( "charger.sounds.loop", limen::stl::string( "script:WallHealth.LoopingContinueCharge" ) );
+		b.set( "charger.sounds.deny", limen::stl::string( "script:WallHealth.Deny" ) );
+	} else {
+		b.set( "charger.armor", ( flags & 8192 ) ? ::cvar( "sk_suitcharger_citadel", 500 ) : ::cvar( "sk_suitcharger", 75 ) );
+		b.set( "charger.sounds.start", limen::stl::string( "script:SuitRecharge.Start" ) );
+		b.set( "charger.sounds.loop", limen::stl::string( "script:SuitRecharge.ChargingLoop" ) );
+		b.set( "charger.sounds.deny", limen::stl::string( "script:SuitRecharge.Deny" ) );
+	}
+	b.set( "charger.rate", 10.0f );
+	b.behavior( "ChargerBehavior" );
+	b.behavior( "AudioEmitterBehavior" );
+}
+void ext::valve::describeCrate( Builder& b, const limen::stl::string& itemClass, uint32_t count ) {
+	// a wooden crate (items.cpp's CItem_ItemCrate over its model's prop data): broken by a blow or a fall, silent but for its wood
+	b.set( "health.health", 5.0f ); // (a pistol round, a crowbar's blow)
+	b.set( "breakable.impact", true );
+	b.set( "breakable.minSpeed", 5.0f ); // (not its own settling)
+	b.set( "breakable.scale", 0.1f );
+	b.set( "breakable.sound", limen::stl::string( "script:Wood_Box.Break" ) );
+	b.behavior( "HealthBehavior" );
+	b.behavior( "BreakableBehavior" );
+	b.behavior( "AudioEmitterBehavior" );
+	// what it holds: made as it starts, stowed, spilt where it breaks; not given by a use
+	const auto item = limen::string::lowercase( itemClass );
+	if ( item.empty() || !ext::valve::describesItem( item ) ) return;
+	b.set( "inventory.items", limen::stl::vector<limen::stl::string>( std::clamp<uint32_t>( count, 1, 16 ), FMT_FORMAT( "valve-item://{}.json", item ) ) );
+	b.set( "inventory.gives", false );
+	b.behavior( "InventoryBehavior" );
+}
+limen::stl::string ext::valve::itemDescription( const limen::stl::string& classname ) {
+	// what the player needs, chosen as it comes out into the world: nothing of its own
+	if ( classname == "item_dynamic_resupply" ) {
+		Builder b;
+		b.name( classname ).behavior( "ItemBehavior" ).behavior( "ResupplyBehavior" );
+		b.set( "item.take", false );
+		return ext::json::encode( limen::description::toJson( b.build() ) );
+	}
+	const auto model = ext::valve::itemModel( classname );
+	if ( model.empty() || !ext::valve::describesItem( classname ) ) return "";
+	Builder b;
+	b.name( classname ).prefab( "ent://model.json" ).asset( "valve://" + model );
+	b.set( "physics.type", "bounding box" ).set( "physics.mass", 1.0f ).set( "physics.model mass", true ).set( "physics.category", "dynamic" );
+	b.set( "graph.key", "valve://" + model );
+	ext::valve::describeItem( b, classname );
+	return ext::json::encode( limen::description::toJson( b.build() ) );
+}
+namespace {
+	// valve-item://<class>.json: an item of Source's as a description
+	limen::stl::string classOf( const limen::stl::string& path ) {
+		auto name = limen::string::lowercase( path );
+		while ( !name.empty() && name.front() == '/' ) name.erase( name.begin() );
+		if ( name.ends_with( ".json" ) ) name.resize( name.size() - 5 );
+		return name;
+	}
+	bool itemExists( pod::Mount&, const limen::stl::string& path ) { const auto name = ::classOf( path ); return ext::valve::describesItem( name ) && ( name == "item_dynamic_resupply" || !ext::valve::itemModel( name ).empty() ); }
+	bool itemRead( pod::Mount&, const limen::stl::string& path, limen::stl::vector<uint8_t>& out ) {
+		const auto text = ext::valve::itemDescription( ::classOf( path ) );
+		out.assign( text.begin(), text.end() );
+		return !text.empty();
+	}
+	size_t itemSize( pod::Mount&, const limen::stl::string& path ) { return ext::valve::itemDescription( ::classOf( path ) ).size(); }
+	size_t itemTime( pod::Mount&, const limen::stl::string& ) { return 0; }
+}
+void ext::valve::mountItems() {
+	pod::Mount mount;
+	mount.prefix = "valve-item://";
+	mount.priority = 10;
+	mount.exists = ::itemExists;
+	mount.read = ::itemRead;
+	mount.size = ::itemSize;
+	mount.mtime = ::itemTime;
+	limen::vfs::mount( mount );
+}
+#endif

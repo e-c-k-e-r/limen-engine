@@ -1,9 +1,11 @@
-// `test Inventory`: items given, stacked, taken in hand, let out; a chest's given to who uses it; what one starts with found by name, falling where it dies
+// `test Inventory`: items given, stacked, taken in hand, let out; a chest's given to who uses it; what one starts with found by name, falling where it dies;
+// ammo counted, spent, held to its most; a weapon's clip fired and filled from it; a charged trigger's shot
 #include "behavior.h"
 #include "../volume/behavior.h"
 #include <limen/engine/description/description.h>
 #include <limen/engine/io/io.h>
 #include <limen/engine/damage/damage.h>
+#include <limen/engine/inventory/weapon.h>
 #include <limen/engine/object/object.h>
 #include <limen/engine/instantiator/instantiator.h>
 #include <limen/ext/json/json.h>
@@ -36,6 +38,7 @@ namespace {
 				if ( named == "HealthBehavior" ) limen::HealthBehavior::initialize( e );
 				if ( named == "ItemBehavior" ) limen::ItemBehavior::initialize( e );
 				if ( named == "InventoryBehavior" ) limen::InventoryBehavior::initialize( e );
+				if ( named == "WeaponBehavior" ) limen::WeaponBehavior::initialize( e );
 			}
 			return e;
 		}
@@ -137,4 +140,122 @@ TEST(Inventory_WhatItStartsWithIsFoundAndFallsWhereItDies, {
 	EXPECT_TRUE( limen::inventory::holderOf( loot ) == nullptr );
 	EXPECT_FALSE( of( loot ).run.out );
 	EXPECT_EQ( limen::inventory::items( guard ).size(), (size_t) 0 );
+})
+
+// ammo is the count of a kind: spent from its stacks, added onto them, and held to its most (what is past it lost; an item of it not taken at its most)
+TEST(Inventory_AmmoIsCountedSpentAndHeldToItsMost, {
+	Bench b( 0x1A700006 );
+	auto& player = b.holder( "player", R"("takes": true)" );
+	auto& box = b.item( "box", R"("count": 20, "stack": 150, "most": 150, "kind": "Pistol")" );
+	EXPECT_TRUE( limen::inventory::give( player, box ) );
+	EXPECT_EQ( limen::inventory::count( player, "Pistol" ), (uint32_t) 20 );
+	EXPECT_EQ( limen::inventory::add( player, "Pistol", 200 ), (uint32_t) 130 );
+	EXPECT_EQ( limen::inventory::count( player, "Pistol" ), (uint32_t) 150 );
+	auto& more = b.item( "more", R"("count": 20, "stack": 150, "most": 150, "kind": "Pistol")" );
+	EXPECT_FALSE( limen::inventory::give( player, more ) );
+	EXPECT_TRUE( limen::inventory::holderOf( more ) == nullptr && of( more ).count == 20 );
+	EXPECT_EQ( limen::inventory::spend( player, "Pistol", 25 ), (uint32_t) 25 );
+	EXPECT_EQ( limen::inventory::count( player, "Pistol" ), (uint32_t) 125 );
+	EXPECT_EQ( limen::inventory::count( player, "Buckshot" ), (uint32_t) 0 );
+	EXPECT_EQ( limen::inventory::spend( player, "Buckshot", 1 ), (uint32_t) 0 );
+})
+
+// a weapon in hand fires as its trigger is pulled, a round of its clip a shot; pulled empty, it reloads from its holder's ammo
+TEST(Inventory_AWeaponsClipFiresAndIsFilledFromAmmo, {
+	Bench b( 0x1A700007 );
+	auto& player = b.holder( "player", R"("takes": true)" );
+	auto& box = b.item( "box", R"("count": 20, "stack": 150, "kind": "Pistol")" );
+	auto& gun = b.make( "gun", R"("item": { "slot": 2, "kind": "pistol" }, "weapon": { "primary": { "kind": "projectile", "clip": 3, "ammo": "Pistol", "rate": 0.1 }, "reload": 1, "deploy": 0 })", { "ItemBehavior", "WeaponBehavior" } );
+	limen::inventory::give( player, box );
+	limen::inventory::give( player, gun );
+	EXPECT_TRUE( limen::inventory::held( player ) == &gun );
+	EXPECT_TRUE( limen::weapon::is( gun ) && !limen::weapon::is( box ) );
+	EXPECT_EQ( limen::weapon::clip( gun ), 3 );
+	EXPECT_EQ( limen::weapon::ammo( gun ), (uint32_t) 20 );
+	EXPECT_EQ( limen::weapon::clip( gun, 1 ), -1 ); // (no second trigger)
+	auto& m = gun.getComponent<limen::WeaponBehavior::State>();
+	const auto pull = [&]{
+		limen::weapon::trigger( gun, 0, true ); m.run.next = 0.0; limen::WeaponBehavior::tick( gun );
+		limen::weapon::trigger( gun, 0, false ); limen::WeaponBehavior::tick( gun );
+	};
+	pull();
+	EXPECT_EQ( limen::weapon::clip( gun ), 2 );
+	pull(); pull();
+	EXPECT_EQ( limen::weapon::clip( gun ), 0 );
+	EXPECT_FALSE( m.run.loaded > 0.0 );
+	pull(); // (empty: a click, and its reload starts)
+	EXPECT_TRUE( m.run.loaded > 0.0 );
+	EXPECT_EQ( limen::weapon::clip( gun ), 0 );
+	m.run.loaded = 1.0e-9; // (its reload's time is up)
+	limen::WeaponBehavior::tick( gun );
+	EXPECT_EQ( limen::weapon::clip( gun ), 3 );
+	EXPECT_EQ( limen::weapon::ammo( gun ), (uint32_t) 17 );
+	EXPECT_FALSE( limen::weapon::reload( gun ) ); // (full)
+	// out of hand, it does not fire
+	limen::inventory::select( player, -1 );
+	pull();
+	EXPECT_EQ( limen::weapon::clip( gun ), 3 );
+})
+
+// a tool of a kind it has one of is not taken again, nor is a health kit at full health; both stay where they are
+TEST(Inventory_OneOfAKindAndAKitAtFullHealthStay, {
+	Bench b( 0x1A700008 );
+	auto& player = b.holder( "player", R"("takes": true)", true );
+	auto& tool = b.item( "tool", R"("slot": 3, "kind": "toolgun", "unique": true)" );
+	auto& again = b.item( "again", R"("slot": 3, "kind": "toolgun", "unique": true)" );
+	auto& kit = b.item( "kit", R"("heal": 25)" );
+	EXPECT_TRUE( limen::inventory::give( player, tool ) );
+	EXPECT_FALSE( limen::inventory::give( player, again ) );
+	EXPECT_TRUE( limen::inventory::holderOf( again ) == nullptr );
+	EXPECT_FALSE( limen::inventory::give( player, kit ) ); // (10 of its 10)
+	EXPECT_TRUE( limen::inventory::holderOf( kit ) == nullptr );
+	EXPECT_EQ( limen::inventory::items( player ).size(), (size_t) 1 );
+})
+
+// armour takes 80% of a hurt, a point for a point, while it lasts (Source's suit); what it cannot take is health's, and a fall is all health's
+TEST(Inventory_ArmourTakesMostOfAHurt, {
+	Bench b( 0x1A700009 );
+	auto& player = b.holder( "player", R"("takes": true)", true ); // (10 health)
+	auto& health = player.getComponent<limen::HealthBehavior::State>();
+	health.armorMax = 100.0f;
+	health.armor = 6.0f;
+	limen::damage::apply( player, 5.0f );
+	EXPECT_NEAR( health.armor, 2.0f, 1.0e-4f );
+	EXPECT_NEAR( health.health, 9.0f, 1.0e-4f );
+	limen::damage::apply( player, 5.0f ); // (4 for the armour, which has 2)
+	EXPECT_NEAR( health.armor, 0.0f, 1.0e-4f );
+	EXPECT_NEAR( health.health, 6.0f, 1.0e-4f );
+	health.armor = 6.0f;
+	limen::damage::apply( player, 2.0f, limen::damage::FALL );
+	EXPECT_NEAR( health.armor, 6.0f, 1.0e-4f );
+	EXPECT_NEAR( health.health, 4.0f, 1.0e-4f );
+})
+
+// a trigger that charges fires as its charge is done, not as it is pulled, the other waiting for it; put away, its charge is dropped
+TEST(Inventory_AChargedTriggerFiresAsItsChargeIsDone, {
+	Bench b( 0x1A70000A );
+	auto& player = b.holder( "player", R"("takes": true)" );
+	auto& gun = b.make( "gun", R"("item": { "slot": 2, "kind": "rifle" }, "weapon": { "primary": { "kind": "projectile", "clip": 3, "rate": 0.1 }, "secondary": { "kind": "projectile", "clip": 2, "rate": 1, "charge": { "delay": 0.5 } }, "deploy": 0 })", { "ItemBehavior", "WeaponBehavior" } );
+	limen::inventory::give( player, gun );
+	auto& m = gun.getComponent<limen::WeaponBehavior::State>();
+	const auto pull = [&]( uint32_t which ) {
+		limen::weapon::trigger( gun, which, true ); limen::WeaponBehavior::tick( gun );
+		limen::weapon::trigger( gun, which, false ); limen::WeaponBehavior::tick( gun );
+	};
+	m.run.next = 0.0;
+	pull( 1 );
+	EXPECT_TRUE( m.run.charged > 0.0 );
+	EXPECT_EQ( limen::weapon::clip( gun, 1 ), 2 );
+	pull( 0 ); // (it waits)
+	EXPECT_EQ( limen::weapon::clip( gun ), 3 );
+	m.run.charged = 1.0e-9; // (its charge's time is up)
+	limen::WeaponBehavior::tick( gun );
+	EXPECT_FALSE( m.run.charged > 0.0 );
+	EXPECT_EQ( limen::weapon::clip( gun, 1 ), 1 );
+	m.run.next = 0.0;
+	pull( 1 );
+	EXPECT_TRUE( m.run.charged > 0.0 );
+	limen::inventory::select( player, -1 );
+	EXPECT_FALSE( m.run.charged > 0.0 );
+	EXPECT_EQ( limen::weapon::clip( gun, 1 ), 1 );
 })

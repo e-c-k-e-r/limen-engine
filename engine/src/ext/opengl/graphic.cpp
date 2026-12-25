@@ -7,6 +7,7 @@
 #include <limen/ext/openvr/openvr.h>
 #include <limen/engine/graph/graph.h>
 #include <limen/utils/camera/camera.h>
+#include <cmath>
 
 #define GL_DEBUG_VALIDATION_MESSAGE(x)\
 	GL_VALIDATION_MESSAGE(x);
@@ -424,9 +425,20 @@ void ext::opengl::Graphic::record( CommandBuffer& commandBuffer, const GraphicDe
 	}
 
 	if ( uniformBufferSize == sizeof(pod::Camera::Viewports) ) {
-		auto viewIndex = descriptor.aux * 2;
+		auto viewIndex = descriptor.aux == 1 ? 2 : 0; // the sky camera's eye for the sky's room
 		drawCommandInfoBase.matrices.view = &viewports->matrices[viewIndex].view;
 		drawCommandInfoBase.matrices.projection = &viewports->matrices[viewIndex].projection;
+		// a view model: the eye's projection narrowed to its own field of view, nearer than the eye's near (a reversed infinite one's), in a band of depth
+		// nearest of all (patch_commands keeps it when it reverses the depth)
+		if ( descriptor.aux == 2 && this->view > 0.0f ) {
+			viewProjection = viewports->matrices[0].projection;
+			const float k = ( 1.0f / std::tan( 0.5f * this->view ) ) / std::max( 1.0e-6f, std::abs( viewProjection(1,1) ) );
+			for ( int r = 0; r < 4; ++r ) { viewProjection(r,0) *= k; viewProjection(r,1) *= k; }
+			if ( viewProjection(2,2) == 0.0f ) viewProjection(2,3) = 0.01f;
+			drawCommandInfoBase.matrices.projection = &viewProjection;
+			drawCommandInfoBase.descriptor.depth.min = 0.0f;
+			drawCommandInfoBase.descriptor.depth.max = 0.01f;
+		}
 	} else if ( uniformBufferSize == sizeof(pod::Uniform) ) {
 		drawCommandInfoBase.matrices.model = &uniforms->modelView;
 		drawCommandInfoBase.matrices.projection = &uniforms->projection;

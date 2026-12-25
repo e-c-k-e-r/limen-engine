@@ -424,7 +424,7 @@ void ptPathsPass( uint2 at, uint local ) {
 	const uint samples = ubo.settings.rt.samples;
 	const uint vertices = ubo.settings.rt.paths;
 	const bool wanted = samples > 0u && vertices > 0u && ubo.settings.rt.temporalLength > 0u && ubo.settings.rt.accumulated == 0xFFFFFFFFu
-		&& surface.object.flags.x == 0 && !USE_SKYBOX_ON_DIVERGENCE
+		&& surface.object.flags.x != 1u && !USE_SKYBOX_ON_DIVERGENCE
 		&& !( surface.material.lightmapped && ubo.settings.rt.lightmapsHaveGI != 0u && max3( surface.material.transmit ) <= 0.0 );
 	if ( wanted ) {
 		const Surface pixelSurface = surface;

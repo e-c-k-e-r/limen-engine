@@ -368,6 +368,7 @@ namespace limen {
 			bool skinned = false;
 			bool separate = false; // each mesh drawn alone, not instanced
 			bool render = true; // false for icons
+			float view = 0.0f; // a view model (an item in the player's hand, limen::ItemBehavior's view): drawn from the eye over everything, this field of view (degrees up and down); 0 none
 			// empty: the engine's or the backend's own
 			struct {
 				limen::stl::string vertex = "/graph/base//vert.spv"; // skinned. and instanced. are prefixed to vert as drawn
@@ -656,6 +657,8 @@ namespace limen {
 		// sounds for moving graph bodies from the physics' last collisions, by material, a mesh's by the triangle touched: an impact on contact, hard or soft
 		// by speed and as loud as its square, and a scrape while sliding, rough or smooth by speed; engine.audio.collisions sets the speeds
 		void LIMEN_API soundCollisions( limen::physics::World& world );
+		// the material a body's surface has at a feature (a ray's or a contact's), a registry place: a mesh's triangle's, else its node's mesh's first, else its model's; -1 none
+		int32_t LIMEN_API materialAt( const pod::PhysicsBody& body, uint32_t feature );
 		// the material of a BVH feature's triangle, a registry place from its draw; -1 for none, collision models have no draws
 		int32_t LIMEN_API materialOf( const limen::graph::Resources&, const limen::Mesh& mesh, uint32_t feature );
 	}

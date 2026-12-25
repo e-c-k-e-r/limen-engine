@@ -50,6 +50,7 @@ ent:bind( "tick", function( self )
 			grab.turn = eye.orientation:inverse():multiply( transform.orientation )
 			physics:enableGravity( false )
 			sound( holder, "select" )
+			inventory.animate( ent, "fire" )
 		elseif pressed2 then
 			local prop = aimed( holder, eye )
 			if prop and prop:getComponent( "PhysicsBody" ):frozen() then
