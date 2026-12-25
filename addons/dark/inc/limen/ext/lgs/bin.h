@@ -7,7 +7,7 @@
 
 namespace ext {
 	namespace lgs {
-		struct LIMEN_API Skeleton {
+		struct Skeleton {
 			limen::stl::vector<int32_t> ids;
 			limen::stl::vector<int32_t> parents;
 			limen::stl::vector<pod::Vector3f> positions; // in the game's space and units
@@ -17,7 +17,7 @@ namespace ext {
 		};
 
 		// an object's look over its model's (RenderAlpha, SelfIllum, RenderType unlit): a model shown so has a mesh and materials of its own
-		struct LIMEN_API Look {
+		struct Look {
 			float alpha = 1.0f;
 			std::optional<float> illumination; // a rigid model's illuminated materials' scale, else glow added to all of a creature's
 			bool unlit = false;
@@ -26,10 +26,10 @@ namespace ext {
 		};
 
 		// `skeleton`, if given, is filled for a model that has one
-		bool LIMEN_API loadBin( limen::graph::ImportContext& import, const limen::stl::string& filename, Skeleton* skeleton = NULL, const Look& look = {} );
+		bool loadBin( limen::graph::ImportContext& import, const limen::stl::string& filename, Skeleton* skeleton = NULL, const Look& look = {} );
 		// a rigid model's vhots (its places: a gun's muzzle, its shells' port) by id, its materials' names, its box; the engine's axes and metres
-		struct LIMEN_API BinInfo { limen::stl::vector<std::pair<uint32_t, pod::Vector3f>> vhots; limen::stl::vector<limen::stl::string> materials; pod::Vector3f min = {}, max = {}; };
-		bool LIMEN_API binInfo( const limen::stl::string& filename, BinInfo& out );
+		struct BinInfo { limen::stl::vector<std::pair<uint32_t, pod::Vector3f>> vhots; limen::stl::vector<limen::stl::string> materials; pod::Vector3f min = {}, max = {}; };
+		bool binInfo( const limen::stl::string& filename, BinInfo& out );
 	}
 }
 #endif

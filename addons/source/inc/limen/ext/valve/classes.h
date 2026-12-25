@@ -9,7 +9,7 @@
 namespace ext {
 	namespace valve {
 		// an entity from the lump: keys in any case, values as written, outputs; then what its import has described so far
-		struct LIMEN_API Entity {
+		struct Entity {
 			limen::stl::unordered_map<limen::stl::string, limen::stl::string> keys;
 			limen::stl::vector<limen::io::Link> outputs;
 			bool skyboxed = false; // in the 3d sky's room
@@ -27,11 +27,11 @@ namespace ext {
 		// a source entity as the engine's classes: doors, buttons, rotators, brushes, relays, triggers, filters, paths, lights, ambient sounds, breakables
 		// bounds: its brush model's in source units about its origin, null to measure its body; a trigger always gets a body
 		// touched: its brush is tools/toolstrigger. a door that starts open is put there. false if it is none of them
-		bool LIMEN_API describeClass( limen::graph::ImportContext& import, const pod::Node& node, Entity& entity, const pod::AABB* bounds = NULL, bool touched = false );
-		bool LIMEN_API describesClass( const limen::stl::string& classname );
+		bool describeClass( limen::graph::ImportContext& import, const pod::Node& node, Entity& entity, const pod::AABB* bounds = NULL, bool touched = false );
+		bool describesClass( const limen::stl::string& classname );
 		// the rest: name, io links and id, prop and brush bodies, animated props and hostages as their own models, 3d sky, sky camera, spot cone, sun
 		// idempotent: a second run gives the same description
-		void LIMEN_API describeEntity( limen::graph::ImportContext& import, int32_t index, Entity& entity );
+		void describeEntity( limen::graph::ImportContext& import, int32_t index, Entity& entity );
 		// a brush material that makes it a Trigger where it is no other class
 		constexpr const char* TRIGGER_MATERIAL = "tools/toolstrigger";
 	}

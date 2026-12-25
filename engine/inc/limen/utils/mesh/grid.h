@@ -52,7 +52,7 @@ namespace limen {
 		void LIMEN_API partition( limen::meshgrid::Grid&, limen::Mesh&, const pod::Primitive& );
 		
 		template<typename T, typename U = uint32_t>
-		void LIMEN_API partition( limen::meshgrid::Grid& grid, const limen::stl::vector<T>& vertices, const limen::stl::vector<U>& indices, const pod::Primitive& primitive ) {
+		void partition( limen::meshgrid::Grid& grid, const limen::stl::vector<T>& vertices, const limen::stl::vector<U>& indices, const pod::Primitive& primitive ) {
 			auto vertexDescriptor = T::descriptor.front();
 
 			for ( auto& descriptor : T::descriptor ) if ( descriptor.name == "position" ) { vertexDescriptor = descriptor; break; }
@@ -66,7 +66,7 @@ namespace limen {
 		}
 
 		template<typename T, typename U = uint32_t>
-		limen::stl::vector<limen::Meshlet_T<T,U>> LIMEN_API partition(
+		limen::stl::vector<limen::Meshlet_T<T,U>> partition(
 			limen::meshgrid::Grid& grid,
 			const limen::stl::vector<limen::Meshlet_T<T,U>>& meshlets,
 			float eps = std::numeric_limits<float>::epsilon(),

@@ -29,13 +29,13 @@ namespace pod {
 
 namespace ext {
 	namespace valve {
-		bool LIMEN_API loadVpk( pod::VpkArchive& vpk, const limen::stl::string& filename );
-		bool LIMEN_API readVpk( const pod::VpkArchive& vpk, const limen::stl::string& filename, limen::stl::vector<uint8_t>& buffer );
-		bool LIMEN_API readVpkRange( const pod::VpkArchive& vpk, const limen::stl::string& path, size_t start, size_t len, limen::stl::vector<uint8_t>& buffer );
+		bool loadVpk( pod::VpkArchive& vpk, const limen::stl::string& filename );
+		bool readVpk( const pod::VpkArchive& vpk, const limen::stl::string& filename, limen::stl::vector<uint8_t>& buffer );
+		bool readVpkRange( const pod::VpkArchive& vpk, const limen::stl::string& path, size_t start, size_t len, limen::stl::vector<uint8_t>& buffer );
 
-		limen::vfs::Mount LIMEN_API mountVpk( const limen::stl::string& uri, bool temp = false );
-		limen::vfs::Mount LIMEN_API mountGame( const limen::stl::string& uri, bool temp = false );
-		pod::Mount LIMEN_API createVpkMount( const limen::stl::string& uri, int priority = 0 ); // exposed here in the weird twisted event non-Steam VPK files are shipped
-		limen::stl::vector<limen::stl::string> LIMEN_API steamLibraries(); // where Steam's games are (its steamapps/common folders)
+		limen::vfs::Mount mountVpk( const limen::stl::string& uri, bool temp = false );
+		limen::vfs::Mount mountGame( const limen::stl::string& uri, bool temp = false );
+		pod::Mount createVpkMount( const limen::stl::string& uri, int priority = 0 ); // exposed here in the weird twisted event non-Steam VPK files are shipped
+		limen::stl::vector<limen::stl::string> steamLibraries(); // where Steam's games are (its steamapps/common folders)
 	}
 }

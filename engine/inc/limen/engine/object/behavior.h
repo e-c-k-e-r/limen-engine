@@ -23,7 +23,7 @@ namespace limen {
 		// a body's shape, `physics.type`; NONE: no body
 		enum Shape : uint8_t { NONE, OBB, AABB, PLANE, SPHERE, CAPSULE, MESH, HULL };
 		// a volume it is, `medium` one or a list: buoyant, dragging water or a ladder, a world-space box; see pod::Medium
-		struct Medium {
+		struct LIMEN_API Medium {
 			uint8_t kind = 1; // pod::Medium::Kind: 1 water, 2 ladder
 			pod::Vector3f min = {}, max = {};
 			float surface = NAN; // the water's top; unset: the box's

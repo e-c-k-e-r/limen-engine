@@ -108,13 +108,13 @@ namespace limen {
 		// onto its first node; false: the node does not exist yet
 		bool place( limen::Object& );
 		// moves along its path, fires node events on arrival, poses it by its body's velocities
-		void advance( limen::Object&, float dt );
+		void LIMEN_API advance( limen::Object&, float dt );
 		// Source's SetSpeed: starts, continues or stops
 		void setSpeed( limen::Object&, float speed );
 		void teleport( limen::Object&, limen::Object& node );
 		// a waiting corner follower or lift goes on; a lift at its node takes the next leg
 		void go( limen::Object&, size_t activator = 0 );
-		bool moving( limen::Object& );
+		bool LIMEN_API moving( limen::Object& );
 		// Source's angles in degrees, pitch down and yaw from Source's x toward y, for a model built facing Source's x, in engine axes
 		pod::Quaternion<> turnOf( float pitch, float yaw, float roll = 0.0f );
 		// pitch, yaw in degrees

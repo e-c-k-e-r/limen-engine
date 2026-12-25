@@ -6,7 +6,7 @@
 
 namespace ext {
 	namespace lgs {
-		void LIMEN_API mountAll();
-		void LIMEN_API unmountAll();
+		void mountAll();
+		void unmountAll();
 	}
 }

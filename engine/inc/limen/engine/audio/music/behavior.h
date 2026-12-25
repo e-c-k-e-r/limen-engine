@@ -16,13 +16,13 @@
 namespace limen {
 	namespace MusicBehavior {
 		// an event's next section, by index, with a chance in hundredths summed over the event's gotos
-		struct Goto {
+		struct LIMEN_API Goto {
 			int32_t section = 0;
 			int32_t probability = 100;
 			static const limen::property::Table& properties();
 		};
 		// "begin": a section begins; "theme <theme>": it begins, or the listener takes on the theme; else what the Event input sends
-		struct Event {
+		struct LIMEN_API Event {
 			limen::stl::string event;
 			limen::stl::vector<Goto> gotos;
 			static const limen::property::Table& properties();
@@ -34,13 +34,13 @@ namespace limen {
 			limen::stl::vector<Event> events;
 			static const limen::property::Table& properties();
 		};
-		struct Song {
+		struct LIMEN_API Song {
 			limen::stl::vector<Event> events; // for sections without their own
 			limen::stl::vector<Section> sections;
 			static const limen::property::Table& properties();
 		};
 		// a theme the listener takes on as its head comes within it
-		struct Zone {
+		struct LIMEN_API Zone {
 			pod::Vector3f position = {};
 			float radius = 0;
 			limen::stl::string theme;
