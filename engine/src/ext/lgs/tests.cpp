@@ -655,6 +655,29 @@ namespace {
 	}
 	bool listsAt( Object& node, size_t index, const char* behavior ) { return index < node.behaviors().size() && node.behaviors()[index] == ::behaviorNamed( behavior ); }
 }
+// what an object Contains is its inventory, by the contents' ids; what is contained is an item, stowed; a frob's Move makes an item where it lies
+TEST(DarkClass_ContainsIsAnInventoryAndItsContentsAreStowedItems, {
+	auto crate = object( R"({ "id": 70, "connections": [ { "flavor": "Contains", "target_node": "a", "target_id": 71 }, { "flavor": "Contains", "target_node": "b", "target_id": 72 }, { "flavor": "ControlDevice", "target_node": "c", "target_id": 73 } ] })" );
+	EXPECT_TRUE( ::describeClass( crate ) );
+	EXPECT_TRUE( ::lists( crate, "InventoryBehavior" ) );
+	const auto items = crate.key( "inventory.items" );
+	EXPECT_TRUE( items.is_array() && items.size() == 2 && items[0].as<limen::stl::string>( "" ) == "#71" && items[1].as<limen::stl::string>( "" ) == "#72" );
+	EXPECT_FALSE( ::lists( crate, "ItemBehavior" ) );
+
+	auto hypo = object( R"({ "id": 71, "archetype": "Medical Hypo", "incoming_connections": [ { "flavor": "Contains", "source_id": 70 } ] })" );
+	EXPECT_TRUE( ::describeClass( hypo ) );
+	EXPECT_TRUE( ::lists( hypo, "ItemBehavior" ) );
+	EXPECT_TRUE( hypo.key( "item.stowed" ).as<bool>( false ) );
+	EXPECT_TRUE( hypo.key( "item.name" ).as<limen::stl::string>( "" ) == "Medical Hypo" );
+
+	auto lying = object( R"({ "id": 74, "archetype": "Nanites", "frob": { "world": 1 } })" );
+	EXPECT_TRUE( ::describeClass( lying ) );
+	EXPECT_TRUE( ::lists( lying, "ItemBehavior" ) );
+	EXPECT_FALSE( lying.key( "item.stowed" ).as<bool>( true ) );
+	auto scripted = object( R"({ "id": 75, "frob": { "world": 2 } })" );
+	::describeClass( scripted );
+	EXPECT_FALSE( ::lists( scripted, "ItemBehavior" ) );
+})
 TEST(DarkClass_ADoorIsAMoverItsLinksToldBySignals, {
 	auto node = object( R"({ "id": 605, "scripts": [ "StdDoor" ], "class_tags": "DoorType Metal", "locked": true, "door": { "is_rotating": true, "closed": 0, "open": -90, "speed": 1.5707963, "axis": 2, "status": 1 } })" );
 	EXPECT_TRUE( ::describeClass( node ) );

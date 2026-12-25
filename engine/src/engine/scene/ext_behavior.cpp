@@ -290,7 +290,7 @@ namespace {
 			// change-driven, like the real window backends broadcast focus/resize:
 			// only announce when the desired visibility actually flips, not every frame
 			pod::payloads::windowMouseCursorVisibility payload;
-			payload.mouse.visible = limen::gui::modal() || limen::editor::editing();
+			payload.mouse.visible = limen::gui::modal() || limen::editor::editing() || limen::editor::context();
 			if ( payload.mouse.visible != ::lastCursorVisible ) {
 				::lastCursorVisible = payload.mouse.visible;
 				if ( !payload.mouse.visible ) limen::hook::call("window:Mouse.Lock");

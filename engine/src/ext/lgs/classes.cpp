@@ -1,5 +1,6 @@
 // dark objects as engine classes, at import: doors -> Mover, button scripts -> Button, traps -> Relay/Remove/Teleport/TextMessage/AmbientSound,
-// quest bits -> QuestBit, edge triggers -> Trigger, moving terrain -> a lift on its TPath nodes, switched lights -> LightControl, TweqModels -> Flipbook
+// quest bits -> QuestBit, edge triggers -> Trigger, moving terrain -> a lift on its TPath nodes, switched lights -> LightControl, TweqModels -> Flipbook,
+// Contains -> Inventory (its contents Items, stowed), FrobInfo's Move -> Item
 // SwitchLink and ControlDevice carry signals; scripts of one class make one of it
 #include <limen/config.h>
 #if LIMEN_USE_LGS
@@ -106,6 +107,24 @@ bool ext::lgs::describeClass( limen::graph::ImportContext& import, const pod::No
 	}
 	if ( !dark.from.empty() && !::isSet( builder, "io.from" ) ) {
 		builder.set( "io.from", ::linked( dark.from ) );
+		wrote = true;
+	}
+	// what it holds (Contains: a crate's or a body's loot, an AI's things): its inventory, given to who frobs it, falling where it dies
+	limen::stl::vector<limen::stl::string> contents;
+	for ( const auto& link : dark.links ) if ( link.flavor == "Contains" && link.object ) contents.emplace_back( FMT_FORMAT( "#{}", *link.object ) );
+	if ( !contents.empty() && !::isSet( builder, "inventory.items" ) ) {
+		builder.set( "inventory.items", contents );
+		builder.behavior( "InventoryBehavior" );
+		wrote = true;
+	}
+	// an item: what is held (stowed from its start: it is not where the mission left it) and what a frob picks up (FrobInfo's Move)
+	const bool contained = std::any_of( dark.from.begin(), dark.from.end(), []( const Link& link ) { return link.flavor == "Contains"; } );
+	const bool picked = ( dark.frob & 1 ) != 0;
+	if ( ( contained || picked ) && !::isSet( builder, "item.take" ) ) {
+		builder.set( "item.take", true );
+		builder.set( "item.stowed", contained );
+		if ( !dark.name.empty() || dark.archetype != "Unknown" ) builder.set( "item.name", dark.name.empty() ? dark.archetype : dark.name );
+		builder.behavior( "ItemBehavior" );
 		wrote = true;
 	}
 	const uint32_t roles = ::rolesOf( dark.scripts );

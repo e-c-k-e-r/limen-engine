@@ -179,7 +179,8 @@ namespace limen::editor::internal {
 					{ "name": "materials.list", "dock": "fill", "scroll": true, "padding": [ 0, 0, 4, 0 ] }
 				] }
 			] }
-		] }
+		] },
+		{ "kind": "window", "name": "context", "visible": false, "align": "right", "position": [ -16, 0 ], "size": [ 360, "80%" ], "sizable": true, "padding": 6, "children": [] }
 	] })layout"; // custom delimiter: the text contains `)"`
 
 	void syncBar() {

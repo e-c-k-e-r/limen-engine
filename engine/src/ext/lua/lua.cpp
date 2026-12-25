@@ -1,4 +1,5 @@
 #include <limen/engine/editor/editor.h>
+#include <limen/engine/inventory/inventory.h>
 #include <limen/utils/debug/profile.h>
 #include <limen/ext/lua/lua.h>
 
@@ -227,6 +228,22 @@ namespace binds {
 			if ( !ext::lua::payload( name, payload, made ) ) return sol::lua_nil;
 			return ext::lua::result( limen::hook::call( name, made ) );
 		}
+	}
+	// what an entity holds, its places from 1 as Lua counts (nil, or 0: none)
+	namespace inventory {
+		bool give( limen::Object& holder, limen::Object& item ) { return limen::inventory::give( holder, item ); }
+		limen::Object* make( limen::Object& holder, const limen::stl::string& description ) { return limen::inventory::make( holder, description ); }
+		limen::Object* drop( limen::Object& holder, sol::optional<int32_t> index ) { return limen::inventory::drop( holder, index ? *index - 1 : limen::inventory::heldIndex( holder ) ); }
+		size_t dropAll( limen::Object& holder ) { return limen::inventory::dropAll( holder ); }
+		size_t transfer( limen::Object& from, limen::Object& to ) { return limen::inventory::transfer( from, to ); }
+		bool select( limen::Object& holder, sol::optional<int32_t> index ) { return limen::inventory::select( holder, index ? *index - 1 : -1 ); }
+		bool slot( limen::Object& holder, uint32_t slot ) { return limen::inventory::selectSlot( holder, slot ); }
+		bool cycle( limen::Object& holder, int32_t step ) { return limen::inventory::cycle( holder, step ); }
+		limen::Object* held( limen::Object& holder ) { return limen::inventory::held( holder ); }
+		int32_t heldIndex( limen::Object& holder ) { return limen::inventory::heldIndex( holder ) + 1; }
+		limen::stl::vector<limen::Object*> items( limen::Object& holder ) { return limen::inventory::items( holder ); }
+		limen::Object* holder( limen::Object& item ) { return limen::inventory::holderOf( item ); }
+		limen::stl::string name( limen::Object& item ) { return limen::inventory::nameOf( item ); }
 	}
 	namespace entities {
 		limen::Object* get( const uint& uid ) { auto* found = limen::Entity::globalFindByUid( uid ); return found ? &found->as<limen::Object>() : NULL; } // nil when there is none
@@ -634,6 +651,24 @@ void ext::lua::initialize() {
 		auto editor = state["editor"].get_or_create<sol::table>();
 		ext::lua::native::set<&limen::editor::editing>( editor, "editing" );
 		ext::lua::native::set<&limen::editor::add>( editor, "add" );
+		ext::lua::native::set<&limen::editor::inspect>( editor, "inspect" );
+	}
+	// `inventory` table: what an entity holds (limen::inventory)
+	{
+		auto inventory = state["inventory"].get_or_create<sol::table>();
+		ext::lua::native::set<&::binds::inventory::give>( inventory, "give" );
+		ext::lua::native::set<&::binds::inventory::make>( inventory, "make" );
+		ext::lua::native::set<&::binds::inventory::drop>( inventory, "drop" );
+		ext::lua::native::set<&::binds::inventory::dropAll>( inventory, "dropAll" );
+		ext::lua::native::set<&::binds::inventory::transfer>( inventory, "transfer" );
+		ext::lua::native::set<&::binds::inventory::select>( inventory, "select" );
+		ext::lua::native::set<&::binds::inventory::slot>( inventory, "slot" );
+		ext::lua::native::set<&::binds::inventory::cycle>( inventory, "cycle" );
+		ext::lua::native::set<&::binds::inventory::held>( inventory, "held" );
+		ext::lua::native::set<&::binds::inventory::heldIndex>( inventory, "heldIndex" );
+		ext::lua::native::set<&::binds::inventory::items>( inventory, "items" );
+		ext::lua::native::set<&::binds::inventory::holder>( inventory, "holder" );
+		ext::lua::native::set<&::binds::inventory::name>( inventory, "name" );
 	}
 	// `inputs` table
 	{

@@ -60,6 +60,11 @@ namespace limen::editor::internal {
 	extern limen::stl::unordered_map<const void*, bool> held; // key states last frame, for presses
 	extern limen::stl::string saveStatus; // result of the last save, add, duplicate or delete
 	extern limen::gui::Root* gui; // the editor's panels
+	// context.cpp: the context menu out of the editor (+context held, or its window open): the mouse free, a click on an entity its tabs in a window
+	struct ContextMenu { bool up = false, clicked = false; };
+	extern ContextMenu context;
+	void contextTick();
+	void contextClose();
 
 	// Mapping mode (M): the scene's .geom map being edited, its grid and the tools' state
 	struct Mapper {

@@ -1,0 +1,11 @@
+// the gravity gun, the player's from the start (player.json): +attack2 pulls a prop and catches one near enough into the player's hands, +attack punts what is
+// in front, or launches what the hands carry (scripts/gravgun.lua); the hands themselves are the player's (+use, scripts/player.lua)
+{
+	"name": "Gravity Gun",
+	"type": "Object",
+	"behaviors": [ "ItemBehavior" ],
+	"assets": [ "./scripts/gravgun.lua" ],
+	"metadata": {
+		"item": { "name": "Gravity Gun", "slot": 1, "keep": true }
+	}
+}

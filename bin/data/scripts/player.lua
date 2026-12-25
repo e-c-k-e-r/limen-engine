@@ -7,23 +7,20 @@ local fixedCamera = cameraState and cameraState.fixed or false
 
 -- setup all timers
 local timers = {
-	holp = Timer.new(),
 	flashlight = Timer.new(),
-	physcannon = Timer.new()
+	throw = Timer.new()
 }
-if not timers.holp:running() then timers.holp:start(); end
 if not timers.flashlight:running() then timers.flashlight:start(); end
-if not timers.physcannon:running() then timers.physcannon:start(); end
+if not timers.throw:running() then timers.throw:start(); end
 
--- setup held object locals
-local heldObject = {
-	uid = 0,
+-- the hands: what +use took hold of (or the gravity gun caught, items/scripts/gravgun.lua), carried before the eye
+local hands = {
 	distance = 0,
-	smoothSpeed = 4,
 	scrollSpeed = 32,
-	momentum = Vector3f(0,0,0),
 	rotate = false,
 }
+-- what they carry, 0 nothing (the gravity gun reads it)
+local carry = ent:properties( "carry", { uid = { 0, "what the hands carry, 0 nothing", min = 0 } } )
 
 -- setup light
 local light = { entity = nil }
@@ -47,15 +44,32 @@ local playUiSound = function( key, loop )
 	}, 0)
 end
 
-local pullDistance = 24
-local catchDistance = ent:property( "use.length" ) -- (a pulled prop this near is held, as one used is: HL2's gravity gun catches what it pulls)
-
 -- a prop taken hold of: held where it is, weightless until let go
 local function takeHold( prop )
-	heldObject.uid = prop:uid()
-	heldObject.distance = (ent:getComponent("Transform").position - prop:getComponent("Transform"):flatten().position):norm()
+	carry.uid = prop:uid()
+	hands.distance = (ent:getComponent("Transform").position - prop:getComponent("Transform"):flatten().position):norm()
 	prop:getComponent("PhysicsBody"):enableGravity(false)
 end
+-- what the hands carry let go of, thrown along the eye at `force` (an impulse a kilogram) or dropped; false when they carry nothing
+local function letGo( force )
+	local prop = carry.uid ~= 0 and entities.get( carry.uid ) or nil
+	carry.uid = 0
+	if not prop then return false end
+	local propPhysics = prop:getComponent("PhysicsBody")
+	propPhysics:enableGravity(true)
+	if force then
+		local eye = fixedCamera and ent:getComponent("Transform"):flatten() or camera.transform:flatten()
+		propPhysics:applyImpulse( eye:axes().forward * propPhysics:getMass() * force )
+		playUiSound("phys_launch"..math.random(1,4))
+	end
+	return true
+end
+-- the gravity gun's asks of the hands: take hold of what it caught, launch what they carry
+ent:addHook( "player:Carry.%UID%", function( payload )
+	local prop = entities.get( payload.uid )
+	if prop and carry.uid == 0 then takeHold( prop ) end
+end )
+ent:addHook( "player:Throw.%UID%", function( payload ) letGo( payload.force or 50 ) end )
 
 local function tickFlashlight( transform, axes, inputState )
 	if light.enabled then
@@ -73,56 +87,25 @@ local function tickFlashlight( transform, axes, inputState )
 	end
 end
 
-local function tickGravGun( transform, axes, inputState )
-	local mouse1 = inputs.action("attack")
-	local mouse2 = inputs.action("attack2")
-	local mouse3 = inputs.action("attack3")
+-- what the hands carry follows the eye: the wheel brings it nearer or farther, +attack3 turns it with the view; +attack throws it when nothing in hand does
+local function tickHands( transform, axes )
+	if carry.uid == 0 then return end
+	local prop = entities.get( carry.uid )
+	if not prop then carry.uid = 0 return end -- gone while held
 	local wheel = inputs.analog("MouseWheel")
-
-	if heldObject.uid == 0 then
-		if mouse2 then
-			local prop, depth = physicsBody:rayCast( transform.position, axes.forward * pullDistance )
-			if depth >= 0 and prop and not string.matched( prop:name(), "/^worldspawn/" ) then
-				local propPhysics = prop:getComponent("PhysicsBody")
-				local distanceSquared = (prop:getComponent("Transform").position - transform.position):magnitude()
-				if prop:property("holdable") and distanceSquared <= catchDistance * catchDistance then
-					-- (pulled on, it went faster the nearer it came, past the player and away)
-					takeHold( prop )
-					playUiSound("select")
-				else
-					propPhysics:applyImpulse( axes.forward * -propPhysics:getMass() * 500 / distanceSquared )
-
-					if timers.physcannon:elapsed() > 1.0 then
-						timers.physcannon:reset()
-						playUiSound("phys_tooHeavy")
-					end
-				end
-			end
-		end
-	else
-		-- Held object logic (unchanged from your original, just cleaner scope)
-		if wheel ~= 0 then heldObject.distance = heldObject.distance + (wheel / 120 * heldObject.scrollSpeed) * time.delta() end
-		if mouse3 then heldObject.rotate = not heldObject.rotate end
-
-		local prop = entities.get( heldObject.uid )
-		if not prop then heldObject.uid = 0 return end -- gone while held
-		local propTransform = prop:getComponent("Transform")
-		local propPhysics = prop:getComponent("PhysicsBody")
-
-		if mouse1 and timers.physcannon:elapsed() > 0.5 then
-			timers.physcannon:reset()
-			heldObject.uid = 0
-			propPhysics:enableGravity(true)
-			propPhysics:applyImpulse( axes.forward * propPhysics:getMass() * 50 )
-			playUiSound("phys_launch"..math.random(1,4))
-		else
-			if heldObject.rotate then propTransform.orientation = camera.transform:flatten().orientation end
-
-			local target = transform.position + (axes.forward * heldObject.distance)
-			local offset = target - propTransform:flatten().position
-			propPhysics:applyImpulse((offset * 15.0 + propPhysics:getVelocity() * -2.0) * propPhysics:getMass() * time.delta())
-		end
+	if wheel ~= 0 then hands.distance = hands.distance + (wheel / 120 * hands.scrollSpeed) * time.delta() end
+	if inputs.action("attack3") then hands.rotate = not hands.rotate end
+	if inputs.action("attack") and not inventory.held( ent ) and timers.throw:elapsed() > 0.5 then
+		timers.throw:reset()
+		letGo( 50 )
+		return
 	end
+	local propTransform = prop:getComponent("Transform")
+	local propPhysics = prop:getComponent("PhysicsBody")
+	if hands.rotate then propTransform.orientation = camera.transform:flatten().orientation end
+	local target = transform.position + (axes.forward * hands.distance)
+	local offset = target - propTransform:flatten().position
+	propPhysics:applyImpulse((offset * 15.0 + propPhysics:getVelocity() * -2.0) * propPhysics:getMass() * time.delta())
 end
 
 -- Source's own sounds for what the player does at a ladder and in water, by the names the game gives them (a sound script: `Ladder.StepLeft`, `Player.Swim`, in the game's archives' scripts/sounds/*.txt, which say the
@@ -315,20 +298,17 @@ ent:addHook( "entity:Use.%UID%", function( payload )
 	print( "Use:", entities.get( payload.uid ) )
 
 	local validUse = false
-	if heldObject.uid == 0 and payload.depth > 0 then
+	if carry.uid == 0 and payload.depth > 0 then
 		local prop = entities.get( payload.uid )
 		if not prop then
-		elseif prop:property("holdable") then
+		elseif prop:property("holdable") and not prop:property("item.take") then -- (an item to take is taken, its own Use)
 			validUse = true
 			takeHold( prop )
 		else
 			validUse = not string.matched( prop:name(), "/^worldspawn/" )
 		end
-	elseif heldObject.uid ~= 0 then
-		validUse = true
-		local prop = entities.get( heldObject.uid )
-		if prop then prop:getComponent("PhysicsBody"):enableGravity(true) end
-		heldObject.uid = 0
+	elseif carry.uid ~= 0 then
+		validUse = letGo()
 	end
 	playUiSound(validUse and "select" or "deny")
 end )
@@ -344,8 +324,8 @@ ent:bind( "tick", function(self)
 	-- update flashlight
 	tickFlashlight( flattenedTransform, axes, inputs )
 	
-	-- update HOLP
-	tickGravGun( flattenedTransform, axes, inputs )
+	-- what the hands carry
+	tickHands( flattenedTransform, axes )
 
 	-- play footsteps
 	tickFootsteps( inputs )

@@ -1,0 +1,10 @@
+// the tool gun: a tool at a time on what the eye meets, +attack2 the next tool (scripts/toolgun.lua): remove, freeze, weld, rope, properties
+{
+	"name": "Tool Gun",
+	"type": "Object",
+	"behaviors": [ "ItemBehavior" ],
+	"assets": [ "./scripts/toolgun.lua" ],
+	"metadata": {
+		"item": { "name": "Tool Gun", "slot": 3, "keep": true }
+	}
+}

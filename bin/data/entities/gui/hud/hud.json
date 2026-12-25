@@ -7,8 +7,11 @@
 			"mouse": false,
 			"children": [
 				// the crosshair: a texture in the middle of the screen, shown while the player has control (not while the cursor is out for a menu or the editor); swap the image for another, `color` tints it, `height` is its size (a part of the screen's)
-				{ "kind": "image", "name": "crosshair", "image": "./textures/crosshair.png", "align": "center", "height": "9.3%", "aspect": 1, "color": [ 1, 1, 1, 0.9 ], "control": true }
+				{ "kind": "image", "name": "crosshair", "image": "./textures/crosshair.png", "align": "center", "height": "9.3%", "aspect": 1, "color": [ 1, 1, 1, 0.9 ], "control": true },
+				// the item in hand, by its name (and count), bottom right (scripts/hud.lua)
+				{ "kind": "label", "name": "item", "text": "", "align": "bottom right", "position": [ -28, -24 ], "size": [ 420, 30 ], "textAlign": "right", "textColor": [ 1, 1, 1, 0.85 ], "control": true }
 			]
 		}
-	}
+	},
+	"assets": [ "./scripts/hud.lua" ]
 }

@@ -12,6 +12,10 @@ namespace limen {
 	// the scene editor: the running game under Gui panels, its own camera, the simulation paused; F1 or `editor`
 	namespace editor {
 		bool LIMEN_API editing();
+		// the context menu is up, out of the editor: +context (C) held, or the window it opened (an entity's tabs) still open; the mouse is free
+		bool LIMEN_API context();
+		// the context menu's window opened on an entity (its Entity and Materials tabs), out of the editor; false: none, editing, or no editor
+		bool LIMEN_API inspect( limen::Object* entity );
 		// the scene's controller while editing, else NULL
 		limen::Object* LIMEN_API camera();
 		void LIMEN_API open( bool );

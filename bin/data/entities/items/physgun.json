@@ -1,0 +1,10 @@
+// the physics gun: moves what moves (not the world), freezes it where it is, lets it go again (scripts/physgun.lua)
+{
+	"name": "Physics Gun",
+	"type": "Object",
+	"behaviors": [ "ItemBehavior" ],
+	"assets": [ "./scripts/physgun.lua" ],
+	"metadata": {
+		"item": { "name": "Physics Gun", "slot": 2, "keep": true }
+	}
+}

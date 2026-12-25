@@ -42,6 +42,9 @@ namespace binds {
 		void applyAngularVelocity( pod::PhysicsBody& self, const pod::Quaternion<>& q, float dt = 0 ) { limen::physics::applyAngularVelocity( self, q, dt ); }
 		
 		float getMass( const pod::PhysicsBody& self ) { return self.inverseMass == 0.0f ? 0.0f : 1.0f / self.inverseMass; }
+		// frozen where it is (the physics gun's freeze): not simulated, others stop against it; let go, it moves with its mass again
+		void freeze( pod::PhysicsBody& self, bool frozen ) { limen::physics::freeze( self, frozen ); }
+		bool frozen( const pod::PhysicsBody& self ) { return self.activity.frozen; }
 		void setMass( pod::PhysicsBody& self, float mass ) { self.inverseMass = ( mass == 0.0f ? 0.0f : 1.0f / mass );  }
 
 		void setGravity( pod::PhysicsBody& self, const pod::Vector3f& gravity ) {
@@ -310,6 +313,8 @@ namespace {
 				.method<&binds::body::enableGravity>( "enableGravity" )
 				.method<&binds::body::rayCast>( "rayCast" )
 				.method<&binds::body::getMass>( "getMass" )
+				.method<&binds::body::freeze>( "freeze" )
+				.method<&binds::body::frozen>( "frozen" )
 				.method<&binds::body::setMass>( "setMass" )
 				.method<&binds::body::bounds>( "bounds" )
 				.method<&binds::body::asAabb>( "asAabb" )

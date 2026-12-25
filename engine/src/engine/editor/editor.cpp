@@ -400,8 +400,11 @@ void limen::editor::initialize() {
 }
 void limen::editor::tick() {
 	if ( !::onReturn.empty() ) ::putBack();
-	if ( ::pressed( limen::inputs::kbm::states::F1 ) && ::editorSettings.enabled ) limen::editor::open( !limen::editor::editing() );
-	if ( !limen::editor::editing() ) return;
+	if ( ::pressed( limen::inputs::kbm::states::F1 ) && ::editorSettings.enabled ) {
+		::contextClose();
+		limen::editor::open( !limen::editor::editing() );
+	}
+	if ( !limen::editor::editing() ) { if ( ::editorSettings.enabled ) ::contextTick(); return; }
 	if ( limen::scene::scenes.empty() ) return;
 	::findSkeleton(); // first: it makes the selected model's bone entities, which findJoints keeps from being marks
 	::findJoints();

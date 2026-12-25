@@ -35,6 +35,7 @@ void limen::HealthBehavior::set( limen::Object& self, float health, size_t activ
 	m.run.dead = true;
 	limen::io::fire( self, "OnDeath", {}, activator );
 	if ( m.run.died ) m.run.died( self, activator );
+	self.wake(); // (what it holds falls: its inventory looks)
 }
 bool limen::HealthBehavior::hurt( limen::Object& self, float amount, uint32_t kind, size_t inflictor, size_t attacker ) {
 	auto& m = this->getComponent<State>();
