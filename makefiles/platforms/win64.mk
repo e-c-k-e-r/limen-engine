@@ -42,8 +42,11 @@ endif
 
 # Target Compilation Overrides
 $(EX_DLL): FLAGS += -DLIMEN_EXPORTS
+OBJCOPY 			?= objcopy
 $(EX_DLL): $(OBJS_DLL)
 	$(CXX) $(FLAGS) -shared -o $(EX_DLL) -Wl,--out-implib=$(IM_DLL)$(SLIB_EXTENSION) $(OBJS_DLL) $(LIBS) $(INCS) $(LINKS)
+	# the debug info beside it (gdb and addr2line find it by the link): with it inside, the DLL is past 2 GB, which Windows does not load
+	$(if $(filter -g,$(FLAGS)),$(OBJCOPY) --only-keep-debug $(EX_DLL) $(EX_DLL).debug && $(OBJCOPY) --strip-debug --add-gnu-debuglink=$(EX_DLL).debug $(EX_DLL))
 	@echo -n $(ARCH) > "./bin/exe/default/arch"
 	@echo -n $(CC) > "./bin/exe/default/cc"
 	$(if $(RENDERER),@echo -n $(RENDERER) > "./bin/exe/default/renderer")
