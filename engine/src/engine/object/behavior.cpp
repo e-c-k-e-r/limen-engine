@@ -69,8 +69,11 @@ void limen::ObjectBehavior::initialize( limen::Object& self ) {
 			limen::asset::load( callback, payload );
 		} else {
 			if ( limen::asset::load( payload ) != "" ) this->queueHook( callback, payload );
+			else this->queueHook( "asset:Parsed.%UID%", payload ); // (none: counted, so its load ends)
 		}
 	});
+	// one that did not load: counted as its others are, nothing made of it
+	this->addHook( "asset:Failed.%UID%", [&](pod::payloads::assetLoad& payload){ this->queueHook( "asset:Parsed.%UID%", payload ); } );
 	this->addHook( "asset:FinishedLoad.%UID%", [&](pod::payloads::assetLoad& payload){
 		this->queueHook("asset:Load.%UID%", payload);
 		this->queueHook("asset:Parsed.%UID%", payload);

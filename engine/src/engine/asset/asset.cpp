@@ -78,7 +78,10 @@ void limen::asset::processQueue() {
 	if ( jobs.empty() && finishedJobs.empty() ) return;
 
 	// callbacks are the requesters' hooks, run here on the main thread in the scene's tick, never the async thread
-	for ( auto& job : finishedJobs ) limen::hook::call( job.callback, job.payload );
+	for ( auto& job : finishedJobs ) {
+		if ( !job.failed ) limen::hook::call( job.callback, job.payload );
+		else if ( auto* entity = limen::Entity::find( job.payload.object.uid ) ) entity->callHook( "asset:Failed.%UID%", job.payload );
+	}
 
 	// to-do: check if const char* overload works again
 	auto tasks = limen::thread::schedule( limen::stl::string( limen::asset::asyncQueue ? limen::thread::asyncThreadName : limen::thread::mainThreadName ), false );
@@ -96,6 +99,13 @@ void limen::asset::processQueue() {
 			finished.payload.product = std::move( payload.product ); // the loader's result, handed to the main thread
 			::jobs::mutex.lock();
 			::jobs::finished.emplace_back( std::move( finished ) );
+			::jobs::mutex.unlock();
+		} else if ( callback != "" && type == "load" && payload.object.uid ) {
+			// none: its entity is told (an add-on's model with the add-on off: what waits on its load counts it)
+			auto failed = job;
+			failed.failed = true;
+			::jobs::mutex.lock();
+			::jobs::finished.emplace_back( std::move( failed ) );
 			::jobs::mutex.unlock();
 		}
 	});
@@ -470,6 +480,8 @@ limen::stl::string limen::asset::readable( const limen::stl::string& uri ) {
 		if ( priority > over ) { exported = candidate; over = priority; }
 		if ( loader && !graph ) break;
 	}
+	// an image nothing here reads (an add-on's format, the add-on off), exported as the engine's own: <its export>.png (limen::editor export)
+	if ( !loader ) if ( const auto png = limen::asset::exportOf( uri, false ) + ".png"; limen::vfs::priorityOf( png ) != INT_MIN ) return png;
 	if ( exported.empty() ) return uri;
 	// what this build has no reader for (a glTF, a map on the Dreamcast) is its export
 	return loader && limen::vfs::priorityOf( uri ) >= over ? uri : exported;

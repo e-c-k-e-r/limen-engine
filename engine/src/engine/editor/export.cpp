@@ -1,4 +1,5 @@
 #include <limen/engine/addon/addon.h>
+#include <limen/utils/image/image.h>
 #include "common.h"
 
 #if LIMEN_USE_IMGUI
@@ -313,6 +314,19 @@ namespace limen::editor::internal {
 			const bool mounted = limen::vfs::layoutOf( at ).empty();
 			if ( !everything && !mounted ) continue;
 			const auto* loader = limen::asset::loaderOf( at );
+			// an image only an add-on reads, as the engine's own: <its file>.png where its copy would be, which limen::asset::readable takes
+			// when nothing reads the original (a part of a file, a bitmap animation's frames, stays the add-on's)
+			if ( loader && loader->type == limen::asset::Type::IMAGE && !readBy.empty() && at.find( '#' ) == limen::stl::string::npos ) {
+				const auto* image = limen::asset::load<pod::Image>( at );
+				if ( image && !image->pixels.empty() && image->layers <= 1 ) {
+					limen::stl::vector<uint8_t> png;
+					limen::image::save( *image, png, true, "png" ); // (its rows as the core image loader, which opens a PNG flipped, turns them back)
+					if ( everything ) put( limen::asset::exportLayoutOf( at ) + ".png", png.data(), png.size(), limen::pack::Format::RAW );
+					else limen::io::write( limen::asset::exportOf( at ) + ".png", png.data(), png.size() );
+					++others;
+					continue;
+				}
+			}
 			if ( loader && loader->type != limen::asset::Type::GRAPH ) need( readBy, at );
 			if ( loader && loader->type == limen::asset::Type::GRAPH ) {
 				const auto with = ::exporterTo( exporter, everything ? false : packed, everything && packed ? into + ::directoryOf( limen::asset::exportLayoutOf( at, false ) ) : limen::stl::string(), everything ? out + limen::asset::exportLayoutOf( at, true ) : limen::asset::exportOf( at, true ) );

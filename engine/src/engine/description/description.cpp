@@ -1137,6 +1137,8 @@ bool limen::description::readNative( const limen::stl::string& filename, Descrip
 }
 
 const limen::description::Description* limen::description::load( const limen::stl::string& filename, Report* report ) {
+	// one whose mount is gone (an add-on's, Source's valve-item://, the add-on off) read from its export, as an asset is (limen::asset::readable)
+	if ( !filename.empty() && !limen::vfs::exists( filename ) ) if ( const auto exported = limen::asset::readable( filename ); exported != filename && limen::vfs::exists( exported ) ) return limen::description::load( exported, report );
 	auto& store = ::cache();
 	std::lock_guard<std::recursive_mutex> lock( store.mutex );
 	const size_t mtime = limen::io::mtime( filename );

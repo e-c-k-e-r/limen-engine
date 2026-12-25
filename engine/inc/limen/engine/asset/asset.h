@@ -21,6 +21,7 @@ namespace limen {
 			limen::asset::callback_t callback = "";
 			limen::stl::string type = "";
 			limen::asset::Payload payload = {};
+			bool failed = false; // it did not load: its entity hears asset:Failed.%UID% instead, so what waits on it does not wait on
 		};
 		struct Read {
 			typedef limen::stl::unordered_map<limen::stl::string, limen::stl::vector<Read>> container_t;
