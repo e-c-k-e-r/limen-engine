@@ -5,6 +5,8 @@
 #include <limen/engine/graph/importer.h>
 #include <limen/ext/lgs/bin.h>
 #include <limen/ext/lgs/common.h>
+#include <limen/ext/lgs/pcx.h>
+#include <limen/utils/image/image.h>
 #include <limen/utils/mesh/algorithms.h>
 #include <limen/ext/zlib/zlib.h>
 #include <limen/utils/io/vfs.h>
@@ -657,6 +659,44 @@ TEST(Lgs_ShockWeaponsAreTheGamesOwn, {
 	EXPECT_NEAR( explosive["damage"].as<float>( 0.0f ), 20.0f, 1.0e-4f );
 	EXPECT_NEAR( explosive["radius"].as<float>( 0.0f ), 10.0f * 0.3048f, 1.0e-3f );
 	EXPECT_TRUE( explosive["contact"].as<bool>( false ) );
+})
+// what System Shock 2's robots and turrets leave as they die (their Corpse links): a maintenance robot its Delayed Explosion, which is its DebrisExp 75 ms
+// on, a bitmap animation that goes off (re318_'s eleven frames at ten a second, 64 texels at 16 a foot, grown twice); a slug turret its wreck, a box of
+// its model as heavy as Turret Corpses say
+TEST(Lgs_ShockRobotsAndTurretsLeaveTheirCorpses, {
+	if ( !limen::vfs::exists( "game://Data/MEDSCI1.MIS" ) || !limen::vfs::exists( "game://Data/SHOCK2.GAM" ) || !limen::vfs::exists( "game://Data/res/BITMAP.CRF" ) ) return;
+	auto bitmaps = limen::vfs::mount( ext::zlib::createZipMount( "OBJ://", "game://Data/res/BITMAP.CRF", 1000 ), true );
+	auto meshes = limen::vfs::mount( ext::zlib::createZipMount( "OBJ://", "game://Data/res/OBJ.CRF", 1000 ), true );
+	impl::DarkContext ctx;
+	impl::loadGam( ctx, "game://Data/SHOCK2.GAM" );
+	if ( !limen::io::readAsBuffer( ctx.buffer, "game://Data/MEDSCI1.MIS" ) ) return;
+	impl::readInventory( ctx, *reinterpret_cast<const impl::DarkDBHeader*>( ctx.buffer.data() ) );
+	const auto idOf = [&]( const char* name ) { for ( const auto& [ id, named ] : ctx.archetypes ) if ( named == name && id < 0 ) return id; return 0; };
+	ext::lgs::DarkObject robot, turret;
+	robot.ai = turret.ai = "an AI";
+	impl::bindWeapon( ctx, idOf( "Maintenance" ), robot );
+	impl::bindWeapon( ctx, idOf( "Slug Turret" ), turret );
+	EXPECT_TRUE( robot.vitals && robot.vitals->corpses.size() == 1 && robot.vitals->corpses[0] == idOf( "Delayed Explosion" ) );
+	EXPECT_TRUE( turret.vitals && !turret.vitals->corpses.empty() && turret.vitals->corpses[0] == idOf( "Slug Turret Corpse" ) );
+
+	ext::json::Value debris, wreck;
+	ext::json::decode( debris, impl::corpseDescription( ctx, idOf( "Delayed Explosion" ) ) );
+	const auto& explosive = debris["metadata"]["explosive"];
+	EXPECT_NEAR( explosive["fuse"].as<float>( 0.0f ), 0.075f, 1.0e-4f );
+	EXPECT_TRUE( explosive["gone"].as<bool>( false ) );
+	EXPECT_EQ( explosive["sprite"]["image"].as<limen::stl::string>( "" ), limen::stl::string( "OBJ://re318_.pcx#frames" ) );
+	EXPECT_NEAR( explosive["sprite"]["seconds"].as<float>( 0.0f ), 1.1f, 1.0e-4f );
+	EXPECT_NEAR( explosive["sprite"]["size"].as<float>( 0.0f ), 64.0f / 16.0f * 2.0f * 0.3048f, 1.0e-3f );
+	EXPECT_EQ( explosive["sound"].as<limen::stl::string>( "" ), limen::stl::string( "tags:ExplosionType ExpHeDebris, Event Create" ) );
+	pod::Image frames;
+	EXPECT_TRUE( ext::lgs::loadFrames( frames, "OBJ://re318_.pcx" ) );
+	EXPECT_EQ( frames.layers, (size_t) 11 );
+	EXPECT_EQ( frames.pixels.size(), (size_t) 64 * 64 * 4 * 11 );
+
+	ext::json::decode( wreck, impl::corpseDescription( ctx, idOf( "Slug Turret Corpse" ) ) );
+	EXPECT_EQ( wreck["metadata"]["physics"]["type"].as<limen::stl::string>( "" ), limen::stl::string( "obb" ) );
+	EXPECT_NEAR( wreck["metadata"]["physics"]["mass"].as<float>( 0.0f ), 1000.0f, 1.0e-3f ); // (PhysAttr: gravity 100, mass 1000)
+	EXPECT_FALSE( wreck["metadata"].contains( "explosive" ) );
 })
 // a Dark object as the engine's classes, from what its importer read: doors, button scripts, the default frob, and its signals (`test DarkClass`)
 #include <limen/ext/lgs/mis.h>

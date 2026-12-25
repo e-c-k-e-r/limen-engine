@@ -12,6 +12,8 @@
 #include <limen/engine/record/entity.h>
 #include <limen/engine/property/entity.h>
 #include <limen/utils/math/physics.h>
+#include <limen/utils/math/transform.h>
+#include <limen/utils/io/file.h>
 #include <limen/utils/time/time.h>
 #include <limen/utils/init/init.h>
 
@@ -51,6 +53,28 @@ namespace {
 		return m.run.shown == 0;
 	}
 
+	// what it leaves: each made under its scene where it is, turned as it is, moving as it moved (in a save, made again: spawned)
+	void leave( limen::Object& self, const State& m ) {
+		if ( m.leaves.empty() ) return;
+		auto& scene = self.getRootParent<limen::Object>();
+		const auto at = limen::transform::flatten( self.getComponent<pod::Transform<>>() );
+		const auto* body = ::bodyOf( self );
+		const pod::Vector3f velocity = body ? body->velocity : pod::Vector3f{};
+		const auto& root = self.hasComponent<limen::ObjectBehavior::State>() ? self.getComponent<limen::ObjectBehavior::State>().system.root : limen::stl::string();
+		for ( const auto& leaf : m.leaves ) {
+			const auto* description = limen::description::load( limen::io::resolveURI( leaf, root ) );
+			if ( !description ) { LIMEN_MSG_WARNING( "{}: what it leaves is not a description: {}", self.name(), leaf ); continue; }
+			auto& thing = scene.makeChild( *description, false );
+			limen::description::spawn( thing );
+			auto& transform = thing.getComponent<pod::Transform<>>();
+			transform.position = at.position;
+			transform.orientation = at.orientation;
+			thing.initialize();
+			if ( thing.hasComponent<limen::ObjectBehavior::State>() ) thing.getComponent<limen::ObjectBehavior::State>().physics.velocity = velocity;
+			if ( thing.hasComponent<pod::PhysicsBody>() ) if ( auto& made = thing.getComponent<pod::PhysicsBody>(); made.world ) limen::physics::setVelocity( made, velocity );
+		}
+	}
+
 	void changed( limen::Entity& entity, const limen::property::Property& ) { entity.wake(); }
 	static limen::init::Registration breakableProperties( []{ limen::property::bind<limen::BreakableBehavior::State>( ::changed ); } );
 }
@@ -65,6 +89,7 @@ bool limen::BreakableBehavior::breaks( limen::Object& self, size_t breaker ) {
 	::gone( self, m );
 	limen::io::fire( self, "OnBreak", {}, breaker );
 	if ( !m.sound.empty() ) limen::sound::play( self, m.sound, { .loop = false, .spatial = true, .unique = false } );
+	::leave( self, m );
 	self.wake();
 	return true;
 }
@@ -129,6 +154,7 @@ const limen::property::Table& limen::BreakableBehavior::State::properties() {
 		LIMEN_PROPERTY( scale, "breakable.scale", "impact damage scale (speed x mass)" ).min( 0 ),
 		LIMEN_PROPERTY( immediate, "breakable.immediate", "first impact breaks it" ),
 		LIMEN_PROPERTY( sound, "breakable.sound", "break sound (file, script:, schema:, tags:)" ).file(),
+		LIMEN_PROPERTY( leaves, "breakable.leaves", "what it leaves where it breaks: descriptions made there, turned as it was, moving as it moved" ),
 	} );
 	return table;
 }

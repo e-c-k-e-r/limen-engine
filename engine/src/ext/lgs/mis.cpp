@@ -334,6 +334,9 @@ namespace impl {
 		impl::extractProperty( ctx, "PhysInitVel", 		ctx.properties.initialVelocity );
 		impl::extractProperty( ctx, "Collision Type", 	ctx.properties.collision );
 		impl::extractProperty( ctx, "CfgTweqDelete", 	ctx.properties.tweqDelete );
+		impl::extractProperty( ctx, "CfgTweqEmit", 		ctx.properties.tweqEmit );
+		impl::extractProperty( ctx, "CfgTweqScale", 	ctx.properties.tweqScale );
+		impl::extractProperty( ctx, "FrameAniConfig", 	ctx.properties.frameAnimation );
 
 		// the creatures' saved poses
 		if ( inventory.count("CRET_SYSTEM") > 0 ) {
@@ -716,12 +719,17 @@ namespace {
 		if ( name.ends_with( ".json" ) ) name.resize( name.size() - 5 );
 		return name.empty() ? 0 : std::atoi( name.c_str() );
 	}
+	// <id>.json an archetype as a projectile; corpse/<id>.json as what something leaves as it dies (a Corpse link's)
 	limen::stl::string objectText( const limen::stl::string& path ) {
-		const int32_t id = ::archetypeOf( path );
+		auto name = path;
+		while ( !name.empty() && name.front() == '/' ) name.erase( name.begin() );
+		const bool corpse = name.starts_with( "corpse/" );
+		const int32_t id = ::archetypeOf( corpse ? name.substr( 7 ) : name );
 		if ( id >= 0 ) return ""; // (archetypes only)
 		std::lock_guard<std::mutex> lock( ::gamesysMutex );
 		auto* ctx = ::gamesys();
-		return ctx ? impl::projectileDescription( *ctx, id ) : "";
+		if ( !ctx ) return "";
+		return corpse ? impl::corpseDescription( *ctx, id ) : impl::projectileDescription( *ctx, id );
 	}
 	bool objectExists( pod::Mount&, const limen::stl::string& path ) { return !::objectText( path ).empty(); }
 	bool objectRead( pod::Mount&, const limen::stl::string& path, limen::stl::vector<uint8_t>& out ) {

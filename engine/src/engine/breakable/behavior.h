@@ -9,7 +9,7 @@
 namespace limen { namespace record { class Writer; class Reader; } }
 
 // func_breakable, or a prop with health: breaks when its Health dies, on Break, or on a hard enough hit, damage being impact speed times mass, scaled
-// broken: OnBreak with the breaker, its sound, then hidden and out of the physics world, which its record keeps; Kill skips all that
+// broken: OnBreak with the breaker, its sound, what it leaves, then hidden and out of the physics world, which its record keeps; Kill skips all that
 // ticks only while something touches it
 namespace limen {
 	namespace BreakableBehavior {
@@ -22,6 +22,7 @@ namespace limen {
 			float scale = 1.0f; // of an impact's damage
 			bool immediate = false; // its first impact breaks it
 			limen::stl::string sound; // a SoundRef, played on breaking
+			limen::stl::vector<limen::stl::string> leaves; // descriptions made where it breaks, turned as it was (Source's spawnobject, Dark's Corpse links)
 
 			// runtime state, not properties
 			struct {

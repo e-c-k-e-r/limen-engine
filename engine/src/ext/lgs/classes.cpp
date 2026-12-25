@@ -140,6 +140,13 @@ bool ext::lgs::describeClass( limen::graph::ImportContext& import, const pod::No
 		if ( !dark.vitals->takes.empty() ) builder.set( "health.takes", dark.vitals->takes );
 		// a creature's death: its motion, and where it falls it stays, in no one's way
 		if ( !dark.vitals->death.empty() ) builder.set( "health.death.animation", dark.vitals->death ).set( "health.death.solid", false );
+		// one that leaves something as it dies (a robot its explosion, a turret its wreck) is gone, what it leaves where it was; blows do not break it
+		if ( !dark.vitals->corpses.empty() ) {
+			limen::stl::vector<limen::stl::string> leaves;
+			for ( const int32_t corpse : dark.vitals->corpses ) leaves.emplace_back( FMT_FORMAT( "dark-object://corpse/{}.json", corpse ) );
+			builder.behavior( "BreakableBehavior" );
+			builder.set( "breakable.leaves", leaves ).set( "breakable.impact", false );
+		}
 		wrote = true;
 	}
 	// what stacks: its kind and how many it is, all of a kind one (the game's stacks have no most but its inventory's room)
