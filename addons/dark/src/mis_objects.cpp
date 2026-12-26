@@ -280,6 +280,10 @@ namespace impl {
 				if ( !object.ai.empty() && hasSaved && ctx.skeletons.count( meshPath ) && impl::creatureBody( ctx.creatures.at( objectID ).type, ctx.skeletons.at( meshPath ), bottom, top, radius ) ) {
 					const pod::Vector3f from = impl::convertPos_NewDark( bottom ) * physicalScale, to = impl::convertPos_NewDark( top ) * physicalScale;
 					physics.set( "physics.radius", radius * impl::darkToMeters * physicalScale ).set( "physics.offset", ( from + to ) * 0.5f ).set( "physics.angularFactor", pod::Vector3f{ 0, 0, 0 } );
+					// its weight as its size's: a man's 80 kg at 1.8 m, as the cube of how tall it stands (the game's are its own physics' units, a creature's
+					// none: what a shot's push takes), a monkey's 14 kg, a rumbler's 200
+					const float tall = limen::vector::norm( to - from ) + 2.0f * radius * impl::darkToMeters * physicalScale;
+					physics.set( "physics.mass", std::clamp( 80.0f * std::pow( tall / 1.8f, 3.0f ), 5.0f, 2000.0f ) );
 					if ( from == to ) physics.set( "physics.type", "sphere" );
 					else physics.set( "physics.type", "capsule" ).set( "physics.up", ( to - from ) * 0.5f ).set( "physics.height", 0.0f );
 				}

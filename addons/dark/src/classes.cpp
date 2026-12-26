@@ -142,8 +142,8 @@ bool ext::lgs::describeClass( limen::description::Builder& builder, const DarkOb
 		builder.behavior( "HealthBehavior" );
 		builder.set( "health.health", dark.vitals->health );
 		if ( !dark.vitals->takes.empty() ) builder.set( "health.takes", dark.vitals->takes );
-		// a creature's death: its motion, and where it falls it stays, in no one's way
-		if ( !dark.vitals->death.empty() ) builder.set( "health.death.animation", dark.vitals->death ).set( "health.death.solid", false );
+		// a creature's death: its motion, in no one's way as it falls, then a corpse where it lies (pushed, carried, shot, searched)
+		if ( !dark.vitals->death.empty() ) builder.set( "health.death.animation", dark.vitals->death ).set( "health.death.solid", false ).set( "health.death.corpse", true );
 		// one that leaves something as it dies (a robot its explosion, a turret its wreck) is gone, what it leaves where it was; blows do not break it
 		if ( !dark.vitals->corpses.empty() ) {
 			limen::stl::vector<limen::stl::string> leaves;

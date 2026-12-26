@@ -52,7 +52,45 @@ namespace {
 		const auto* node = limen::graph::nodeOf( self, &root );
 		if ( !node || !root || !limen::animator::of( *root ) ) return false;
 		if ( node->skin >= 0 ) limen::animator::playOn( *root, node->skin, m.death.animation, false, ended ? std::numeric_limits<float>::max() : 0.0f );
+		// a corpse once it is played (a record's at once, its pose a tick to come)
+		if ( m.death.corpse ) self.queueHook( "health:Settle.%UID%", ended ? 0.1f : std::max( 0.1f, limen::animator::length( *root, m.death.animation ) ) );
 		return true;
+	}
+
+	// its body a box of its bones where its death left them, in its own space, a limb's breadth about them: a prop again, falling, pushed, carried,
+	// met by what is shot and by the eye (one that holds things is searched); turned by what it meets, as it was not standing
+	void settle( limen::Object& self, State& m ) {
+		if ( !m.run.dead || !self.hasComponent<pod::PhysicsBody>() ) return;
+		limen::Object* root = NULL;
+		const auto* node = limen::graph::nodeOf( self, &root );
+		if ( !node || !root || node->skin < 0 ) return;
+		const auto& model = limen::graph::modelOf( *root );
+		if ( node->skin >= (int32_t) model.skins.size() ) return;
+		auto& resources = limen::graph::ofHolder<limen::graph::Resources>( *root );
+		const auto found = resources.skins.map.find( model.skins[node->skin] );
+		if ( found == resources.skins.map.end() || found->second.joints.empty() ) return;
+		auto& body = self.getComponent<pod::PhysicsBody>();
+		const auto at = limen::transform::flatten( self.getComponent<pod::Transform<>>() );
+		const auto inverse = limen::quaternion::inverse( at.orientation );
+		pod::Vector3f lo = { 1.0e9f, 1.0e9f, 1.0e9f }, hi = { -1.0e9f, -1.0e9f, -1.0e9f };
+		for ( const auto joint : found->second.joints ) {
+			const auto world = limen::matrix::multiply( limen::animator::worldOf( *root, joint ), pod::Vector3f{ 0, 0, 0 } );
+			const auto local = limen::vector::divide( limen::quaternion::rotate( inverse, world - at.position ), limen::vector::max( limen::vector::abs( at.scale ), pod::Vector3f{ 1.0e-4f, 1.0e-4f, 1.0e-4f } ) );
+			lo = limen::vector::min( lo, local ); hi = limen::vector::max( hi, local );
+		}
+		if ( !( lo.x <= hi.x ) ) return;
+		const float breadth = body.collider.type == pod::ShapeType::CAPSULE ? std::max( 0.1f, body.collider.capsule.radius * 0.5f ) : 0.15f;
+		const pod::Vector3f extent = limen::vector::max( ( hi - lo ) * 0.5f + pod::Vector3f{ breadth, breadth, breadth }, pod::Vector3f{ 0.1f, 0.1f, 0.1f } );
+		const float mass = body.inverseMass > 0.0f ? 1.0f / body.inverseMass : 0.0f;
+		if ( m.run.froze ) { limen::physics::freeze( body, false ); m.run.froze = false; }
+		body.offsetPosition = {};
+		body.offsetOrientation = { 0, 0, 0, 1 };
+		body.angularFactor = { 1, 1, 1 };
+		limen::physics::initialize( body, pod::OBB{ .center = ( lo + hi ) * 0.5f, .extent = extent } );
+		if ( mass > 0.0f ) limen::physics::setMass( body, mass );
+		limen::physics::setColliderCategory( body, (uint32_t) pod::Collider::CATEGORY_DYNAMIC ); // (no longer a character; what it was is given back if it lives again)
+		limen::physics::setVelocity( body, {} );
+		self.wake();
 	}
 
 	void changed( limen::Entity& entity, const limen::property::Property& ) {}
@@ -129,6 +167,7 @@ void limen::HealthBehavior::initialize( limen::Object& self ) {
 	limen::io::declare( self, limen::io::Output{ "OnDeath", Kind::NONE, "it has none left" } );
 	limen::io::declare( self, limen::io::Output{ "OnArmorChanged", Kind::FLOAT, "its armour took some of a hurt (what is left)" } );
 	// dead and not yet shown (its instance to come, or a record's): again until it is
+	this->addHook( "health:Settle.%UID%", [&]() { ::settle( self, this->getComponent<State>() ); } );
 	this->addHook( "health:Lie.%UID%", [&]() {
 		auto& m = this->getComponent<State>();
 		if ( !m.run.dead || m.run.laid ) return;
@@ -151,6 +190,7 @@ const limen::property::Table& limen::HealthBehavior::State::properties() {
 		LIMEN_PROPERTY( death.animation, "health.death.animation", "a clip played once on its skin as it dies, held at its end" ),
 		LIMEN_PROPERTY( death.solid, "health.death.solid", "its body stays in the way once it is dead; not: nothing hits it and it stays where it fell" ),
 		LIMEN_PROPERTY( death.ragdoll, "health.death.ragdoll", "its model falls as a ragdoll from where it stood as it dies" ),
+		LIMEN_PROPERTY( death.corpse, "health.death.corpse", "its death played, its body is a box of its bones where they lie, a prop: pushed, carried, shot" ),
 	} );
 	return table;
 }

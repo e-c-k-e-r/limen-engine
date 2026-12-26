@@ -96,6 +96,7 @@ namespace limen {
 				limen::stl::string animation;
 				bool solid = true;
 				bool ragdoll = false; // its model falls as a ragdoll of its bones' bodies from where it stood (Half-Life 2's characters)
+				bool corpse = false; // its clip played, its body a box of its bones where they lie: met, pushed, carried as a prop (System Shock 2's creatures)
 			} death;
 
 			struct {
