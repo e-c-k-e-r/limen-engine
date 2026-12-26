@@ -672,6 +672,7 @@ void ext::valve::describeEntity( limen::graph::ImportContext& import, int32_t in
 		const auto& model = keys.model;
 		const float baseMass = model.read ? model.mass : 1.0f;
 		float massScale = (float) keys.number( "massScale", 1.0 );
+		if ( !( massScale > 0.0f ) ) massScale = 1.0f; // (props.cpp scales only by one above 0: cs_office's props say 0)
 		if ( !( classname.starts_with( "prop_physics" ) || classname == "func_physbox" ) || motionDisabled || sky ) massScale = 0;
 		const float mass = baseMass * massScale;
 		b.set( "physics.type", massScale ? "obb" : "mesh" );
