@@ -444,7 +444,7 @@ namespace {
 		const auto* loader = limen::asset::loaderOf( uri );
 		const auto extension = limen::string::lowercase( limen::io::extension( uri, -1 ) );
 		if ( std::find( std::begin( IMPORTED ), std::end( IMPORTED ), extension ) != std::end( IMPORTED ) ) return true;
-		return ( loader && loader->type == limen::asset::Type::GRAPH ) || extension == "pack" || limen::io::filename( uri ).starts_with( "graph." );
+		return ( loader && loader->type == limen::asset::Type::GRAPH ) || extension == LIMEN_PACK_EXTENSION || limen::io::filename( uri ).starts_with( "graph." );
 	}
 }
 limen::stl::string limen::asset::exportBase( const limen::stl::string& source ) {
@@ -452,7 +452,7 @@ limen::stl::string limen::asset::exportBase( const limen::stl::string& source ) 
 	const auto slash = base.find_last_of( '/' );
 	if ( limen::io::filename( base ).starts_with( "graph." ) ) base.resize( slash ); // an unpacked export
 	else if ( const auto dot = base.find_last_of( '.' ); dot != limen::stl::string::npos && ( slash == limen::stl::string::npos || dot > slash ) ) base.resize( dot );
-	if ( limen::string::lowercase( base ).ends_with( ".pack" ) ) base.resize( base.size() - 5 ); // inside a pack: the pack
+	if ( limen::string::lowercase( base ).ends_with( LIMEN_PACK_SUFFIX ) ) base.resize( base.size() - LIMEN_PACK_SUFFIX_SIZE ); // inside a pack: the pack
 	return base;
 }
 namespace {
@@ -469,7 +469,7 @@ namespace {
 			if ( limen::vfs::uriOf( relative ).starts_with( "data://" ) ) layout = "scenes/" + relative;
 		}
 		if ( !graph ) return layout;
-		return packed ? layout + ".pack" : layout + "/graph.json";
+		return packed ? layout + LIMEN_PACK_SUFFIX : layout + "/graph.json";
 	}
 }
 limen::stl::string limen::asset::exportLayoutOf( const limen::stl::string& source, bool packed ) {
@@ -478,12 +478,12 @@ limen::stl::string limen::asset::exportLayoutOf( const limen::stl::string& sourc
 limen::stl::string limen::asset::exportOf( const limen::stl::string& source, bool packed ) {
 	if ( source.empty() ) return "";
 	// under data/: beside it, by its own scheme
-	if ( !limen::vfs::layoutOf( source ).empty() ) return !::isGraph( source ) ? source : limen::asset::exportBase( source ) + ( packed ? ".pack" : "/graph.json" );
+	if ( !limen::vfs::layoutOf( source ).empty() ) return !::isGraph( source ) ? source : limen::asset::exportBase( source ) + ( packed ? LIMEN_PACK_SUFFIX : "/graph.json" );
 	return limen::vfs::uriOf( limen::asset::exportLayoutOf( source, packed ) );
 }
 limen::stl::string limen::asset::readable( const limen::stl::string& uri ) {
 	const auto extension = limen::string::lowercase( limen::io::extension( uri, -1 ) );
-	if ( extension == "pack" || limen::io::filename( uri ).starts_with( "graph." ) || uri.find( '#' ) != limen::stl::string::npos ) return uri; // a pack, an export or a part of a file: as named
+	if ( extension == LIMEN_PACK_EXTENSION || limen::io::filename( uri ).starts_with( "graph." ) || uri.find( '#' ) != limen::stl::string::npos ) return uri; // a pack, an export or a part of a file: as named
 	const auto* loader = limen::asset::loaderOf( uri );
 	const bool graph = loader && loader->type == limen::asset::Type::GRAPH;
 	if ( loader && !graph && !limen::vfs::layoutOf( uri ).empty() ) return uri; // a data/ file this build reads is its own export
@@ -533,7 +533,7 @@ limen::asset::Payload limen::asset::resolvePart( const limen::stl::string& uri )
 limen::asset::Payload limen::asset::resolveToPayload( const limen::stl::string& _uri, const limen::stl::string& mime ) {
 	const auto uri = limen::asset::readable( _uri );
 	// a pack loads its manifest's root, a graph or a prefab
-	if ( limen::string::lowercase( limen::io::extension( uri, -1 ) ) == "pack" ) {
+	if ( limen::string::lowercase( limen::io::extension( uri, -1 ) ) == LIMEN_PACK_EXTENSION ) {
 		const auto root = limen::pack::rootOf( uri );
 		if ( !root.empty() ) return limen::asset::resolveToPayload( root, mime );
 	}

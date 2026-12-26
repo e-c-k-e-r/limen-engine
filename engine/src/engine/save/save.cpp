@@ -356,7 +356,7 @@ pod::SaveReport limen::save::write( const limen::stl::string& wanted ) {
 	save.map = loaded.map;
 	save.time = now;
 	save.date = ::dateOf( now );
-	save.file = "user://saves/" + ::fileNameOf( wanted.empty() ? save.name + "-" + limen::string::time( "%Y%m%d-%H%M%S", (std::time_t) now ) : wanted ) + ".pack";
+	save.file = "user://saves/" + ::fileNameOf( wanted.empty() ? save.name + "-" + limen::string::time( "%Y%m%d-%H%M%S", (std::time_t) now ) : wanted ) + LIMEN_PACK_SUFFIX;
 
 	::Gathered gathered;
 	::gather( scene, gathered );
@@ -392,7 +392,7 @@ pod::SaveReport limen::save::write( const limen::stl::string& wanted ) {
 
 limen::stl::string limen::save::load( const limen::stl::string& name ) {
 	auto file = name.find( "://" ) == limen::stl::string::npos ? "user://saves/" + name : name;
-	if ( !file.ends_with( ".pack" ) ) file += ".pack";
+	if ( !file.ends_with( LIMEN_PACK_SUFFIX ) ) file += LIMEN_PACK_SUFFIX;
 	if ( !limen::vfs::exists( file ) ) return "there is no save at " + file;
 	limen::pack::Manifest manifest;
 	if ( !limen::pack::manifestOf( file, manifest ) || manifest.scene.empty() ) return file + " is not a save";
@@ -434,7 +434,7 @@ limen::stl::string limen::save::load( const limen::stl::string& name ) {
 
 limen::stl::vector<pod::Save> limen::save::list() {
 	limen::stl::vector<pod::Save> saves;
-	for ( const auto& listed : limen::vfs::list( "user://saves/", ".pack" ) ) {
+	for ( const auto& listed : limen::vfs::list( "user://saves/", LIMEN_PACK_SUFFIX ) ) {
 		const auto file = "user://saves/" + limen::io::filename( listed );
 		if ( std::any_of( saves.begin(), saves.end(), [&]( const pod::Save& s ) { return s.file == file; } ) ) continue;
 		limen::pack::Manifest manifest;

@@ -188,7 +188,7 @@ namespace limen::editor::internal {
 	limen::stl::string writeMaterialAsset( limen::stl::string to ) {
 		auto& a = ::materialAsset;
 		if ( a.path.empty() ) return "error: " + ::materialAssetStatus();
-		if ( to.empty() ) to = a.image ? limen::io::directory( a.path ) + ( limen::io::directory( a.path ).ends_with( "/" ) ? "" : "/" ) + limen::io::basename( a.path ) + ".pack" : a.path;
+		if ( to.empty() ) to = a.image ? limen::io::directory( a.path ) + ( limen::io::directory( a.path ).ends_with( "/" ) ? "" : "/" ) + limen::io::basename( a.path ) + LIMEN_PACK_SUFFIX : a.path;
 		limen::stl::vector<pod::Image> images;
 		images.reserve( a.slots.size() );
 		limen::stl::vector<std::pair<limen::stl::string, const pod::Image*>> slots;

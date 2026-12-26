@@ -160,7 +160,7 @@ namespace limen::editor::internal {
 		for ( const auto& file : limen::vfs::list( "tex://", "", true ) ) {
 			const auto extension = limen::string::lowercase( limen::io::extension( file, -1 ) );
 			if ( limen::io::filename( file ) == "material.bin" ) { auto folder = limen::io::directory( file ); while ( folder.ends_with( "/" ) ) folder.pop_back(); all.emplace_back( "tex://" + folder ); }
-			else if ( extension == "pack" || ( ( extension == "png" || extension == "jpg" || extension == "tga" ) && !file.ends_with( ".dtex.png" ) ) ) all.emplace_back( "tex://" + file );
+			else if ( extension == LIMEN_PACK_EXTENSION || ( ( extension == "png" || extension == "jpg" || extension == "tga" ) && !file.ends_with( ".dtex.png" ) ) ) all.emplace_back( "tex://" + file );
 		}
 		std::sort( all.begin(), all.end() );
 		all.erase( std::unique( all.begin(), all.end() ), all.end() );

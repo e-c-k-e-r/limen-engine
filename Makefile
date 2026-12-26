@@ -172,8 +172,21 @@ $(if $(findstring source,$(GAMES)),$(eval $(call GAME_ADDON,source,VALVE)))
 $(if $(findstring dark,$(GAMES)),$(eval $(call GAME_ADDON,dark,LGS)))
 -include $(GAME_OBJS:.o=.d)
 endif
+# a pack's file extension (config.h's LIMEN_PACK_EXTENSION), told the compiler when it is not the default; every object is rebuilt as it changes
+# (its stamp is as old as can be until then: one there for the first time rebuilds nothing)
+PACK_EXTENSION 		?= pack
+ifneq ($(PACK_EXTENSION),pack)
+	FLAGS 			+= -DLIMEN_PACK_EXTENSION='"$(PACK_EXTENSION)"'
+endif
+PACK_STAMP 			:= ./engine/src/pack.$(PREFIX).tmp
+PACK_WAS 			:= $(shell cat $(PACK_STAMP) 2>/dev/null)
+ifeq ($(PACK_WAS)$(PACK_EXTENSION),pack)
+$(shell echo "pack" > $(PACK_STAMP); touch -d @0 $(PACK_STAMP))
+else ifneq ($(PACK_WAS),$(PACK_EXTENSION))
+$(shell echo "$(PACK_EXTENSION)" > $(PACK_STAMP))
+endif
 # (an addon's objects apart from the same sources linked in: switching GAMES_LINKED never links the other's)
-%.$(PREFIX).game.o: %.cpp
+%.$(PREFIX).game.o: %.cpp $(PACK_STAMP)
 	$(CXX) $(FLAGS) -MMD -MP $(INCS) -c $< -o $@
 # what the engine compiles differently linked or not is rebuilt as GAMES_LINKED changes
 GAMES_STAMP 		:= ./engine/src/engine/games.$(PREFIX).tmp
@@ -184,10 +197,10 @@ endif
 ./engine/src/engine/ext.$(PREFIX).o: $(GAMES_STAMP)
 
 # -MMD -MP: each object also writes a %.d next to it listing the headers it included, so a header edit rebuilds exactly the objects that use it
-%.$(PREFIX).o: %.cpp
+%.$(PREFIX).o: %.cpp $(PACK_STAMP)
 	$(CXX) $(FLAGS) -MMD -MP $(INCS) -c $< -o $@
 
-%.$(PREFIX).o: %.c
+%.$(PREFIX).o: %.c $(PACK_STAMP)
 	$(CC) $(FLAGS) -MMD -MP $(INCS) -c $< -o $@
 
 -include $(OBJS_DLL:.o=.d) $(OBJS:.o=.d)

@@ -163,7 +163,7 @@ namespace {
 
 	limen::stl::string baseNameOf( const limen::stl::string& rootName ) {
 		limen::stl::string base = limen::io::filename( rootName );
-		if ( base.ends_with( ".pack" ) ) base.erase( base.size() - 5 );
+		if ( base.ends_with( LIMEN_PACK_SUFFIX ) ) base.erase( base.size() - LIMEN_PACK_SUFFIX_SIZE );
 		return base;
 	}
 
@@ -254,7 +254,7 @@ namespace {
 			const limen::stl::string rest = library.substr( base.size() );
 			const size_t slash = rest.find( '/' );
 			const limen::stl::string root = slash == limen::stl::string::npos ? "" : rest.substr( 0, slash );
-			if ( root.ends_with( ".pack" ) ) {
+			if ( root.ends_with( LIMEN_PACK_SUFFIX ) ) {
 				// read from the pack itself, what a mount over the same name says aside
 				if ( !limen::vfs::isPhysical( base + root ) ) return "its pack is not a file in an addons folder";
 				limen::pack::Reader reader;
@@ -679,7 +679,7 @@ void limen::addon::refresh() {
 			const size_t slash = file.find( '/' );
 			limen::stl::string root;
 			if ( slash != limen::stl::string::npos ) root = file.substr( 0, slash );
-			else if ( file.ends_with( ".pack" ) ) root = file;
+			else if ( file.ends_with( LIMEN_PACK_SUFFIX ) ) root = file;
 			if ( root.empty() ) continue;
 			if ( std::find( roots.begin(), roots.end(), root ) == roots.end() ) roots.emplace_back( root );
 		}

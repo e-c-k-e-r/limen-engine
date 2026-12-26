@@ -940,8 +940,8 @@ TEST(Editor_AnExportedPrefabMakesTheSameEntity, {
 	bench.select( *lamp );
 	bench.run( "set metadata/light/power 11" );
 	const auto exportOutput = bench.run( "export prefab " + bench.folder + "prefabs" );
-	EXPECT_TRUE( exportOutput.find( bench.folder + "prefabs/lamp.pack" ) != limen::stl::string::npos );
-	auto* added = createdBy( bench.run( "add " + bench.folder + "prefabs/lamp.pack" ) );
+	EXPECT_TRUE( exportOutput.find( bench.folder + "prefabs/lamp" LIMEN_PACK_SUFFIX ) != limen::stl::string::npos );
+	auto* added = createdBy( bench.run( "add " + bench.folder + "prefabs/lamp" LIMEN_PACK_SUFFIX ) );
 	EXPECT_TRUE( added != NULL );
 	if ( added ) {
 		EXPECT_NEAR( powerOf( *added ), 11.0f, 1.0e-4f );
@@ -1582,7 +1582,7 @@ TEST(Editor_AnExportPacksWhatItsFilePropertiesName, {
 	named = "zz_editor_export_test"; // packed as scene://<name>.pack: the bench's graph has no file
 	ext::json::Value no; no = false;
 	limen::property::set( scene, "exporter.everything", no ); // the scene's own files only
-	const limen::stl::string pack = "scene://zz_editor_export_test.pack";
+	const limen::stl::string pack = "scene://zz_editor_export_test" LIMEN_PACK_SUFFIX;
 	limen::vfs::remove( pack );
 	for ( const char* folder : { "music/", "shaders/", "sounds/", "images/", "sky/", "lights/" } ) limen::vfs::mkdir( bench.folder + folder );
 	for ( const char* file : { "music/track.ogg", "music/intro.ogg", "shaders/post.spv", "sounds/open.ogg", "sounds/wave.ogg", "images/panel.png", "decoy.png",
@@ -1657,7 +1657,7 @@ TEST_WHEN(Editor_TwoScenesSharingAMapExportEachIntoItsOwnPack, limen::unit_test:
 	const auto page = pageOf( limen::graph::lightmapsOf( bench.root() ) );
 	put( shared + page, "zz page" );
 	// the bench's graph as each scene's map, read from its own file
-	const auto packOf = []( const limen::stl::string& folder ) { return "scene://zz_editor_export_" + folder.substr( 0, 1 ) + ".pack"; };
+	const auto packOf = []( const limen::stl::string& folder ) { return "scene://zz_editor_export_" + folder.substr( 0, 1 ) + LIMEN_PACK_SUFFIX; };
 	const auto exportAs = [&]( const limen::stl::string& folder ) {
 		origin.description = limen::description::load( bench.folder + folder + "owner.json" );
 		system.filename = bench.folder + folder + "scene.json";
@@ -1677,7 +1677,7 @@ TEST_WHEN(Editor_TwoScenesSharingAMapExportEachIntoItsOwnPack, limen::unit_test:
 	EXPECT_TRUE( outB.find( packOf( "b/" ) ) != limen::stl::string::npos );
 	EXPECT_TRUE( !packA.empty() && bytesOf( packOf( "a/" ) ) == packA ); // B's export left A's pack as it was
 	for ( size_t i = 0; i < kept.size(); ++i ) { EXPECT_TRUE( bytesOf( kept[i] ) == before[i] ); if ( bytesOf( kept[i] ) != before[i] ) LIMEN_MSG_ERROR( "{} changed", kept[i] ); }
-	EXPECT_FALSE( limen::vfs::exists( shared + "room.pack" ) ); // the map's own export is not where another scene's goes
+	EXPECT_FALSE( limen::vfs::exists( shared + "room" LIMEN_PACK_SUFFIX ) ); // the map's own export is not where another scene's goes
 	for ( const limen::stl::string folder : { "a/", "b/" } ) {
 		const auto pack = packOf( folder );
 		auto reader = std::make_shared<limen::pack::Reader>();
@@ -1737,7 +1737,7 @@ TEST(Editor_AnExportPacksWhatAScriptsFilePropertiesName, {
 	named = "zz_editor_export_test"; // packed as scene://<name>.pack: the bench's graph has no file
 	ext::json::Value no; no = false;
 	limen::property::set( scene, "exporter.everything", no ); // the scene's own files only
-	const limen::stl::string pack = "scene://zz_editor_export_test.pack";
+	const limen::stl::string pack = "scene://zz_editor_export_test" LIMEN_PACK_SUFFIX;
 	limen::vfs::remove( pack );
 	const auto output = bench.run( "export" );
 	limen::stl::vector<limen::stl::string> entries;
@@ -1817,7 +1817,7 @@ TEST(Editor_ADuplicateAndAPrefabCarryAScriptsProperties, {
 	bench.select( *lamp );
 	const auto exportOutput = bench.run( "export prefab " + bench.folder + "prefabs" );
 	EXPECT_TRUE( exportOutput.find( bench.folder + "prefabs/" ) != limen::stl::string::npos );
-	const auto at = exportOutput.find( bench.folder + "prefabs/" ), end = exportOutput.find( ".pack", at );
+	const auto at = exportOutput.find( bench.folder + "prefabs/" ), end = exportOutput.find( LIMEN_PACK_SUFFIX, at );
 	auto* added = at != limen::stl::string::npos && end != limen::stl::string::npos ? createdBy( bench.run( "add " + exportOutput.substr( at, end + 5 - at ) ) ) : NULL;
 	EXPECT_TRUE( added != NULL );
 	if ( added ) {
@@ -2105,12 +2105,12 @@ TEST(Editor_ABlocksTexturesAreTheWorlds, {
 	Bench bench;
 	useSceneFile( bench, "{\n\t\"name\": \"bench scene\"\n}\n" );
 	pod::Material material;
-	EXPECT_TRUE( limen::graph::writeMaterial( bench.folder + "two.pack", material, {}, { 2, 2 } ) );
-	EXPECT_TRUE( limen::graph::writeMaterial( bench.folder + "half.pack", material, {}, { 0.5f, 0.5f } ) );
-	bench.run( "mesh material ./two.pack" );
+	EXPECT_TRUE( limen::graph::writeMaterial( bench.folder + "two" LIMEN_PACK_SUFFIX, material, {}, { 2, 2 } ) );
+	EXPECT_TRUE( limen::graph::writeMaterial( bench.folder + "half" LIMEN_PACK_SUFFIX, material, {}, { 0.5f, 0.5f } ) );
+	bench.run( "mesh material ./two" LIMEN_PACK_SUFFIX );
 	bench.run( "mesh box 0.5 0 0.5 1.5 1.25 2.5" ); // its origin, the base's middle: 1, 0, 1.5
 	bench.run( "mesh box 1.5 0 0.5 2 1 1" );
-	bench.run( "mesh paint 2 all ./half.pack" );
+	bench.run( "mesh paint 2 all ./half" LIMEN_PACK_SUFFIX );
 	bench.run( "save" );
 	pod::Geom geom;
 	EXPECT_TRUE( limen::geom::read( bench.folder + "map.geom", geom ) );
@@ -2178,7 +2178,7 @@ TEST(Editor_TheMaterialEditorMakesMaterials, {
 		limen::image::load( image, pixels, { 4, 4 }, 8, 4 );
 		EXPECT_TRUE( limen::image::save( image, bench.folder + "grid.png" ) );
 	}
-	const auto asset = bench.folder + "made.pack", image = bench.folder + "grid.png";
+	const auto asset = bench.folder + "made" LIMEN_PACK_SUFFIX, image = bench.folder + "grid.png";
 	const auto newOutput = bench.run( FMT_FORMAT( "material new {} map.albedo={} size=2 base=1,0.5,0.25,1 fRoughness=0.4 modeAlpha=mask", asset, image ) );
 	EXPECT_TRUE( newOutput.starts_with( "wrote" ) );
 	pod::Material material;
@@ -2202,7 +2202,7 @@ TEST(Editor_TheMaterialEditorMakesMaterials, {
 	// an image converted to a material beside it
 	EXPECT_FALSE( bench.run( "material open " + image ).starts_with( "error" ) );
 	EXPECT_TRUE( bench.run( "material write" ).starts_with( "wrote" ) );
-	EXPECT_TRUE( limen::graph::readMaterial( bench.folder + "grid.pack", material, slots ) );
+	EXPECT_TRUE( limen::graph::readMaterial( bench.folder + "grid" LIMEN_PACK_SUFFIX, material, slots ) );
 	EXPECT_EQ( slots.size(), (size_t) 1 );
 })
 

@@ -1067,10 +1067,10 @@ TEST_WHEN(GraphCache_MaterialsWrittenApartAreReadFromWhereTheyAre, limen::unit_t
 	plain.colorBase = { 0, 1, 0, 1 };
 	const auto path = ::saved( written.import );
 
-	const limen::stl::string paintedPath = base + "/materials/user/cache/tests/graph-materials/model/painted.pack"; // under the model's own path
+	const limen::stl::string paintedPath = base + "/materials/user/cache/tests/graph-materials/model/painted" LIMEN_PACK_SUFFIX; // under the model's own path
 	EXPECT_TRUE( limen::io::exists( paintedPath + "/material.bin" ) );
 	EXPECT_TRUE( limen::io::exists( paintedPath + "/albedo.png" ) );
-	EXPECT_FALSE( limen::io::exists( base + "/materials/user/cache/tests/graph-materials/model/plain.pack/albedo.png" ) );
+	EXPECT_FALSE( limen::io::exists( base + "/materials/user/cache/tests/graph-materials/model/plain" LIMEN_PACK_SUFFIX "/albedo.png" ) );
 	EXPECT_FALSE( limen::io::exists( base + "/model/image.0.png" ) ); // only beside the material
 
 	GraphHolder read;
@@ -1117,7 +1117,7 @@ TEST_WHEN(GraphCache_TwoModelsOfOneNameKeepTheirMaterialsApart, limen::unit_test
 	};
 	const auto a = materialOf( "a", "out_a", 0.25f ), b = materialOf( "b", "out_b", 0.75f );
 	EXPECT_TRUE( a.first != b.first );
-	EXPECT_EQ( a.first, base + "/materials/user/cache/tests/graph-materials-two/a/world/painted.pack" );
+	EXPECT_EQ( a.first, base + "/materials/user/cache/tests/graph-materials-two/a/world/painted" LIMEN_PACK_SUFFIX );
 	EXPECT_NEAR( a.second, 0.25f, 1.0e-6f ); // its own, not the other's written over it
 	EXPECT_NEAR( b.second, 0.75f, 1.0e-6f );
 	EXPECT_EQ( materialOf( "a", "out_c", 0.25f ).first, a.first ); // one model's, wherever its export goes
@@ -1321,10 +1321,10 @@ TEST_WHEN(GraphMaterial_AMaterialHasItsSizeInTheWorld, limen::unit_test::writabl
 	const limen::stl::string folder = "user://tmp/material_size/";
 	limen::io::mkdir( folder );
 	pod::Material material;
-	EXPECT_TRUE( limen::graph::writeMaterial( folder + "square.pack", material, {}, { 2, 2 } ) );
-	EXPECT_TRUE( limen::graph::writeMaterial( folder + "wide.pack", material, {}, { 4, 0.5f } ) );
-	EXPECT_TRUE( limen::graph::writeMaterial( folder + "plain.pack", material, {} ) );
-	const auto square = limen::graph::materialSize( folder + "square.pack" ), wide = limen::graph::materialSize( folder + "wide.pack" ), plain = limen::graph::materialSize( folder + "plain.pack" );
+	EXPECT_TRUE( limen::graph::writeMaterial( folder + "square" LIMEN_PACK_SUFFIX, material, {}, { 2, 2 } ) );
+	EXPECT_TRUE( limen::graph::writeMaterial( folder + "wide" LIMEN_PACK_SUFFIX, material, {}, { 4, 0.5f } ) );
+	EXPECT_TRUE( limen::graph::writeMaterial( folder + "plain" LIMEN_PACK_SUFFIX, material, {} ) );
+	const auto square = limen::graph::materialSize( folder + "square" LIMEN_PACK_SUFFIX ), wide = limen::graph::materialSize( folder + "wide" LIMEN_PACK_SUFFIX ), plain = limen::graph::materialSize( folder + "plain" LIMEN_PACK_SUFFIX );
 	EXPECT_EQ( square.x, 2.0f ); EXPECT_EQ( square.y, 2.0f );
 	EXPECT_EQ( wide.x, 4.0f ); EXPECT_EQ( wide.y, 0.5f );
 	EXPECT_EQ( plain.x, 1.0f ); EXPECT_EQ( plain.y, 1.0f );
@@ -1661,7 +1661,7 @@ TEST(GraphLightmaps_AGraphsLightmapsAreAtItsBakingOutputElseUnderItsOwnName, {
 	limen::graph::ownModel( world ).uri = "/scenes/x/world.shapes";
 	limen::graph::ownModel( props ).uri = "/scenes/x/props.shapes";
 	limen::graph::ownModel( configured ).uri = "/scenes/x/said.shapes";
-	limen::graph::ownModel( packed ).uri = "/scenes/x/world.pack/graph.json";
+	limen::graph::ownModel( packed ).uri = "/scenes/x/world" LIMEN_PACK_SUFFIX "/graph.json";
 	limen::graph::ownModel( unpacked ).uri = "/scenes/x/world/graph.json";
 	configured.layers = { ::graphLayer( R"({ "baking": { "output": "./lightmap.%i.png" } })" ) };
 	EXPECT_EQ( limen::graph::lightmapsOf( world ), limen::stl::string( "./lightmap.world.%i.png" ) );
@@ -2339,7 +2339,7 @@ TEST_WHEN(GraphManifest_ASavedGraphsManifestReadsBackTheSameFromEitherForm, lime
 			const limen::stl::string relative = std::filesystem::relative( entry.path(), base.c_str() ).generic_string().c_str();
 			if ( relative.find( "/zz_" ) != limen::stl::string::npos ) continue;
 			if ( entry.path().filename() == "graph.json" ) uris.emplace_back( "data://" + relative );
-			if ( entry.path().extension() != ".pack" ) continue;
+			if ( entry.path().extension() != LIMEN_PACK_SUFFIX ) continue;
 			limen::pack::Reader reader;
 			if ( reader.open( "data://" + relative ) ) for ( const auto& packed : reader.entries() ) {
 				if ( packed.variant.empty() && ( packed.path == "graph.json" || packed.path.ends_with( "/graph.json" ) ) ) uris.emplace_back( "data://" + relative + "/" + packed.path );

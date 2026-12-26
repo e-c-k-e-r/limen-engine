@@ -26,7 +26,7 @@ TEST_WHEN(Save_ASaveIsAPackThatSaysWhatToLoadAndHoldsTheRecords, !limen::scene::
 	const auto& loaded = limen::scene::current().getComponent<limen::SceneBehavior::State>();
 	const auto report = limen::save::write( "zz_save_test" );
 	EXPECT_TRUE( report.why.empty() );
-	EXPECT_EQ( report.save.file, limen::stl::string( "user://saves/zz_save_test.pack" ) );
+	EXPECT_EQ( report.save.file, limen::stl::string( "user://saves/zz_save_test" LIMEN_PACK_SUFFIX ) );
 	if ( report.save.file.empty() ) return;
 	limen::pack::Manifest manifest;
 	EXPECT_TRUE( limen::pack::manifestOf( report.save.file, manifest ) );
@@ -58,7 +58,7 @@ TEST_WHEN(Save_ASaveIsAPackThatSaysWhatToLoadAndHoldsTheRecords, !limen::scene::
 TEST_WHEN(Save_WhatIsNotASaveIsNotLoaded, limen::unit_test::writable(), {
 	const auto before = limen::save::status();
 	EXPECT_FALSE( limen::save::load( "zz_no_such_save" ).empty() );
-	const limen::stl::string file = "user://saves/zz_not_a_save.pack";
+	const limen::stl::string file = "user://saves/zz_not_a_save" LIMEN_PACK_SUFFIX;
 	limen::pack::Manifest manifest;
 	manifest.name = "not a save";
 	limen::pack::Writer writer;

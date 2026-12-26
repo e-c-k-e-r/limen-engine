@@ -297,7 +297,7 @@ limen::Scene& limen::scene::load( const limen::stl::string& name, const limen::s
 	std::shared_ptr<limen::pack::Reader> pack;
 	limen::stl::string packFile, packFolder;
 	limen::stl::vector<size_t> packed;
-	if ( _filename == "" && limen::string::lowercase( limen::io::extension( name, -1 ) ) == "pack" ) {
+	if ( _filename == "" && limen::string::lowercase( limen::io::extension( name, -1 ) ) == LIMEN_PACK_EXTENSION ) {
 		packFile = limen::io::normalize( name.find( "://" ) != limen::stl::string::npos ? name : "scene://" + name );
 		pack = std::make_shared<limen::pack::Reader>();
 		limen::pack::Manifest manifest;

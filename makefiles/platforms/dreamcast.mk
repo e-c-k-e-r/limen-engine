@@ -218,7 +218,7 @@ dc-stage:
 	cd ./bin/user && find ./cache -maxdepth 1 -type f \( $(foreach e,$(DC_STAGE_CACHE),-name '$(e)' -o) -false \) | xargs -r -d '\n' cp --parents -t ../dreamcast/stage
 	cp -r ./bin/dreamcast/data/. $(DC_STAGE)/
 	# the add-ons' common packs (exporter.addons common: what scenes so exported read of a game, neither its library nor the game being on a disc)
-	cd ./bin/addons && for addon in */; do if [ -f "$${addon}common.pack" ]; then mkdir -p "../dreamcast/stage/addons/$$addon" && cp "$${addon}addon.json" "$${addon}common.pack" "../dreamcast/stage/addons/$$addon"; fi; done
+	cd ./bin/addons && for addon in */; do if [ -f "$${addon}common.$(PACK_EXTENSION)" ]; then mkdir -p "../dreamcast/stage/addons/$$addon" && cp "$${addon}addon.json" "$${addon}common.$(PACK_EXTENSION)" "../dreamcast/stage/addons/$$addon"; fi; done
 	[ ! -f $(ENGINE_SYMBOLS) ] || cp $(ENGINE_SYMBOLS) $(DC_STAGE)/limen.syms # (DC_ADDONS=all: the engine's symbols, of the program on the disc)
 
 ./bin/dreamcast/$(TARGET_NAME).$(ISO_TYPE): $(TARGET) dc-stage
