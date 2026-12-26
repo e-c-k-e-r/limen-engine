@@ -5,6 +5,7 @@
 
 #if LIMEN_USE_LGS
 #include <limen/ext/lgs/common.h>
+#include <limen/engine/sound/sound.h>
 #include <limen/ext/lgs/mis.h>
 #include <limen/ext/lgs/bin.h>
 #include <limen/ext/lgs/pcx.h>
@@ -740,6 +741,10 @@ namespace impl {
 	limen::stl::string projectileDescription( impl::DarkContext& ctx, int32_t id );
 	// what something leaves as it breaks or dies (a Corpse link's archetype) as a description, "" none (dark-object://corpse/<id>.json)
 	limen::stl::string corpseDescription( impl::DarkContext& ctx, int32_t id );
+	// an archetype that is an item (picked up, a weapon, ammo) as a description to give or drop (dark-object://item/<id>.json), JSON text; "" none (mis_weapons.cpp)
+	limen::stl::string itemDescription( impl::DarkContext& ctx, int32_t id );
+	// the game's sound schemas as limen::sound's, by name (mis_sound.cpp): a mission's `sound.schemas`, and what an object made from the game carries
+	limen::stl::vector<limen::sound::Schema> soundSchemas( impl::DarkContext& ctx );
 	void parseCreatures( impl::DarkContext& ctx, const impl::DarkDBInvItem& item );
 	int32_t actorOfCreature( int32_t type ); // the database's actor for a creature type
 

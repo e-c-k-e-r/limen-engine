@@ -84,6 +84,7 @@ namespace ext {
 		// maps a dark object to engine classes in its node's description: doors to Mover, button scripts to Button, the default frob
 		// also its id, links both ways and the relations its signals use; false if nothing more was set
 		bool describeClass( limen::graph::ImportContext& import, const pod::Node& node, const DarkObject& object );
+		bool describeClass( limen::description::Builder&, const DarkObject& object );
 	}
 }
 #endif

@@ -394,7 +394,7 @@ bool limen::inventory::use( limen::Object& holder, limen::Object& item ) {
 		if ( emptiest ) did = limen::weapon::charge( *emptiest, use.charge ) || did;
 	}
 	if ( !did ) return false;
-	if ( !use.sound.empty() ) limen::sound::play( holder, use.sound );
+	limen::inventory::sound( item, holder, use.sound );
 	// one less: gone at none
 	if ( --it->count == 0 && !it->keep ) {
 		::unlist( *m, item.uid() );

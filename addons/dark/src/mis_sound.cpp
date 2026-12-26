@@ -313,26 +313,30 @@ namespace impl {
 			builder.behavior( "MusicBehavior" );
 		}
 	}
-	// the mission's schemas as `sound.schemas` for limen::sound's `schema:` and `tags:`: volume from millibels,
-	// radius by the game's rule, 5000 + volume over 55 feet; once if flagged
+	// the mission's schemas as `sound.schemas` for limen::sound's `schema:` and `tags:`
 	void processSchema( limen::graph::ImportContext& import, impl::DarkContext& ctx ) {
-		limen::stl::vector<limen::sound::Schema> schemas;
-		for ( const auto& [id, schema] : ctx.schemas ) {
-			if ( schema.wavs.empty() ) continue;
-			auto& converted = schemas.emplace_back();
-			converted.name = limen::string::lowercase( schema.name );
-			converted.tags = limen::sound::tagsOf( schema.classTag );
-			for ( const auto& wav : schema.wavs ) converted.waves.emplace_back( wav.name );
-			const float volume = schema.hasPlayParams ? (float) schema.playParams.volume : 0.0f;
-			converted.volume = std::pow( 10.0f, volume / 2000.0f );
-			converted.radius = std::max( 0.0f, 5000.0f + volume ) / 55.0f * impl::darkToMeters;
-			converted.once = schema.hasPlayParams && ( schema.playParams.flags & impl::PropertySchPlayParams::SCH_PLAY_ONCE ) != 0;
-		}
-		// sorted by name: the game's tie-break is unknown, this one is stable
-		std::sort( schemas.begin(), schemas.end(), []( const limen::sound::Schema& a, const limen::sound::Schema& b ) { return a.name < b.name; } );
+		const auto schemas = impl::soundSchemas( ctx );
 		if ( !schemas.empty() ) limen::graph::builderOf( import ).set( "sound.schemas", schemas );
 		LIMEN_MSG_DEBUG_IN(Asset, "Processed schema: {}", schemas.size());
 	}
+}
+// the game's schemas as limen::sound's: volume from millibels, radius by the game's rule, 5000 + volume over 55 feet; once if flagged; by name
+limen::stl::vector<limen::sound::Schema> impl::soundSchemas( impl::DarkContext& ctx ) {
+	limen::stl::vector<limen::sound::Schema> schemas;
+	for ( const auto& [id, schema] : ctx.schemas ) {
+		if ( schema.wavs.empty() ) continue;
+		auto& converted = schemas.emplace_back();
+		converted.name = limen::string::lowercase( schema.name );
+		converted.tags = limen::sound::tagsOf( schema.classTag );
+		for ( const auto& wav : schema.wavs ) converted.waves.emplace_back( wav.name );
+		const float volume = schema.hasPlayParams ? (float) schema.playParams.volume : 0.0f;
+		converted.volume = std::pow( 10.0f, volume / 2000.0f );
+		converted.radius = std::max( 0.0f, 5000.0f + volume ) / 55.0f * impl::darkToMeters;
+		converted.once = schema.hasPlayParams && ( schema.playParams.flags & impl::PropertySchPlayParams::SCH_PLAY_ONCE ) != 0;
+	}
+	// sorted by name: the game's tie-break is unknown, this one is stable
+	std::sort( schemas.begin(), schemas.end(), []( const limen::sound::Schema& a, const limen::sound::Schema& b ) { return a.name < b.name; } );
+	return schemas;
 }
 
 #endif

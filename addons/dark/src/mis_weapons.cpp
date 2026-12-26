@@ -229,8 +229,12 @@ void impl::bindWeapon( impl::DarkContext& ctx, int32_t objectID, ext::lgs::DarkO
 				setting.alternateDamage.emplace_back( hurts * g.stim * std::max<float>( 1.0f, pellets ) / (float) std::max<int32_t>( 1, setting.pellets ) );
 			}
 		}
-		// one that leaves a corpse (a grenade, an energy shot's blast) flies: launched at its speed times the setting's
-		if ( ::corpseOf( ctx, fired->destId ) ) {
+		// one that is seen flies (a model: a laser bolt, a grenade), or that leaves a corpse (an energy shot's blast): launched at its speed times the
+		// setting's; a bullet, which is neither, strikes where it is aimed
+		limen::stl::string shape;
+		ext::lgs::BinInfo seen;
+		const bool shown = ctx.findInheritedProperty( fired->destId, ctx.modelNames, shape ) && !shape.empty() && ext::lgs::binInfo( "OBJ://" + limen::string::lowercase( shape ) + ".bin", seen );
+		if ( shown || ::corpseOf( ctx, fired->destId ) ) {
 			pod::Vector3f velocity = {};
 			ctx.findInheritedProperty( fired->destId, ctx.properties.initialVelocity, velocity );
 			setting.projectile = fired->destId;
@@ -268,11 +272,12 @@ limen::stl::string impl::projectileDescription( impl::DarkContext& ctx, int32_t 
 	if ( blast <= 0.0f && hit <= 0.0f ) return "";
 	limen::description::Builder b;
 	b.name( ::nameOf( ctx, id ) );
-	// its model, as the game draws it
+	// its model, as the game draws it; its nose (the game's +x, as its hand models': classes.cpp) where it flies, ahead of the eye that sends it
 	limen::stl::string model;
 	if ( ctx.findInheritedProperty( id, ctx.modelNames, model ) && !model.empty() ) {
 		const auto file = "OBJ://" + limen::string::lowercase( model ) + ".bin";
 		b.asset( file ).set( "graph.key", file );
+		b.orientation( limen::quaternion::axisAngle( pod::Vector3f{ 0, 1, 0 }, -1.5707963f ) );
 	}
 	// a sphere of its radius (PhysDims), its mass, its gravity's share (PhysAttr, hundredths), its bounce (elasticity) where it bounces
 	impl::PropertyPhysDims dims{};
@@ -369,3 +374,34 @@ limen::stl::string impl::corpseDescription( impl::DarkContext& ctx, int32_t id )
 	return ext::json::encode( limen::description::toJson( b.build() ) );
 }
 #endif
+
+limen::stl::string impl::itemDescription( impl::DarkContext& ctx, int32_t id ) {
+	::indexLinks( ctx );
+	// what of the object a mission's import binds that an item is: its names, tags, scripts, frob, its gun or ammo (mis_objects.cpp)
+	ext::lgs::DarkObject dark;
+	dark.id = id;
+	dark.archetype = ctx.archetypeName( id );
+	dark.name = ::nameOf( ctx, id );
+	ctx.findInheritedProperty( id, ctx.properties.classTag, dark.tags );
+	dark.scripts = ctx.scriptsOf( id );
+	impl::PropertyFrobInfo frob{};
+	if ( ctx.findInheritedProperty( id, ctx.properties.frobInfo, frob ) ) dark.frob = frob.world_action;
+	impl::bindWeapon( ctx, id, dark );
+	if ( !( dark.frob & 1 ) && !dark.weapon && !dark.stack ) return ""; // (not picked up: not an item)
+	dark.frob |= 1;
+	limen::description::Builder b;
+	b.name( dark.name.empty() ? dark.archetype : dark.name );
+	// its model where it lies, and a box of it as its body, its mass
+	limen::stl::string model;
+	if ( ctx.findInheritedProperty( id, ctx.modelNames, model ) && !model.empty() ) {
+		const auto file = "OBJ://" + limen::string::lowercase( model ) + ".bin";
+		b.asset( file ).set( "graph.key", file );
+	}
+	impl::PropertyPhysAttr attr{};
+	const bool attributed = ctx.findInheritedProperty( id, ctx.properties.physAttr, attr );
+	b.set( "physics.type", limen::stl::string( "obb" ) );
+	b.set( "physics.mass", attributed && attr.mass > 0.0f ? attr.mass : 1.0f );
+	ext::lgs::describeClass( b, dark );
+	b.id( limen::description::Id{} ); // (an archetype is no one object of a mission's: each made is its own)
+	return ext::json::encode( limen::description::toJson( b.build() ) );
+}

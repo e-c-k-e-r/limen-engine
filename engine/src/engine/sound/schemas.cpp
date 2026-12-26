@@ -102,33 +102,41 @@ namespace {
 
 	bool byName( const limen::stl::string& ref, limen::Entity* at, limen::sound::Resolved& out ) {
 		const auto* list = ::schemasOf( at );
-		if ( !list ) return false;
-		const auto name = limen::string::lowercase( limen::string::trim( ref ) );
-		for ( const auto& schema : *list ) if ( schema.name == name ) return ::resolved( schema, out );
-		return false;
+		const auto* found = list ? limen::sound::schemaNamed( *list, ref ) : nullptr;
+		return found && ::resolved( *found, out );
 	}
 	bool byTags( const limen::stl::string& ref, limen::Entity* at, limen::sound::Resolved& out ) {
 		const auto* list = ::schemasOf( at );
-		if ( !list ) return false;
-		const auto query = limen::sound::tagsOf( ref );
-		const bool event = ::find( query, "event" ) != nullptr;
-		const Schema* best = nullptr;
-		int bestScore = -1;
-		for ( const auto& schema : *list ) {
-			if ( schema.tags.empty() || ( event && !::find( schema.tags, "event" ) ) ) continue;
-			int score = 0;
-			bool valid = true;
-			for ( const auto& [ key, value ] : schema.tags ) {
-				const auto* asked = ::find( query, key );
-				if ( !asked ) { valid = false; break; }
-				if ( ::matches( value, asked->second ) ) score += 10;
-				else if ( ::matches( value, "gen" ) || ::matches( value, "generic" ) ) score += 5;
-				else { valid = false; break; }
-			}
-			if ( valid && ( score > bestScore || ( score == bestScore && best && schema.name < best->name ) ) ) { best = &schema; bestScore = score; }
-		}
-		return best && ::resolved( *best, out );
+		const auto* found = list ? limen::sound::schemaTagged( *list, ref ) : nullptr;
+		return found && ::resolved( *found, out );
 	}
+}
+const limen::sound::Schema* limen::sound::schemaNamed( const limen::stl::vector<Schema>& list, const limen::stl::string& ref ) {
+	const auto name = limen::string::lowercase( limen::string::trim( ref ) );
+	for ( const auto& schema : list ) if ( schema.name == name ) return &schema;
+	return nullptr;
+}
+const limen::sound::Schema* limen::sound::schemaTagged( const limen::stl::vector<Schema>& list, const limen::stl::string& ref ) {
+	const auto query = limen::sound::tagsOf( ref );
+	const bool event = ::find( query, "event" ) != nullptr;
+	const Schema* best = nullptr;
+	int bestScore = -1;
+	for ( const auto& schema : list ) {
+		if ( schema.tags.empty() || ( event && !::find( schema.tags, "event" ) ) ) continue;
+		int score = 0;
+		bool valid = true;
+		for ( const auto& [ key, value ] : schema.tags ) {
+			const auto* asked = ::find( query, key );
+			if ( !asked ) { valid = false; break; }
+			if ( ::matches( value, asked->second ) ) score += 10;
+			else if ( ::matches( value, "gen" ) || ::matches( value, "generic" ) ) score += 5;
+			else { valid = false; break; }
+		}
+		if ( valid && ( score > bestScore || ( score == bestScore && best && schema.name < best->name ) ) ) { best = &schema; bestScore = score; }
+	}
+	return best;
+}
+namespace {
 	static limen::init::Registration schemaSounds( []{
 		limen::sound::resolver( "schema", &::byName );
 		limen::sound::resolver( "tags", &::byTags );

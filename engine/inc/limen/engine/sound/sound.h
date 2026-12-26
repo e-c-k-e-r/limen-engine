@@ -56,6 +56,9 @@ namespace limen {
 			bool once = false;
 			static const limen::property::Table& properties();
 		};
+		// the schema of a list a `schema:` name and a `tags:` query (what follows the colon) pick, as resolve does from an entity's graph; none: null
+		const Schema* LIMEN_API schemaNamed( const limen::stl::vector<Schema>& list, const limen::stl::string& name );
+		const Schema* LIMEN_API schemaTagged( const limen::stl::vector<Schema>& list, const limen::stl::string& query );
 		// a surface's sound for an event: one of `waves`, volume and pitch picked between their two
 		struct LIMEN_API SurfaceSound { limen::stl::vector<limen::stl::string> waves; pod::Vector2f volume = { 1, 1 }, pitch = { 1, 1 }; static const limen::property::Table& properties(); };
 		typedef limen::stl::unordered_map<limen::stl::string, limen::stl::unordered_map<limen::stl::string, SurfaceSound>> SurfaceSounds; // by surface, by event

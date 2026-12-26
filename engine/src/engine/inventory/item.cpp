@@ -1,5 +1,6 @@
 #include <limen/engine/inventory/behavior.h>
 #include <limen/engine/description/description.h>
+#include <limen/engine/sound/sound.h>
 
 #include <limen/engine/io/io.h>
 #include <limen/engine/animation/animator.h>
@@ -154,6 +155,12 @@ void limen::ItemBehavior::view( limen::Object& self, limen::Object* holder ) {
 	entity.initialize();
 	m.run.view = entity.uid();
 	self.wake();
+}
+limen::stl::string limen::inventory::sound( limen::Object& item, limen::Entity& holder, const limen::stl::string& ref ) {
+	if ( ref.empty() ) return "";
+	limen::sound::Resolved resolved;
+	if ( limen::sound::resolve( ref, &item, resolved ) ) return limen::sound::play( holder, resolved );
+	return limen::sound::play( holder, ref );
 }
 std::shared_ptr<const limen::description::Description> limen::inventory::viewOf( limen::Object& item, float fov ) {
 	if ( !item.hasComponent<limen::ItemBehavior::State>() ) return nullptr;

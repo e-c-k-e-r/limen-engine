@@ -71,6 +71,9 @@ namespace limen {
 		bool LIMEN_API muzzle( limen::Object& item, pod::Vector3f& at, float* scale = NULL );
 		// what its view loads its model with (its prefab, the model, the view's field of view; `fov` <= 0: its own, else 90): an export makes the model so;
 		// null: it has no view model
+		// one of an item's sounds, found as its own description names it (a Dark gun's `tags:` in its game's schemas, which it carries), heard from its
+		// holder; else found from the holder; the file, "" none
+		limen::stl::string LIMEN_API sound( limen::Object& item, limen::Entity& holder, const limen::stl::string& ref );
 		std::shared_ptr<const limen::description::Description> LIMEN_API viewOf( limen::Object& item, float fov = 0.0f );
 		// what holds it, NULL none
 		limen::Object* LIMEN_API holderOf( limen::Object& item );

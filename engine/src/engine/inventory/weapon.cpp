@@ -162,7 +162,7 @@ namespace {
 		const auto axes = limen::transform::axes( eye );
 		auto& transform = thing.getComponent<pod::Transform<>>();
 		transform.position = eye.position + axes.forward * 0.6f - axes.up * 0.1f;
-		transform.orientation = eye.orientation;
+		transform.orientation = limen::quaternion::multiply( eye.orientation, transform.orientation ); // (turned as the eye, its model as its description turns it: a Dark one faces +x)
 		const pod::Vector3f carried = holder.hasComponent<pod::PhysicsBody>() ? holder.getComponent<pod::PhysicsBody>().velocity : pod::Vector3f{};
 		const pod::Vector3f velocity = axes.forward * fire.speed + ( fire.kind == Kind::THROWN ? carried : pod::Vector3f{} );
 		const pod::Vector3f spin = fire.kind == Kind::THROWN ? axes.right * ( 10.0f + 10.0f * ::uniform() ) : pod::Vector3f{};
@@ -208,7 +208,7 @@ namespace {
 			limen::effect::add( flash );
 		}
 		if ( fire.flash > 0.0f ) limen::light::flash( muzzle, { 1.0f, 0.6f, 0.2f }, fire.flash, 6.5f, 0.05f );
-		if ( !fire.sound.empty() ) limen::sound::play( holder, fire.sound );
+		limen::inventory::sound( self, holder, fire.sound );
 		bool struck = false;
 		switch ( fire.kind ) {
 			case Kind::HITSCAN: for ( uint32_t i = 0; i < std::max<uint32_t>( 1, fire.bullets ); ++i ) {
@@ -259,7 +259,7 @@ namespace {
 		const bool starts = m.single && !m.run.reloading;
 		m.run.loaded = limen::time::current + m.reload + ( starts ? m.reloadStart : 0.0f );
 		m.run.next = std::max( m.run.next, m.run.loaded );
-		if ( !m.sounds.reload.empty() ) limen::sound::play( holder, m.sounds.reload );
+		limen::inventory::sound( self, holder, m.sounds.reload );
 		if ( starts ) { m.run.reloading = true; if ( !limen::inventory::animate( self, "reload start", "reload" ) ) limen::inventory::animate( self, "reload", "reload" ); }
 		else if ( !m.single ) limen::inventory::animate( self, "reload" );
 		return true;
@@ -390,7 +390,7 @@ void limen::WeaponBehavior::initialize( limen::Object& self ) {
 		auto& m = this->getComponent<State>();
 		m.run.next = std::max( m.run.next, limen::time::current + m.deploy );
 		m.run.down[0] = m.run.down[1] = m.run.was[0] = m.run.was[1] = false;
-		if ( auto* holder = limen::Entity::find( hand.holder ) ) if ( !m.sounds.deploy.empty() ) limen::sound::play( *holder, m.sounds.deploy );
+		if ( auto* holder = limen::Entity::find( hand.holder ) ) limen::inventory::sound( self, *holder, m.sounds.deploy );
 	} );
 	this->addHook( "item:Holster.%UID%", [&]( limen::inventory::Hand& hand ) {
 		auto& m = this->getComponent<State>();
@@ -460,7 +460,7 @@ void limen::WeaponBehavior::tick( limen::Object& self ) {
 			// nothing to fire: a click, and a reload where there is ammo to fill it with
 			if ( !m.run.dry[which] ) {
 				m.run.dry[which] = true;
-				if ( !m.sounds.empty.empty() ) limen::sound::play( *holder, m.sounds.empty );
+				limen::inventory::sound( self, *holder, m.sounds.empty );
 				limen::inventory::animate( self, "empty" );
 				m.run.next = now + std::max( 0.2f, fire.tap > 0.0f ? fire.tap : 0.0f );
 			}
@@ -471,7 +471,7 @@ void limen::WeaponBehavior::tick( limen::Object& self ) {
 		if ( fire.charge.delay > 0.0f ) {
 			m.run.charged = m.run.next = now + fire.charge.delay;
 			m.run.chargeOf = which;
-			if ( !fire.charge.sound.empty() ) limen::sound::play( *holder, fire.charge.sound );
+			limen::inventory::sound( self, *holder, fire.charge.sound );
 			if ( !fire.charge.animation.empty() ) limen::inventory::animate( self, fire.charge.animation );
 			continue;
 		}
@@ -486,7 +486,7 @@ void limen::WeaponBehavior::tick( limen::Object& self ) {
 	if ( m.run.after > 0.0 && now >= m.run.after ) {
 		const auto& after = ::fireOf( m, m.run.afterOf ).after;
 		m.run.after = 0.0;
-		if ( !after.sound.empty() ) limen::sound::play( *holder, after.sound );
+		limen::inventory::sound( self, *holder, after.sound );
 		if ( !after.animation.empty() ) limen::inventory::animate( self, after.animation );
 	}
 	m.run.was[0] = m.run.down[0]; m.run.was[1] = m.run.down[1];
