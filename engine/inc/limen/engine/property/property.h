@@ -261,6 +261,8 @@ namespace limen {
 		bool LIMEN_API unbind( const Table* ); // removes the binding for that table
 		// bound tables, in bind order
 		const limen::stl::vector<Binding>& LIMEN_API bindings();
+		// counts each bind and unbind: what is worked out of the bound tables is stale once it moves (a module's closing takes its tables out)
+		size_t LIMEN_API bindingsRevision();
 		struct Bound { const Binding* binding = nullptr; void* object = nullptr; const Property* property = nullptr; };
 		// the tables of an entity's components
 		limen::stl::vector<Bound> LIMEN_API of( limen::Entity& );

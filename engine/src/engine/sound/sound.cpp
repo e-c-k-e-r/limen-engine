@@ -23,7 +23,8 @@ namespace {
 void limen::sound::resolver( const limen::stl::string& scheme, Resolver resolver ) {
 	auto& registry = ::resolvers();
 	std::lock_guard<std::mutex> lock( registry.mutex );
-	registry.map[limen::string::lowercase( scheme )] = resolver;
+	if ( resolver ) registry.map[limen::string::lowercase( scheme )] = resolver;
+	else registry.map.erase( limen::string::lowercase( scheme ) );
 }
 bool limen::sound::resolve( const limen::stl::string& ref, limen::Entity* at, Resolved& out ) {
 	out = {};

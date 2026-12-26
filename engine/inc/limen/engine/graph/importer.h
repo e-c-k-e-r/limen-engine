@@ -22,6 +22,7 @@ namespace limen {
 			void (*upgrade)( ext::json::Value& ) = nullptr;
 		};
 		void LIMEN_API registerImporterSettings( const ImporterSettings& );
+		bool LIMEN_API unregisterImporterSettings( const limen::property::Table* );
 		const limen::stl::vector<ImporterSettings>& LIMEN_API registeredImporterSettings();
 		// the engine's own importer table or a registered one: changing it builds the instance again
 		bool LIMEN_API isImporterTable( const limen::property::Table* );
@@ -53,5 +54,6 @@ namespace limen {
 			settings.upgrade = upgrade;
 			registerImporterSettings( settings );
 		}
+		template<typename T> bool unregisterImporterSettings() { return unregisterImporterSettings( &importerTableOf<T>() ); }
 	}
 }

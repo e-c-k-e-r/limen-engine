@@ -8,7 +8,7 @@
 #include <limen/utils/init/init.h>
 #include <functional>
 
-// unit tests: TEST(Name, { EXPECT_*(...) }) registers at static init
+// unit tests: TEST(Name, { EXPECT_*(...) }) registers at static init, and is taken out as its module closes
 // run with `test [filter]` or LIMEN_UNIT_TESTS=1
 #define LIMEN_EXPECT_(OK, KIND, ...) { \
 		bool _ok = (OK); \
@@ -32,7 +32,7 @@
 	};\
 	static limen::init::Registration TOKEN_PASTE(STATIC_INITIALIZATION_, __LINE__)( []{\
 		limen::unit_test::add( #name, TOKEN_PASTE(UNIT_TEST_, name) );\
-	});\
+	}, []{ limen::unit_test::remove( #name ); });\
 
 // one that runs only when `condition` holds as the tests run (what the renderer in use can do, data that is there), skipped otherwise
 #define TEST_WHEN(name, condition, ...) \
@@ -41,11 +41,12 @@
 	};\
 	static limen::init::Registration TOKEN_PASTE(STATIC_INITIALIZATION_, __LINE__)( []{\
 		limen::unit_test::add( #name, TOKEN_PASTE(UNIT_TEST_, name), []{ return bool( condition ); } );\
-	});\
+	}, []{ limen::unit_test::remove( #name ); });\
 
 namespace limen {
 	namespace unit_test {
 		void LIMEN_API add( const limen::stl::string& name, void (*function)(), std::function<bool()> when = {} );
+		void LIMEN_API remove( const limen::stl::string& name ); // (a module's, as it closes)
 		void LIMEN_API expect( bool ok );
 		void LIMEN_API fail( const limen::stl::string& message );
 

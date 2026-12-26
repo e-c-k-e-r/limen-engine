@@ -1385,5 +1385,8 @@ static limen::init::Registration mdlGraphReader( []{
 		pod::rig::Ragdoll ragdoll;
 		return impl::readPhy( filename, impl::sourceToMeters, ragdoll ) && !ragdoll.constraints.empty();
 	} );
+}, []{
+	limen::graph::unregisterReader( { "mdl" } );
+	limen::graph::unregisterRagdoll( { "mdl" } );
 } );
 #endif

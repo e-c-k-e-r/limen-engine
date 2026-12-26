@@ -28,7 +28,7 @@ namespace limen {
 		};
 		// resolves a scheme's ref for an entity; false when it names nothing
 		using Resolver = bool (*)( const limen::stl::string& ref, limen::Entity* at, Resolved& );
-		void LIMEN_API resolver( const limen::stl::string& scheme, Resolver );
+		void LIMEN_API resolver( const limen::stl::string& scheme, Resolver ); // (null: none)
 		bool LIMEN_API resolve( const limen::stl::string& ref, limen::Entity* at, Resolved& );
 
 		struct Play {

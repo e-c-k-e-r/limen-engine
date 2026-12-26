@@ -159,5 +159,5 @@ ext::json::Value ext::valve::loadScheme( const limen::stl::string& path ) {
 	return ext::valve::schemeToSkin( scheme, fonts );
 }
 // a Gui skin's `scheme` of a Source game's .res
-static limen::init::Registration schemeReader( []{ limen::gui::registerScheme( "res", &ext::valve::loadScheme ); } );
+static limen::init::Registration schemeReader( []{ limen::gui::registerScheme( "res", &ext::valve::loadScheme ); }, []{ limen::gui::unregisterScheme( "res" ); } );
 #endif

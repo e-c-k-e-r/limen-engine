@@ -751,8 +751,8 @@ limen::vfs::Mount ext::lgs::mountObjects() {
 	return limen::vfs::mount( mount );
 }
 // read as a graph by limen::graph::load and the asset system
-static limen::init::Registration misGraphReader( []{ limen::graph::registerReader( { "mis" }, ext::lgs::loadMis ); } );
-static limen::init::Registration binGraphReader( []{ limen::graph::registerReader( { "bin" }, ext::lgs::readBin ); } );
+static limen::init::Registration misGraphReader( []{ limen::graph::registerReader( { "mis" }, ext::lgs::loadMis ); }, []{ limen::graph::unregisterReader( { "mis" } ); } );
+static limen::init::Registration binGraphReader( []{ limen::graph::registerReader( { "bin" }, ext::lgs::readBin ); }, []{ limen::graph::unregisterReader( { "bin" } ); } );
 // one texture of a loaded mission: `mission.mis#texture/<name>`, named as its materials are
 // registered after the graph reader, so a mission without a selector is still a graph
 static limen::init::Registration misTextureLoader( []{
@@ -767,5 +767,5 @@ static limen::init::Registration misTextureLoader( []{
 		std::lock_guard<std::mutex> lock( mission->game->mutex );
 		return impl::readTexture( mission->game->fileDatabase, mission->families, mission->game->palettes, payload.selector.substr( 8 ), image );
 	} );
-} );
+}, []{ limen::asset::unregisterLoader( { "mis" }, TYPE_HASH( pod::Image ) ); } );
 #endif

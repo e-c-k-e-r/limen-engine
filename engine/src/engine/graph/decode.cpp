@@ -474,6 +474,11 @@ bool limen::graph::registerRagdoll( const limen::stl::vector<limen::stl::string>
 	for ( auto& extension : extensions ) ::ragdolls()[limen::string::lowercase( extension )] = ragdoll;
 	return true;
 }
+bool limen::graph::unregisterRagdoll( const limen::stl::vector<limen::stl::string>& extensions ) {
+	bool removed = false;
+	for ( auto& extension : extensions ) removed |= ::ragdolls().erase( limen::string::lowercase( extension ) ) > 0;
+	return removed;
+}
 bool limen::graph::ragdoll( const limen::stl::string& model ) {
 	const auto found = ::ragdolls().find( limen::string::lowercase( limen::io::extension( model ) ) );
 	return found != ::ragdolls().end() && found->second( model );

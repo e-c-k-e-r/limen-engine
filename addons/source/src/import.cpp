@@ -34,6 +34,6 @@ namespace {
 		}
 		valve.erase( "animations" );
 	}
-	static limen::init::Registration importSettings( []{ limen::graph::registerImporterSettings<ext::valve::Import>( &::upgrade ); } );
+	static limen::init::Registration importSettings( []{ limen::graph::registerImporterSettings<ext::valve::Import>( &::upgrade ); }, []{ limen::graph::unregisterImporterSettings<ext::valve::Import>(); } );
 }
 #endif

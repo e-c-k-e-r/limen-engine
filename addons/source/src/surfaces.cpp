@@ -126,7 +126,7 @@ namespace {
 		out.pitch = sound.pitch;
 		return !out.waves.empty();
 	}
-	static limen::init::Registration scriptSounds( []{ limen::sound::resolver( "script", &::script ); } );
+	static limen::init::Registration scriptSounds( []{ limen::sound::resolver( "script", &::script ); }, []{ limen::sound::resolver( "script", nullptr ); } );
 }
 
 void impl::describeSurfaces( limen::graph::ImportContext& import ) {

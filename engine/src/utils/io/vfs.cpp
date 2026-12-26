@@ -582,20 +582,22 @@ limen::vfs::Mount limen::vfs::mount( const pod::Mount& mount, bool temp ) {
 	return limen::vfs::Mount{ hash, &mount, temp };
 }
 
+namespace {
+	// takes a mount out with what it holds (its own: a mount moved over by remove_if keeps a copy of the userdata of the one after it)
+	void dropMount( limen::stl::vector<pod::Mount>::iterator it ) {
+		if ( it->userdata.len ) limen::userdata::destroy( it->userdata );
+		limen::vfs::mounts.erase( it );
+	}
+}
 bool limen::vfs::unmount( size_t hash ) {
 	limen::vfs::Lock lock;
-	auto it = std::remove_if( mounts.begin(), mounts.end(), [&](const pod::Mount& m) {
+	auto it = std::find_if( mounts.begin(), mounts.end(), [&](const pod::Mount& m) {
 		size_t hash2 = {};
 		limen::hash( hash2, m.prefix, m.path );
 		return hash == hash2;
 	});
-
 	if ( it == mounts.end() ) return false;
-
-	if ( it->userdata.len ) {
-		limen::userdata::destroy( it->userdata );
-	}
-	mounts.erase( it, mounts.end() );
+	::dropMount( it );
 	return true;
 }
 
@@ -613,18 +615,25 @@ bool limen::vfs::unmount( const limen::stl::string& prefix, const limen::stl::st
 	limen::vfs::Lock lock;
 	if ( limen::vfs::unmount( hash ) ) return true;
 
-	auto it = std::remove_if( mounts.begin(), mounts.end(), [&](const pod::Mount& m) {
+	auto it = std::find_if( mounts.begin(), mounts.end(), [&](const pod::Mount& m) {
 		return m.prefix == prefix && m.path == cleanBase;
 	});
-
 	if ( it == mounts.end() ) return false;
-
-	if ( it->userdata.len ) {
-		limen::userdata::destroy( it->userdata );
-	}
-
-	mounts.erase( it, mounts.end() );
+	::dropMount( it );
 	return true;
+}
+size_t limen::vfs::forget( const std::function<bool( const void* )>& in ) {
+	limen::vfs::Lock lock;
+	size_t count = 0;
+	for ( size_t at = mounts.size(); at-- > 0; ) {
+		const auto& m = mounts[at];
+		const void* code[] = { (const void*) m.exists, (const void*) m.size, (const void*) m.mtime, (const void*) m.read, (const void*) m.write, (const void*) m.mkdir,
+			(const void*) m.remove, (const void*) m.stream, (const void*) m.open, (const void*) m.list, (const void*) m.readRange, (const void*) m.readRanges, (const void*) m.format };
+		if ( std::none_of( std::begin( code ), std::end( code ), [&]( const void* fn ){ return fn && in( fn ); } ) ) continue;
+		::dropMount( mounts.begin() + at );
+		++count;
+	}
+	return count;
 }
 
 bool limen::vfs::exists( const limen::stl::string& path ) {

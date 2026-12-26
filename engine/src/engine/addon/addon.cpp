@@ -867,9 +867,13 @@ bool unloadOf( const limen::stl::string& name ) {
 			entry->meta.why = "its registrations could not be removed";
 			return false;
 		}
-		// a userdata of a type of its own left over is not destroyed through its closed code
 		const auto& module = item->module;
-		limen::userdata::forget( [&]( const void* address ){ return module.contains( address ); } );
+		const auto inModule = [&]( const void* address ){ return module.contains( address ); };
+		// a mount its code reads left over (one it made as a scene loaded) goes while its code is there
+		if ( const size_t left = limen::vfs::forget( inModule ) ) LIMEN_MSG_WARNING( "addon {}: {} mount(s) read by its code were still mounted", item->name, left );
+		// a userdata of a type of its own left over is not destroyed through its closed code
+		limen::userdata::forget( inModule );
+		const void* code = item->module.symbol( "limen_ext_entry" );
 		if ( !item->module.unload() ) {
 			LIMEN_MSG_ERROR( "addon {}: {}", item->name, item->module.error() );
 			item->enabled = false;
@@ -880,6 +884,9 @@ bool unloadOf( const limen::stl::string& name ) {
 			entry->meta.why = item->module.error();
 			return false;
 		}
+		// still there: another handle to it, or a thread_local of its with a destructor (glibc keeps such a library until the thread ends);
+		// its statics were not destroyed, so what they registered stays, and opening it again does not make them again
+		if ( limen::module::mapped( code ) ) LIMEN_MSG_WARNING( "addon {}: its library stays loaded after closing it", item->name );
 		::removeTemporary( item->temp );
 		item->temp.clear();
 		const uint64_t token = item->token;

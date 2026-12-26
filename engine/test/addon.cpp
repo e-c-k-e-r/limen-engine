@@ -1,11 +1,14 @@
 // fixture addon built by the Makefile's test_addon target; the suite loads it through limen::module and init::Service
 #include <limen/config.h>
 #include <limen/ext/ext.h>
+#include <limen/engine/asset/asset.h>
 #include <limen/engine/instantiator/instantiator.h>
+#include <limen/utils/image/image.h>
 #include <limen/utils/init/init.h>
 #include <limen/utils/io/console.h>
 #include <limen/utils/io/fmt.h>
 #include <limen/utils/memory/string.h>
+#include <limen/utils/tests/tests.h>
 
 #include <cstdint>
 #include <cstdio>
@@ -50,6 +53,12 @@ namespace {
 	}
 	void terminate() { std::fprintf( stderr, "[test_addon] init=%d ticks=%d destroys=%d\n", initializes, ticks, destroys ); }
 }
+
+// what it registers as it opens, undone as it closes (else it can't be unloaded): a test, and a loader
+TEST(TestAddon_ItsOwnTestIsThereWhileItIsLoaded, { EXPECT_TRUE( limen::asset::loaderOf( "x.zz_test_addon" ) != NULL ); })
+static limen::init::Registration ownLoader( []{
+	limen::asset::registerLoader<pod::Image>( limen::asset::Type::IMAGE, { "zz_test_addon" }, []( pod::Image&, limen::asset::Payload& ){ return false; } );
+}, []{ limen::asset::unregisterLoader( { "zz_test_addon" }, TYPE_HASH( pod::Image ) ); } );
 
 extern "C" LIMEN_MODULE_EXPORT const ext::Entry* limen_ext_entry() {
 	static ext::Entry entry;

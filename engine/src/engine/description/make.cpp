@@ -23,7 +23,9 @@ namespace {
 	const limen::stl::vector<uint32_t>& hashesOf( const limen::property::Table& table ) {
 		static std::mutex mutex;
 		static limen::stl::unordered_map<const limen::property::Table*, limen::stl::vector<uint32_t>> cached;
+		static size_t revision = 0;
 		std::lock_guard<std::mutex> lock( mutex );
+		if ( revision != limen::property::bindingsRevision() ) cached.clear(), revision = limen::property::bindingsRevision(); // (a table gone, another may come at its address)
 		auto& hashes = cached[&table];
 		if ( hashes.size() != table.properties.size() ) {
 			hashes.clear();

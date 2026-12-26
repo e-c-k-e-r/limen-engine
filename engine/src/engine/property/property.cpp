@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <cstring>
 #include <new>
+#include <atomic>
 
 namespace {
 	// the value at a path, null if missing: indexing json would insert it
@@ -184,11 +185,14 @@ void limen::property::erase( ext::json::Value& json, const limen::stl::string& p
 
 namespace {
 	limen::stl::vector<limen::property::Binding>& bindings() { static limen::stl::vector<limen::property::Binding> list; return list; }
+	std::atomic<size_t> bindingsRevision{ 1 };
 }
 const limen::stl::vector<limen::property::Binding>& limen::property::bindings() { return ::bindings(); }
+size_t limen::property::bindingsRevision() { return ::bindingsRevision.load(); }
 bool limen::property::read( const limen::property::Property& property, void* object, const ext::json::Value& json ) { return ::readInto( property, object, json ); }
 ext::json::Value limen::property::write( const limen::property::Property& property, const void* object ) { return ::written( property, object ); }
 void limen::property::bind( const limen::property::Binding& binding ) {
+	++::bindingsRevision;
 	for ( auto& b : ::bindings() ) if ( b.table == binding.table ) { b = binding; return; }
 	::bindings().emplace_back( binding );
 }
@@ -198,6 +202,7 @@ bool limen::property::unbind( const limen::property::Table* table ) {
 	auto it = std::find_if( list.begin(), list.end(), [&]( const limen::property::Binding& b ){ return b.table == table; } );
 	if ( it == list.end() ) return false;
 	list.erase( it );
+	++::bindingsRevision;
 	return true;
 }
 limen::stl::vector<limen::property::Bound> limen::property::of( limen::Entity& entity ) {
