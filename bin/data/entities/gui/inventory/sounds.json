@@ -1,0 +1,5 @@
+// what the inventory (main.json) is heard as it opens and closes: nothing of the engine's own; a game add-on's file of this name is read instead where it is on
+{
+	"behaviors": [ "LuaBehavior" ], // (what it says is its script's: scripts/inventory.lua declares it)
+	"metadata": { "inventory": { "open": "", "close": "" } }
+}

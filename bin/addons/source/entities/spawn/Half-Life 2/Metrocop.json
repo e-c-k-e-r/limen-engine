@@ -1,0 +1,24 @@
+// Half-Life 2's Metrocop, standing in its busyidle1 (valve/character.json)
+{
+	"name": "Metrocop",
+	"import": "/valve/character.json",
+	"assets": [
+		"valve://models/police.mdl"
+	],
+	"metadata": {
+		"health": {
+			"health": 40
+		},
+		"graph": {
+			"key": "valve://models/police.mdl",
+			"valve": {
+				"sequences": [
+					"busyidle1"
+				]
+			},
+			"animations": {
+				"animation": "busyidle1"
+			}
+		}
+	}
+}

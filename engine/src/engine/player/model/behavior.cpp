@@ -9,6 +9,7 @@
 #include <limen/ext/openvr/openvr.h>
 #include <limen/utils/init/init.h>
 #include <limen/engine/property/entity.h>
+#include <limen/engine/editor/editor.h>
 
 namespace {
 	void given( limen::Entity& );
@@ -44,12 +45,20 @@ void limen::PlayerModelBehavior::tick( limen::Object& self ) {
 		metadata.reference = &controllerTransform;
 	}
 
-	if ( !metadata.hide || metadata.set || this->getChildren().size() != 1 ) return;
+	// hidden or shown as `hide` says, once its draws are all in (a death shows it: PlayerLifeBehavior); seen by the editor's eye, not the player's, shown
+	const bool hidden = metadata.hide && !limen::editor::editing();
+	if ( metadata.set && hidden == metadata.hidden ) return;
+	size_t draws = 0, made = 0;
 	this->process([&](limen::Entity* entity){
-		if ( !entity->hasComponent<pod::Drawable>() || !entity->getComponent<pod::Drawable>().object ) return;
-		limen::renderer::setHidden( entity->getComponent<pod::Drawable>().object, metadata.hide );
-		metadata.set = true;
+		if ( !entity->hasComponent<pod::Drawable>() ) return;
+		++draws;
+		const auto object = entity->getComponent<pod::Drawable>().object;
+		if ( !object ) return;
+		++made;
+		limen::renderer::setHidden( object, hidden );
 	});
+	metadata.hidden = hidden;
+	metadata.set = draws > 0 && made == draws;
 }
 
 void limen::PlayerModelBehavior::render( limen::Object& self ){}

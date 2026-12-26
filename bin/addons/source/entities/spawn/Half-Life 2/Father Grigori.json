@@ -1,0 +1,24 @@
+// Half-Life 2's Father Grigori, standing in its idle_subtle (valve/character.json)
+{
+	"name": "Father Grigori",
+	"import": "/valve/character.json",
+	"assets": [
+		"valve://models/monk.mdl"
+	],
+	"metadata": {
+		"health": {
+			"health": 40
+		},
+		"graph": {
+			"key": "valve://models/monk.mdl",
+			"valve": {
+				"sequences": [
+					"idle_subtle"
+				]
+			},
+			"animations": {
+				"animation": "idle_subtle"
+			}
+		}
+	}
+}

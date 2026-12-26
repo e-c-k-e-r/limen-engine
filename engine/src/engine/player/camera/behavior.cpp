@@ -1,3 +1,4 @@
+#include "../../volume/behavior.h"
 #include "behavior.h"
 #include <limen/engine/description/description.h>
 #include <limen/engine/settings/settings.h>
@@ -125,10 +126,13 @@ void limen::PlayerCameraBehavior::tick( limen::Object& self ) {
 
 		limen::camera::projection( camera, limen::matrix::perspective(fov, raidou, range.x, range.y) );
 	}
+	// dead: the eye is its death's (PlayerLifeBehavior), not the mouse's
+	if ( this->hasComponent<limen::HealthBehavior::State>() && this->getComponent<limen::HealthBehavior::State>().run.dead ) return;
 
 	if ( this->hasComponent<limen::PlayerInputBehavior::State>() ) {
 		auto& input = this->getComponent<limen::PlayerInputBehavior::State>();
 
+		if ( input.lookTaken && ( input.look.x != 0 || input.look.y != 0 ) ) { input.taken += input.look; input.look = {0, 0}; } // (a script's, not the eye's)
 		if ( input.look.x != 0 || input.look.y != 0 ) { // either: a purely horizontal look has no y
 			metadata.queued.x += input.look.x * metadata.mouse.sensitivity.x;
 			metadata.queued.y += input.look.y * metadata.mouse.sensitivity.y;

@@ -7,6 +7,6 @@
 	"metadata": {
 		// its view in hand: Garry's Mod's (where it is mounted)
 		"item": { "name": "Tool Gun", "slot": 3, "keep": true, "unique": true,
-			"view": { "model": "valve://models/weapons/v_toolgun.mdl", "fov": 41.9, "animations": { "idle": [ "idle01" ], "draw": [ "draw" ], "fire": [ "fire" ] } } }
+			"view": { "model": "valve://models/weapons/v_toolgun.mdl", "fov": 41.9, "muzzle": { "node": "muzzle" }, "animations": { "idle": [ "idle01" ], "draw": [ "draw" ], "fire": [ "fire" ] } } }
 	}
 }

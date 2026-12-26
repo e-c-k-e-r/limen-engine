@@ -86,7 +86,10 @@ namespace {
 
 bool ext::lgs::describeClass( limen::graph::ImportContext& import, const pod::Node& node, const DarkObject& dark ) {
 	if ( dark.id < 0 || dark.room ) return false; // a room's box belongs to its room object
-	auto& builder = limen::graph::builderOf( import, node );
+	return ext::lgs::describeClass( limen::graph::builderOf( import, node ), dark );
+}
+// (the object's description itself: a mission's node's, or an archetype's alone, an item given from the spawn menu: limen::inventory::offer)
+bool ext::lgs::describeClass( limen::description::Builder& builder, const DarkObject& dark ) {
 	bool wrote = false;
 	// signals go along these
 	if ( !::isSet( builder, "io.signals" ) ) {
@@ -130,6 +133,7 @@ bool ext::lgs::describeClass( limen::graph::ImportContext& import, const pod::No
 		builder.set( "item.take", true );
 		builder.set( "item.stowed", contained );
 		if ( !dark.name.empty() || dark.archetype != "Unknown" ) builder.set( "item.name", dark.name.empty() ? dark.archetype : dark.name );
+		builder.set( "item.sound", limen::stl::string( "schema:pickup_item" ) ); // (shkfsys.cpp's, as the player picks it up)
 		builder.behavior( "ItemBehavior" );
 		wrote = true;
 	}

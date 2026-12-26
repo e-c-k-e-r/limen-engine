@@ -1669,6 +1669,9 @@ void ext::vulkan::DeferredRenderMode::createCommandBuffers( const limen::stl::ve
 					{		
 						size_t currentPass = 0;
 						size_t currentDraw = 0;
+						// what is a view model's (a muzzle's flash) in their band of depth, as the geometry pass drew them: hidden by the gun in front of it
+						VkViewport viewViewport = viewport;
+						if ( depthClear == 0.0f ) viewViewport.minDepth = 1.0f - 0.01f; else viewViewport.maxDepth = 0.01f; // (VIEW_DEPTH, its band: the far end of a reversed depth)
 						for ( auto graphic : graphics ) {
 							// only draw graphics that are assigned to this type of render mode
 							if ( graphic->descriptor.renderMode != this->getName() ) continue;
@@ -1677,7 +1680,10 @@ void ext::vulkan::DeferredRenderMode::createCommandBuffers( const limen::stl::ve
 							ext::vulkan::GraphicDescriptor descriptor = bindGraphicDescriptor(graphic->descriptor, currentSubpass);
 							//descriptor.renderTarget = 1;
 							device->LIMEN_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, FMT_FORMAT("graphic[{}]", currentDraw) );
+							const bool viewed = graphic->descriptor.aux == 2;
+							if ( viewed ) vkCmdSetViewport( commandBuffer, 0, 1, &viewViewport );
 							graphic->record( commandBuffer, descriptor, 0, currentDraw++, frame );
+							if ( viewed ) vkCmdSetViewport( commandBuffer, 0, 1, &viewport );
 						}
 					}
 				vkCmdEndRenderPass(commandBuffer);

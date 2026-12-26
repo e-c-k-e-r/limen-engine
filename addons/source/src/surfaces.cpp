@@ -10,6 +10,7 @@
 #include <limen/utils/string/ext.h>
 #include <limen/engine/sound/sound.h>
 #include <limen/utils/init/init.h>
+#include <cmath>
 
 #include <mutex>
 
@@ -93,6 +94,18 @@ namespace {
 		if ( !text.empty() && !parts.empty() ) { low = valueOf( parts[0], fallback ); high = parts.size() > 1 ? valueOf( parts[1], low ) : low; }
 		return { low, high };
 	}
+	// a sound script's soundlevel in decibels: SNDLVL_NORM (75), SNDLVL_GUNFIRE (140), SNDLVL_<n>dB, or a number; 0 none or unset
+	float levelOf( const limen::stl::string& text ) {
+		const auto name = limen::string::uppercase( limen::string::trim( text ) );
+		if ( name.empty() ) return 0.0f;
+		static const limen::stl::unordered_map<limen::stl::string, float> NAMED = { { "SNDLVL_NONE", 0 }, { "SNDLVL_IDLE", 60 }, { "SNDLVL_STATIC", 66 }, { "SNDLVL_NORM", 75 },
+			{ "SNDLVL_TALKING", 80 }, { "SNDLVL_GUNFIRE", 140 } };
+		if ( const auto it = NAMED.find( name ); it != NAMED.end() ) return it->second;
+		const auto digits = name.starts_with( "SNDLVL_" ) ? name.substr( 7 ) : name;
+		char* end = NULL;
+		const float level = std::strtof( digits.c_str(), &end );
+		return end != digits.c_str() ? level : 0.0f;
+	}
 	// a sound script's waves as archive paths, their playback prefix characters stripped, and its volume and pitch factor
 	limen::sound::SurfaceSound soundOf( const ext::valve::KeyValues& script ) {
 		limen::sound::SurfaceSound sound;
@@ -124,6 +137,12 @@ namespace {
 		out.waves = sound.waves;
 		out.volume = sound.volume;
 		out.pitch = sound.pitch;
+		// its channel: a weapon's, an item's, a voice's, a body's cut the entity's last on it; auto and static play over others (snd_dma.cpp)
+		const auto channel = limen::string::lowercase( limen::string::trim( found->second.get( "channel" ) ) );
+		if ( channel == "chan_weapon" || channel == "chan_item" || channel == "chan_voice" || channel == "chan_body" || channel == "chan_stream" ) out.channel = channel.substr( 5 );
+		// its soundlevel as where it is heard whole: 36 inches at 60 dB, ten times as far for each 20 dB more (sound_shared.cpp); none: everywhere
+		const float level = ::levelOf( found->second.get( "soundlevel" ) );
+		if ( level > 0.0f ) out.reference = 0.9144f * std::pow( 10.0f, ( level - 60.0f ) / 20.0f );
 		return !out.waves.empty();
 	}
 	static limen::init::Registration scriptSounds( []{ limen::sound::resolver( "script", &::script ); }, []{ limen::sound::resolver( "script", nullptr ); } );

@@ -298,7 +298,38 @@ void impl::integrate( pod::PhysicsBody& body, float dt ) {
 
 	// damping
 	impl::applyDamping( body, dt );
+	impl::applyDrive( body, dt );
 
 	// update activity state
 	impl::updateActivity( body, dt );
+}
+
+// a driven body's velocities close what is left of the way to its drive's pose in its time (a step at least): its centre of mass to where the pose
+// puts it, and its turn the short way; what the step's contacts then leave of them is what moves it next
+void impl::applyDrive( pod::PhysicsBody& body, float dt ) {
+	auto& drive = body.drive;
+	if ( !drive.active || dt <= 0.0f ) return;
+	const float arrive = std::max( drive.arrive, dt );
+	// (as getTransform puts its centre from its own transform)
+	pod::Transform<> pose = *body.transform;
+	pose.position = drive.position;
+	pose.orientation = drive.orientation;
+	pose.reference = NULL;
+	pod::Transform<> centre = { .position = body.offsetPosition, .orientation = body.offsetOrientation, .scale = { 1, 1, 1 }, .reference = &pose };
+	pod::Vector3f velocity = ( limen::transform::flatten( centre ).position - impl::getTransform( body ).position ) / arrive;
+	const float speed = limen::vector::norm( velocity );
+	if ( drive.speed > 0.0f && speed > drive.speed ) velocity *= drive.speed / speed;
+	body.velocity = velocity * body.linearFactor;
+
+	auto turn = limen::quaternion::multiply( drive.orientation, limen::quaternion::inverse( body.transform->orientation ) );
+	if ( turn.w < 0.0f ) turn = turn * -1.0f;
+	const float half = std::sqrt( turn.x * turn.x + turn.y * turn.y + turn.z * turn.z );
+	pod::Vector3f angular = {};
+	if ( half > EPS ) {
+		const float angle = 2.0f * std::atan2( half, turn.w );
+		float rate = angle / arrive;
+		if ( drive.turn > 0.0f && rate > drive.turn ) rate = drive.turn;
+		angular = pod::Vector3f{ turn.x, turn.y, turn.z } * ( rate / half );
+	}
+	body.angularVelocity = angular * body.angularFactor;
 }

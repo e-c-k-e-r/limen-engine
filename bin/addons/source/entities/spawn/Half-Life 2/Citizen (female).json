@@ -1,0 +1,24 @@
+// Half-Life 2's Citizen (female), standing in its idle_subtle (valve/character.json)
+{
+	"name": "Citizen (female)",
+	"import": "/valve/character.json",
+	"assets": [
+		"valve://models/humans/group01/female_01.mdl"
+	],
+	"metadata": {
+		"health": {
+			"health": 40
+		},
+		"graph": {
+			"key": "valve://models/humans/group01/female_01.mdl",
+			"valve": {
+				"sequences": [
+					"idle_subtle"
+				]
+			},
+			"animations": {
+				"animation": "idle_subtle"
+			}
+		}
+	}
+}

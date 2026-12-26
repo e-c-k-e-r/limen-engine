@@ -78,6 +78,7 @@ namespace {
 	limen::stl::vector<uint32_t> spriteIndices;
 	ext::opengl::CommandBuffer spriteCommands;
 	pod::Matrix4f spriteView = limen::matrix::identity(), spriteProjection = limen::matrix::identity();
+	pod::Matrix4f spriteViewProjection = limen::matrix::identity(); // (one in a view model's band: its depth as the view model's, its near 0.01 m)
 	bool spritesOverlaid = false;
 }
 
@@ -351,13 +352,15 @@ void ext::opengl::worldSprites( const limen::renderer::WorldSprites& frame ) {
 	}
 	::spriteView = frame.view;
 	::spriteProjection = frame.projection;
+	::spriteViewProjection = frame.projection;
+	if ( ::spriteViewProjection(2,2) == 0.0f ) ::spriteViewProjection(2,3) = 0.01f; // (graphic.cpp's view model's: the gun hides what is behind its front)
 	::spriteVertices.clear(); ::spriteIndices.clear();
-	struct Run { uint32_t first = 0, count = 0; limen::renderer::TextureId texture = 0; bool additive = false, depth = true; };
+	struct Run { uint32_t first = 0, count = 0; limen::renderer::TextureId texture = 0; bool additive = false, depth = true, view = false; };
 	limen::stl::vector<Run> runs;
 	for ( const auto& sprite : frame.sprites ) {
 		if ( sprite.blend == limen::renderer::WorldSprite::MODULATE ) continue; // (fixed function blends no product: not drawn, rather than grey)
 		const bool additive = sprite.blend == limen::renderer::WorldSprite::ADDITIVE;
-		if ( runs.empty() || runs.back().texture != sprite.texture || runs.back().additive != additive || runs.back().depth != sprite.depth ) runs.emplace_back( Run{ (uint32_t) ::spriteIndices.size(), 0, sprite.texture, additive, sprite.depth } );
+		if ( runs.empty() || runs.back().texture != sprite.texture || runs.back().additive != additive || runs.back().depth != sprite.depth || runs.back().view != sprite.view ) runs.emplace_back( Run{ (uint32_t) ::spriteIndices.size(), 0, sprite.texture, additive, sprite.depth, sprite.view } );
 		const pod::Vector2f uvs[4] = { { sprite.uv.x, sprite.uv.w }, { sprite.uv.x, sprite.uv.y }, { sprite.uv.z, sprite.uv.y }, { sprite.uv.z, sprite.uv.w } };
 		const uint32_t i = (uint32_t) ::spriteVertices.size();
 		for ( int k = 0; k < 4; ++k ) ::spriteVertices.emplace_back( FlatVertex{ sprite.corners[k], uvs[k], sprite.color } );
@@ -398,6 +401,7 @@ void ext::opengl::worldSprites( const limen::renderer::WorldSprites& frame ) {
 			draw.textures.primary = ::textures[run.texture].texture.descriptor;
 			draw.blend.modeAlpha = run.additive ? 4 : 1; // (added by its alpha, or blended)
 			draw.descriptor.depth.test = run.depth;
+			if ( run.view ) { draw.descriptor.aux = 2; draw.descriptor.depth.max = 0.01f; draw.matrices.projection = &::spriteViewProjection; } // (a view model's band, as its gun's: patch_commands keeps it reversed)
 			draw.descriptor.inputs.index.first = run.first;
 			draw.descriptor.inputs.index.count = run.count;
 			::spriteCommands.record( draw );

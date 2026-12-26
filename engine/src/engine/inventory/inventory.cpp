@@ -23,6 +23,7 @@
 #include <limen/engine/sound/sound.h>
 
 #include <algorithm>
+#include <mutex>
 #include <cctype>
 #include <cmath>
 
@@ -77,11 +78,17 @@ namespace {
 		it.run.hand = taken;
 		limen::ItemBehavior::settle( item );
 		limen::ItemBehavior::view( item, taken ? &holder : NULL );
+		if ( taken ) limen::inventory::animate( item, "draw" ); // (its view drawn, a weapon or not; played once its model is in)
 		limen::inventory::Hand payload;
 		payload.holder = holder.uid();
 		payload.item = item.uid();
 		item.callHook( taken ? "item:Equip.%UID%" : "item:Holster.%UID%", payload );
 		item.wake();
+	}
+	// its sound, heard by one that takes (not one filled with what it starts with, nor a container)
+	void heard( limen::Object& holder, const State& m, limen::Object& item ) {
+		const auto& sound = item.getComponent<Item>().sound;
+		if ( !sound.empty() && m.takes && m.run.started ) limen::inventory::sound( item, holder, sound );
 	}
 	// how far its body reaches from its middle, 0 none
 	float reachOf( limen::Object& item ) { return item.getComponent<Item>().run.reach; }
@@ -148,6 +155,7 @@ bool limen::inventory::give( limen::Object& holder, limen::Object& item ) {
 		if ( health.run.dead || ( !heals && !arms ) ) return false;
 		if ( heals ) limen::damage::apply( holder, -it->heal, limen::damage::GENERIC, item.uid(), item.uid() );
 		if ( arms ) health.armor = std::min( health.armorMax, health.armor + it->armor );
+		::heard( holder, *m, item );
 		limen::io::fire( item, "OnTaken", {}, holder.uid() );
 		item.queueDeletion();
 		return true;
@@ -173,6 +181,7 @@ bool limen::inventory::give( limen::Object& holder, limen::Object& item ) {
 	// a weapon of a kind it has: its rounds given as ammo, and it is gone; none taken, it is let out where it is
 	if ( const int weapon = limen::WeaponBehavior::taken( holder, item ); weapon != 0 ) {
 		if ( weapon < 0 && it->run.out ) { it->run.out = false; limen::ItemBehavior::settle( item ); item.wake(); }
+		if ( weapon > 0 ) ::heard( holder, *m, item );
 		return weapon > 0;
 	}
 	// added to a stack of its kind with room
@@ -184,6 +193,7 @@ bool limen::inventory::give( limen::Object& holder, limen::Object& item ) {
 		it->count -= moved;
 		if ( it->count == 0 ) {
 			it->run.holder = 0;
+			::heard( holder, *m, item );
 			limen::io::fire( item, "OnTaken", {}, holder.uid() );
 			item.queueDeletion();
 			::changed( holder, *m, other->uid() );
@@ -196,6 +206,7 @@ bool limen::inventory::give( limen::Object& holder, limen::Object& item ) {
 	it->run.hand = false;
 	limen::ItemBehavior::settle( item );
 	item.wake();
+	::heard( holder, *m, item );
 	limen::io::fire( item, "OnTaken", {}, holder.uid() );
 	// nothing in hand: one to hold is taken in hand
 	if ( m->run.held < 0 && it->slot > 0 && m->run.started ) limen::inventory::select( holder, (int32_t) m->run.items.size() - 1 );
@@ -373,6 +384,16 @@ bool limen::inventory::controls( limen::Object& holder ) {
 	if ( &limen::scene::current().getPlayer() != &holder || !holder.hasComponent<limen::PlayerInputBehavior::State>() ) return false;
 	return holder.getComponent<limen::PlayerInputBehavior::State>().control;
 }
+bool limen::inventory::restock( limen::Object& holder ) {
+	auto* m = ::inventoryOf( holder );
+	if ( !m || !m->run.items.empty() ) return false;
+	m->run.dropped = false;
+	m->run.started = false;
+	m->run.held = -1;
+	m->run.unresolved = m->items;
+	holder.wake(); // (made on its tick, the one in hand taken)
+	return true;
+}
 bool limen::inventory::use( limen::Object& holder, limen::Object& item ) {
 	auto* m = ::inventoryOf( holder );
 	auto* it = ::itemOf( item );
@@ -392,7 +413,7 @@ bool limen::inventory::use( limen::Object& holder, limen::Object& item ) {
 		if ( emptiest ) did = limen::weapon::charge( *emptiest, use.charge ) || did;
 	}
 	if ( !did ) return false;
-	if ( !use.sound.empty() ) limen::sound::play( holder, use.sound );
+	limen::inventory::sound( item, holder, use.sound );
 	// one less: gone at none
 	if ( --it->count == 0 && !it->keep ) {
 		::unlist( *m, item.uid() );
@@ -599,3 +620,36 @@ namespace {
 		} );
 	} );
 }
+
+// what can be given, by group
+namespace {
+	std::mutex offersMutex;
+	limen::stl::vector<std::pair<limen::stl::string, limen::inventory::Offers>>& offered() { static limen::stl::vector<std::pair<limen::stl::string, limen::inventory::Offers>> list; return list; }
+}
+void limen::inventory::offer( const limen::stl::string& group, const Offers& list ) {
+	std::lock_guard<std::mutex> lock( ::offersMutex );
+	auto& all = ::offered();
+	const auto at = std::find_if( all.begin(), all.end(), [&]( const auto& entry ) { return entry.first == group; } );
+	if ( at != all.end() ) at->second = list;
+	else all.emplace_back( group, list );
+}
+bool limen::inventory::unoffer( const limen::stl::string& group ) {
+	std::lock_guard<std::mutex> lock( ::offersMutex );
+	auto& all = ::offered();
+	const size_t before = all.size();
+	all.erase( std::remove_if( all.begin(), all.end(), [&]( const auto& entry ) { return entry.first == group; } ), all.end() );
+	return all.size() != before;
+}
+limen::stl::vector<limen::inventory::Offer> limen::inventory::offers() {
+	limen::stl::vector<std::pair<limen::stl::string, Offers>> groups;
+	{ std::lock_guard<std::mutex> lock( ::offersMutex ); groups = ::offered(); } // (listed outside the lock: a list may read files)
+	limen::stl::vector<Offer> out;
+	for ( const auto& [ group, list ] : groups ) if ( list ) for ( auto& one : list() ) { if ( one.group.empty() ) one.group = group; out.emplace_back( std::move( one ) ); }
+	return out;
+}
+// the engine's own tools
+static limen::init::Registration engineOffers( []{
+	limen::inventory::offer( "Tools", []{
+		return limen::stl::vector<limen::inventory::Offer>{ { "Tools", "Gravity Gun", "/items/gravgun.json" }, { "Tools", "Physics Gun", "/items/physgun.json" }, { "Tools", "Tool Gun", "/items/toolgun.json" } };
+	} );
+}, []{ limen::inventory::unoffer( "Tools" ); } );

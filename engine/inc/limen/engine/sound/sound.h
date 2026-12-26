@@ -24,6 +24,8 @@ namespace limen {
 			limen::stl::vector<limen::stl::string> waves; // one of them is played
 			pod::Vector2f volume = { 1, 1 }, pitch = { 1, 1 }; // ranges, picked between
 			float radius = NAN; // metres, nan: the emitter's
+			float reference = NAN; // metres heard whole, then falling as one over the distance (Source's soundlevel); nan: the emitter's
+			limen::stl::string channel; // an entity's sound on a channel cuts its last on it (Source's CHAN_WEAPON); "": they play over each other
 			int8_t loop = -1; // 0: play once, -1: as the file does
 		};
 		// resolves a scheme's ref for an entity; false when it names nothing
@@ -56,6 +58,9 @@ namespace limen {
 			bool once = false;
 			static const limen::property::Table& properties();
 		};
+		// the schema of a list a `schema:` name and a `tags:` query (what follows the colon) pick, as resolve does from an entity's graph; none: null
+		const Schema* LIMEN_API schemaNamed( const limen::stl::vector<Schema>& list, const limen::stl::string& name );
+		const Schema* LIMEN_API schemaTagged( const limen::stl::vector<Schema>& list, const limen::stl::string& query );
 		// a surface's sound for an event: one of `waves`, volume and pitch picked between their two
 		struct LIMEN_API SurfaceSound { limen::stl::vector<limen::stl::string> waves; pod::Vector2f volume = { 1, 1 }, pitch = { 1, 1 }; static const limen::property::Table& properties(); };
 		typedef limen::stl::unordered_map<limen::stl::string, limen::stl::unordered_map<limen::stl::string, SurfaceSound>> SurfaceSounds; // by surface, by event

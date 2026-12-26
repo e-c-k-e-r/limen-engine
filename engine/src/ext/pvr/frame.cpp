@@ -1424,11 +1424,11 @@ void ext::pvr::encodeWorld( State& s, const View* view, Frame& frame ) {
 		for ( const auto& sprite : sprites.sprites ) {
 			const auto* texture = s.textures.get( sprite.texture );
 			if ( !texture || texture->memory == vram::NONE ) continue;
-			if ( !run || run->texture != sprite.texture || run->blend != sprite.blend || run->depth != sprite.depth ) {
+			if ( !run || run->texture != sprite.texture || run->blend != sprite.blend || run->depth != sprite.depth || run->view != sprite.view ) {
 				run = &sprite;
 				HeaderDesc desc;
 				desc.list = List::TR;
-				desc.depth = sprite.depth ? Depth::GEQUAL : Depth::ALWAYS;
+				desc.depth = sprite.depth && !sprite.view ? Depth::GEQUAL : Depth::ALWAYS; // (a view model's: over all, its gun having no band of its own here)
 				desc.depthWrite = false;
 				desc.alpha = true;
 				Shading shading = Shading::MODULATE_ALPHA;

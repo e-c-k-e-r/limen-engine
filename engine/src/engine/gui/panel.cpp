@@ -206,8 +206,10 @@ namespace {
 	bool wasDown = false, wasRight = false;
 	limen::gui::Root* context = NULL; // the context menu that is open
 	pod::Vector2f mouseAt = {};
-	float repeatAt = 0.0f;
-	limen::stl::unordered_map<limen::stl::string, bool> padWas;
+	// a key's (or a pad button's) state as the keys go: down last frame, and when it goes again held; a key held since before it was seen (the one that
+	// opened a menu, held on) never does
+	struct Key { bool was = false; double repeatAt = -1.0; };
+	limen::stl::unordered_map<limen::stl::string, Key> padWas;
 	bool hoveringNow = false;
 	// the keyboard's field
 	uint32_t typingId = 0;
@@ -766,13 +768,17 @@ void limen::gui::panels() {
 	// (seen every frame, a Gui or not: a key held as one opens, Escape for the pause menu, is not a press to it; nor one held as a field lets the keyboard go)
 	using namespace limen::inputs;
 	const bool held = limen::inputs::focused() != NULL;
-	const auto edge = [held]( const char* name, bool now, bool repeats ) {
-		bool& was = ::padWas[name];
-		if ( held ) { was = true; return false; }
-		const bool first = now && !was;
-		was = now;
-		if ( first ) { ::repeatAt = (float) limen::time::current + 0.4f; return true; }
-		if ( repeats && now && limen::time::current >= ::repeatAt ) { ::repeatAt = (float) limen::time::current + 0.12f; return true; }
+	Root* modal = NULL;
+	for ( auto it = list.rbegin(); it != list.rend() && !modal; ++it ) if ( ( *it )->modal && ( *it )->panel && ( *it )->panel->visible && ( *it )->panel->alpha > 0.0f ) modal = *it;
+	// (one pressed with no menu up goes no further held: Tab held on as it opens the inventory is no Tab to it)
+	const auto edge = [held, modal]( const char* name, bool now, bool repeats ) {
+		auto& key = ::padWas[name];
+		if ( held ) { key.was = true; key.repeatAt = -1.0; return false; }
+		const bool first = now && !key.was;
+		key.was = now;
+		if ( !now ) { key.repeatAt = -1.0; return false; }
+		if ( first ) { key.repeatAt = modal ? limen::time::current + 0.4 : -1.0; return true; }
+		if ( repeats && key.repeatAt >= 0.0 && limen::time::current >= key.repeatAt ) { key.repeatAt = limen::time::current + 0.12; return true; }
 		return false;
 	};
 	// a pad's by where they are: the D-pad, south uses (A on the Dreamcast's and Xbox's), east goes back, and so does Start, as Escape does: what opens
@@ -797,8 +803,6 @@ void limen::gui::panels() {
 	if ( edge( "right", kbm::states::Right || pad( button::RIGHT ), true ) ) side = 1;
 	const bool use = edge( "use", kbm::states::Enter || pad( button::SOUTH ), false );
 	const bool back = edge( "back", kbm::states::Escape || pad( button::EAST | button::START ), false );
-	Root* modal = NULL;
-	for ( auto it = list.rbegin(); it != list.rend() && !modal; ++it ) if ( ( *it )->modal && ( *it )->panel && ( *it )->panel->visible && ( *it )->panel->alpha > 0.0f ) modal = *it;
 	if ( modal && !held ) {
 		limen::stl::vector<Panel*> items;
 		::collect( *modal->panel, items );

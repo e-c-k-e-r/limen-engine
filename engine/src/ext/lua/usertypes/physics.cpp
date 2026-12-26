@@ -38,6 +38,10 @@ namespace binds {
 		void setVelocity( pod::PhysicsBody& self, const pod::Vector3f& v ) { limen::physics::setVelocity( self, v ); }
 		void setAngularVelocity( pod::PhysicsBody& self, const pod::Quaternion<>& q, float dt = 0 ) { limen::physics::setAngularVelocity( self, q, dt ); }
 
+		// driven to a pose each step (its transform's, world space) in `arrive` seconds, at most `speed` m/s and `turn` rad/s (0: any): what holds it gives it each tick
+		void driveTo( pod::PhysicsBody& self, const pod::Vector3f& position, const pod::Quaternion<>& orientation, float arrive, float speed, float turn ) { limen::physics::driveTo( self, position, orientation, arrive, speed, turn ); }
+		void stopDriving( pod::PhysicsBody& self ) { limen::physics::stopDriving( self ); }
+
 		void applyVelocity( pod::PhysicsBody& self, const pod::Vector3f& v ) { limen::physics::applyVelocity( self, v ); }
 		void applyAngularVelocity( pod::PhysicsBody& self, const pod::Quaternion<>& q, float dt = 0 ) { limen::physics::applyAngularVelocity( self, q, dt ); }
 		
@@ -301,6 +305,8 @@ namespace {
 				.method<&binds::body::isAwake>( "isAwake" )
 				.method<&binds::body::getSleepTimer>( "getSleepTimer" )
 				.method<&binds::body::setAngularVelocity>( "setAngularVelocity" )
+				.method<&binds::body::driveTo>( "driveTo" )
+				.method<&binds::body::stopDriving>( "stopDriving" )
 				.method<&binds::body::applyAngularVelocity>( "applyAngularVelocity" )
 				.method<&limen::physics::applyImpulse>( "applyImpulse" )
 				.method<&binds::body::applyRotation>( "applyRotation" )

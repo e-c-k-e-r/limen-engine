@@ -1,0 +1,24 @@
+// Half-Life 2's Vortigaunt, standing in its Idle01 (valve/character.json)
+{
+	"name": "Vortigaunt",
+	"import": "/valve/character.json",
+	"assets": [
+		"valve://models/vortigaunt.mdl"
+	],
+	"metadata": {
+		"health": {
+			"health": 100
+		},
+		"graph": {
+			"key": "valve://models/vortigaunt.mdl",
+			"valve": {
+				"sequences": [
+					"Idle01"
+				]
+			},
+			"animations": {
+				"animation": "Idle01"
+			}
+		}
+	}
+}

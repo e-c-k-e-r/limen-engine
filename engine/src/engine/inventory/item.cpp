@@ -1,5 +1,6 @@
 #include <limen/engine/inventory/behavior.h>
 #include <limen/engine/description/description.h>
+#include <limen/engine/sound/sound.h>
 
 #include <limen/engine/io/io.h>
 #include <limen/engine/animation/animator.h>
@@ -21,6 +22,7 @@
 
 LIMEN_BEHAVIOR_REGISTER_CPP(limen::ItemBehavior)
 LIMEN_BEHAVIOR_TRAITS_CPP(limen::ItemBehavior, ticks = true, renders = false, thread = "")
+#include <limen/engine/editor/editor.h>
 #define this (&self)
 
 namespace {
@@ -53,6 +55,18 @@ namespace {
 			}
 		} else if ( const auto* origin = limen::description::originOf( self ); origin && origin->description && origin->description->graphed() ) done = false; // (its graph is still loading)
 		return done;
+	}
+	// its graph's pictures all made textures (what is drawn before them is the checkerboard where they will be)
+	bool textured( limen::Object& view ) {
+		if ( !limen::graph::instanceOf( view ) ) return false;
+		const auto& model = limen::graph::modelOf( view );
+		auto& resources = limen::graph::ofHolder<limen::graph::Resources>( view );
+		std::lock_guard<std::mutex> lock( *resources.mutex );
+		for ( const auto& name : model.images ) {
+			const auto found = resources.images.map.find( name );
+			if ( found == resources.images.map.end() || !found->second.texture ) return false;
+		}
+		return true;
 	}
 	// its body out of collisions and frozen, or back as it was; false while it is still to come
 	bool bodily( limen::Object& self, State& m, bool out ) {
@@ -105,11 +119,25 @@ namespace {
 		const float vertical = std::clamp( speed * 0.005f * ( 0.3f + 0.7f * std::sin( cycleOf( 0.45 ) ) ), -7.0f, 4.0f );
 		const float lateral = std::clamp( speed * 0.005f * ( 0.3f + 0.7f * std::sin( cycleOf( 0.9 ) ) ), -7.0f, 4.0f );
 		offset += ( axes.forward * ( vertical * 0.1f ) + pod::Vector3f{ 0, vertical * 0.1f, 0 } + axes.right * ( lateral * 0.8f ) ) * UNIT;
+		// taken in hand with no draw of its own (a rigid hand model: System Shock 2's guns), it rises into view from a quarter metre below, nose down,
+		// over its weapon's deploy, easing in
+		float lowered = 0.0f;
+		{
+			const auto drawn = m.view.animations.find( "draw" );
+			const auto& clip = drawn != m.view.animations.end() && !drawn->second.empty() ? drawn->second.front() : limen::stl::string( "draw" );
+			if ( !( limen::animator::of( view ) && limen::animator::length( view, clip ) > 0.0f ) ) {
+				float deploy = 0.4f;
+				limen::property::get( self, "weapon.deploy", deploy );
+				const float t = std::clamp( (float) ( now - m.run.viewSince ) / std::max( 0.05f, deploy ), 0.0f, 1.0f );
+				lowered = ( 1.0f - t ) * ( 1.0f - t ) * ( 1.0f - t );
+				offset -= axes.up * ( 0.25f * lowered );
+			}
+		}
 		// in the eye's own axes; turned as it bobs (Source's pitch down less 0.4 of it, yaw left less 0.3 across, roll 0.5)
 		auto& transform = view.getComponent<pod::Transform<>>();
 		transform.position = m.view.offset + limen::quaternion::rotate( limen::quaternion::inverse( eye.orientation ), offset );
 		transform.orientation = limen::quaternion::multiply( limen::quaternion::multiply( limen::quaternion::multiply(
-			limen::quaternion::axisAngle( pod::Vector3f{ 1, 0, 0 }, -vertical * 0.4f * RAD ),
+			limen::quaternion::axisAngle( pod::Vector3f{ 1, 0, 0 }, -vertical * 0.4f * RAD + lowered * 0.6f ),
 			limen::quaternion::axisAngle( pod::Vector3f{ 0, 1, 0 }, lateral * 0.3f * RAD ) ),
 			limen::quaternion::axisAngle( pod::Vector3f{ 0, 0, 1 }, vertical * 0.5f * RAD ) ), m.view.orientation );
 	}
@@ -118,8 +146,33 @@ namespace {
 	static limen::init::Registration itemProperties( []{ limen::property::bind<limen::ItemBehavior::State>( ::changed ); } );
 }
 
+namespace {
+	// its place in the scene's tree: under what holds it, carried with it (a player's weapons are the player's children); let go, under the scene again.
+	// Its place in the world kept as it moves, by its own transform alone (a reference to where it was would carry it with that)
+	void parented( limen::Object& self, const limen::ItemBehavior::State& m ) {
+		if ( !self.hasParent() ) return;
+		auto& parent = self.getParent();
+		limen::Entity* into = NULL;
+		if ( m.run.holder ) {
+			auto* holder = limen::Entity::find( m.run.holder );
+			if ( holder && &parent != holder ) into = holder;
+		} else if ( parent.hasComponent<limen::InventoryBehavior::State>() ) {
+			auto& root = self.getRootParent();
+			if ( &parent != &root ) into = &root;
+		}
+		if ( !into ) return;
+		auto& transform = self.getComponent<pod::Transform<>>();
+		if ( transform.reference ) {
+			const auto world = limen::transform::flatten( transform );
+			transform.position = world.position; transform.orientation = world.orientation; transform.scale = world.scale;
+			transform.reference = NULL;
+		}
+		into->moveChild( self );
+	}
+}
 bool limen::ItemBehavior::settle( limen::Object& self ) {
 	auto& m = this->getComponent<State>();
+	::parented( self, m );
 	const bool out = m.run.out;
 	const bool done = ::drawn( self, out ) & ::bodily( self, m, out );
 	// stowed and not in hand: nothing of it ticks until it is let out or taken in hand; while it waits on its instance or body it ticks
@@ -136,9 +189,11 @@ const limen::stl::string& limen::ItemBehavior::kindOf( limen::Object& self ) {
 
 void limen::ItemBehavior::view( limen::Object& self, limen::Object* holder ) {
 	auto& m = this->getComponent<State>();
-	if ( auto* had = m.run.view ? limen::Entity::find( m.run.view ) : nullptr ) had->as<limen::Object>().queueDeletion();
+	// the last hidden now, not as it goes (frames on, its pictures already let go of: the checkerboard)
+	if ( auto* had = m.run.view ? limen::Entity::find( m.run.view ) : nullptr ) { ::drawn( had->as<limen::Object>(), true ); had->as<limen::Object>().queueDeletion(); }
 	m.run.view = 0;
 	m.run.pending.clear();
+	m.run.cues.clear();
 	m.run.sway = {};
 	// only the player's eye shows one
 	if ( !holder || m.view.model.empty() || !holder->hasComponent<pod::Camera>() || limen::scene::scenes.empty() || &limen::scene::current().getPlayer() != holder ) return;
@@ -153,7 +208,17 @@ void limen::ItemBehavior::view( limen::Object& self, limen::Object* holder ) {
 	transform.orientation = m.view.orientation;
 	entity.initialize();
 	m.run.view = entity.uid();
+	m.run.viewHidden = false;
+	m.run.viewApplied = true;
+	m.run.viewSince = limen::time::current;
+	m.run.viewTextured = false;
 	self.wake();
+}
+limen::stl::string limen::inventory::sound( limen::Object& item, limen::Entity& holder, const limen::stl::string& ref ) {
+	if ( ref.empty() ) return "";
+	limen::sound::Resolved resolved;
+	if ( limen::sound::resolve( ref, &item, resolved ) ) return limen::sound::play( holder, resolved );
+	return limen::sound::play( holder, ref );
 }
 std::shared_ptr<const limen::description::Description> limen::inventory::viewOf( limen::Object& item, float fov ) {
 	if ( !item.hasComponent<limen::ItemBehavior::State>() ) return nullptr;
@@ -210,7 +275,19 @@ bool limen::inventory::animate( limen::Object& item, const limen::stl::string& w
 		if ( found == m.view.animations.end() || found->second.empty() ) return name;
 		return found->second[found->second.size() == 1 ? 0 : (size_t) std::rand() % found->second.size()];
 	};
-	return limen::animator::play( view->as<limen::Object>(), clipOf( what ), clipOf( then ) );
+	const auto clip = clipOf( what );
+	// its sounds as it plays, from now (a clip played over another drops the other's)
+	m.run.cues.clear();
+	if ( const auto cues = m.view.sounds.find( clip ); cues != m.view.sounds.end() ) for ( const auto& cue : cues->second ) m.run.cues.emplace_back( limen::time::current + cue.at, cue.sound );
+	return limen::animator::play( view->as<limen::Object>(), clip, clipOf( then ) );
+}
+const limen::property::Table& limen::ItemBehavior::Cue::properties() {
+	using Self = limen::ItemBehavior::Cue;
+	static const auto table = limen::property::table<Self>( "cue", {
+		LIMEN_PROPERTY( at, "at", "seconds into its clip" ),
+		LIMEN_PROPERTY( sound, "sound", "what is heard (its holder's)" ),
+	} );
+	return table;
 }
 
 void limen::ItemBehavior::initialize( limen::Object& self ) {
@@ -248,11 +325,31 @@ void limen::ItemBehavior::tick( limen::Object& self ) {
 		auto* animator = limen::animator::of( view->as<limen::Object>() );
 		if ( animator && !m.run.pending.empty() ) limen::inventory::animate( self, limen::stl::string( m.run.pending ) );
 		if ( animator && animator->sequence.empty() ) limen::inventory::animate( self, "idle" );
+		// its clip's sounds as they come
+		if ( !m.run.cues.empty() ) if ( auto* holder = limen::inventory::holderOf( self ) ) {
+			for ( auto it = m.run.cues.begin(); it != m.run.cues.end(); ) {
+				if ( limen::time::current < it->first ) { ++it; continue; }
+				limen::inventory::sound( self, *holder, it->second );
+				it = m.run.cues.erase( it );
+			}
+		}
 		::sway( self, m, view->as<limen::Object>() );
+		// seen from the player's eye only: hidden while the editor's looks, and until its pictures are in (a second at most: one that never comes), in
+		// by the tick before: the scene's images are given to the renderer once a frame, and a picture a loader made after that went is the missing
+		// one (the checkerboard) to the frame that first draws it (seen at a high frame rate, where a tick follows a loader's work sooner)
+		const bool textured = ::textured( view->as<limen::Object>() );
+		const bool waiting = !( textured && m.run.viewTextured ) && limen::time::current - m.run.viewSince < 1.0;
+		m.run.viewTextured = textured;
+		// (until it is so on all of its parts: a hide asked of a view whose model was still loading, as a level change's is, took some of them)
+		if ( const bool unseen = limen::editor::editing() || waiting; unseen != m.run.viewHidden || !m.run.viewApplied ) {
+			m.run.viewHidden = unseen;
+			m.run.viewApplied = ::drawn( view->as<limen::Object>(), unseen );
+		}
 		settle( self );
 		return;
 	}
-	if ( settle( self ) && !usable ) this->sleepAt( limen::scene::SLEEP_MOVER, token );
+	// (in hand it stays awake: its weapon reads its triggers each tick, one with no view as much as one with: System Shock 2's melee weapons)
+	if ( settle( self ) && !usable && !m.run.hand ) this->sleepAt( limen::scene::SLEEP_MOVER, token );
 }
 static limen::init::Registration ItemBehaviorSleeper( []{ limen::scene::registerSleeper( &limen::ItemBehavior::tick, limen::scene::SLEEP_MOVER ); } );
 void limen::ItemBehavior::render( limen::Object& self ) {}
@@ -273,6 +370,7 @@ const limen::property::Table& limen::ItemBehavior::State::properties() {
 		LIMEN_PROPERTY( unique, "item.unique", "one of its kind is all one holds: another is not taken" ),
 		LIMEN_PROPERTY( heal, "item.heal", "health given to who takes it, and it is gone; none taken at full health" ).min( 0 ),
 		LIMEN_PROPERTY( armor, "item.armor", "armour given to who takes it, up to its most, and it is gone" ).min( 0 ),
+		LIMEN_PROPERTY( sound, "item.sound", "heard by who takes it as it is taken" ).file(),
 		LIMEN_PROPERTY( keep, "item.keep", "never let go: not dropped, not given on" ),
 		LIMEN_PROPERTY( stowed, "item.stowed", "in something from its start: out of the world until taken in" ),
 		LIMEN_PROPERTY( use.heal, "item.use.heal", "a use of it: health given; none used at full health" ).min( 0 ),
@@ -287,6 +385,7 @@ const limen::property::Table& limen::ItemBehavior::State::properties() {
 		LIMEN_PROPERTY( view.muzzle.node, "item.view.muzzle.node", "where its shots leave its view: a node of its model (a bone)" ),
 		LIMEN_PROPERTY( view.muzzle.offset, "item.view.muzzle.offset", "where from that node, metres" ),
 		LIMEN_PROPERTY( view.animations, "item.view.animations", "its view's clips by what it does (idle, draw, fire, fire2, empty, reload, hit, miss), one picked" ),
+		LIMEN_PROPERTY( view.sounds, "item.view.sounds", "its view's clips' sounds by the clip's name: at seconds into it, a sound" ),
 	} );
 	return table;
 }

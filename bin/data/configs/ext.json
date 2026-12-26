@@ -29,14 +29,15 @@
 			"ultralight": { "enabled": true, "scale": 1.5 },
 			"discord": { "enabled": false },
 			"valve": {
-				"vpks": [
+				"vpks": [ // (in order: what is first wins)
+					"Half-Life 2/hl2", // (a folder: its loose files, which Source reads before its archives: its scripts, its sound scripts and weapons')
 					"Half-Life 2/hl2/hl2_pak_dir.vpk", 
 					"Half-Life 2/hl2/hl2_textures_dir.vpk", 
 					"Half-Life 2/hl2/hl2_sound_misc_dir.vpk", 
 					"Half-Life 2/hl2/hl2_misc_dir.vpk", 
-					"Counter-Strike Source/cstrike/cstrike_pak_dir.vpk",
 					"Half-Life 2/ep2/ep2_pak_dir.vpk",
-					[ "GarrysMod/garrysmod/garrysmod_dir.vpk", "GarrysModDS/garrysmod/garrysmod_dir.vpk" ] // a list: the first of them in Steam's libraries (Garry's Mod, else its dedicated server)
+					[ "GarrysMod/garrysmod/garrysmod_dir.vpk", "GarrysModDS/garrysmod/garrysmod_dir.vpk" ], // a list: the first of them in Steam's libraries (Garry's Mod, else its dedicated server)
+					"Counter-Strike Source/cstrike/cstrike_pak_dir.vpk" // (last: what it shares with Half-Life 2's games by name, a sound script's (BaseExplosionEffect.Sound) or a file, is theirs; the first one read wins)
 				],
 				"games": [], // a Source game's own folder as game://, in Steam's libraries
 				"water": {

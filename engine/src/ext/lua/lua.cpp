@@ -18,6 +18,7 @@ limen::stl::unordered_map<limen::stl::string, limen::stl::string> ext::lua::modu
 #include <limen/utils/math/physics.h>
 #include <limen/ext/json/json.h>
 #include <limen/engine/graph/graph.h>
+#include <limen/engine/animation/animator.h>
 #include <limen/engine/graph/icon.h>
 #include <limen/engine/object/behaviors/lua.h>
 #include <limen/utils/string/io.h>
@@ -235,6 +236,16 @@ namespace binds {
 	namespace inventory {
 		bool give( limen::Object& holder, limen::Object& item ) { return limen::inventory::give( holder, item ); }
 		limen::Object* make( limen::Object& holder, const limen::stl::string& description ) { return limen::inventory::make( holder, description ); }
+		// what can be given (limen::inventory::offers): { group, name, file } each
+		sol::table offers() {
+			sol::table out = ext::lua::createTable();
+			for ( const auto& one : limen::inventory::offers() ) {
+				sol::table row = ext::lua::createTable();
+				row["group"] = one.group; row["name"] = one.name; row["file"] = one.file;
+				out.add( row );
+			}
+			return out;
+		}
 		limen::Object* drop( limen::Object& holder, sol::optional<int32_t> index ) { return limen::inventory::drop( holder, index ? *index - 1 : limen::inventory::heldIndex( holder ) ); }
 		size_t dropAll( limen::Object& holder ) { return limen::inventory::dropAll( holder ); }
 		size_t transfer( limen::Object& from, limen::Object& to ) { return limen::inventory::transfer( from, to ); }
@@ -249,7 +260,7 @@ namespace binds {
 		uint32_t count( limen::Object& holder, const limen::stl::string& kind ) { return limen::inventory::count( holder, kind ); }
 		uint32_t add( limen::Object& holder, const limen::stl::string& kind, uint32_t n ) { return limen::inventory::add( holder, kind, n ); }
 		uint32_t spend( limen::Object& holder, const limen::stl::string& kind, uint32_t n ) { return limen::inventory::spend( holder, kind, n ); }
-		bool animate( limen::Object& item, const limen::stl::string& what ) { return limen::inventory::animate( item, what ); }
+		bool animate( limen::Object& item, const limen::stl::string& what, sol::optional<limen::stl::string> then ) { return limen::inventory::animate( item, what, then.value_or( "idle" ) ); } // (`then` what plays after it, idle unless said)
 		bool use( limen::Object& holder, limen::Object& item ) { return limen::inventory::use( holder, item ); }
 		// where its shots leave its view model, as the eye sees it; nil none
 		sol::optional<pod::Vector3f> muzzle( limen::Object& item ) { pod::Vector3f at; if ( limen::inventory::muzzle( item, at ) ) return at; return sol::nullopt; }
@@ -264,7 +275,20 @@ namespace binds {
 			if ( normal ) sprite.normal = *normal;
 			limen::effect::add( sprite );
 		}
-		void streak( const pod::Vector3f& from, const pod::Vector3f& to, const limen::stl::string& image, float width, float seconds ) { limen::effect::streak( from, to, image, width, { 1, 1, 1, 1 }, seconds ); }
+		void streak( const pod::Vector3f& from, const pod::Vector3f& to, const limen::stl::string& image, float width, float seconds, sol::optional<pod::Vector4f> color ) { limen::effect::streak( from, to, image, width, color.value_or( pod::Vector4f{ 1, 1, 1, 1 } ), seconds ); }
+		// one at an item's muzzle, as its view model is drawn (`size` metres across in its view's lens, on it as it moves, hidden by it where it is in
+		// front, over the world: a gun's glow); false: it has no view to be on
+		bool view( const limen::stl::string& image, limen::Object& item, float size, float seconds, sol::optional<limen::stl::string> blend ) {
+			limen::effect::Sprite sprite;
+			float scale = 1.0f;
+			if ( !limen::inventory::muzzle( item, sprite.at, &scale ) ) return false;
+			sprite.image = image; sprite.size = size * scale; sprite.seconds = seconds; sprite.view = true;
+			const auto way = blend.value_or( "alpha" );
+			sprite.blend = way == "additive" ? 1 : way == "modulate" ? 2 : 0;
+			sprite.follow = [uid = item.uid()]( pod::Vector3f& at ) { auto* gun = limen::Entity::find( uid ); return gun && limen::inventory::muzzle( gun->as<limen::Object>(), at ); };
+			limen::effect::add( sprite );
+			return true;
+		}
 	}
 	// a weapon's triggers, 1 and 2 as Lua counts; its clip (-1 none) and its holder's ammo for it
 	namespace weapon {
@@ -298,6 +322,12 @@ namespace binds {
 		//	object.destroy();
 		//	delete &object;
 		};
+		// the thing a part belongs to, as a game takes it whole (a bone of a character or a ragdoll: its model's root); else itself
+		limen::Object* whole( limen::Object& part ) {
+			limen::Object* root = NULL;
+			if ( limen::graph::nodeOf( part, &root ) && root && root != &limen::scene::current().as<limen::Object>() && limen::animator::of( *root ) ) return root;
+			return &part;
+		}
 		limen::stl::vector<limen::Entity*> all() {
 			return limen::scene::current().getGraph().get();
 		}
@@ -560,6 +590,7 @@ void ext::lua::initialize() {
 		ext::lua::native::set<&::binds::entities::currentScene>( entities, "currentScene" );
 		ext::lua::native::set<&::binds::entities::controller>( entities, "controller" );
 		ext::lua::native::set<&::binds::entities::destroy>( entities, "destroy" );
+		ext::lua::native::set<&::binds::entities::whole>( entities, "whole" );
 		ext::lua::native::set<&::binds::entities::all>( entities, "all" );
 		// by name, class and place; by persistent id, limen::io
 		entities.push();
@@ -709,11 +740,13 @@ void ext::lua::initialize() {
 		ext::lua::native::set<&::binds::inventory::animate>( inventory, "animate" );
 		ext::lua::native::set<&::binds::inventory::use>( inventory, "use" );
 		ext::lua::native::set<&::binds::inventory::muzzle>( inventory, "muzzle" );
+		ext::lua::native::set<&::binds::inventory::offers>( inventory, "offers" );
 	}
 	// `effect` table: pictures in the world (limen::effect)
 	{
 		auto effect = state["effect"].get_or_create<sol::table>();
 		ext::lua::native::set<&::binds::effect::add>( effect, "add" );
+		ext::lua::native::set<&::binds::effect::view>( effect, "view" );
 		ext::lua::native::set<&::binds::effect::streak>( effect, "streak" );
 	}
 	// `weapon` table: what shoots (limen::weapon)

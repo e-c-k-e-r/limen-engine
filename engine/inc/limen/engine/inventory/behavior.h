@@ -17,6 +17,8 @@ namespace limen {
 		LIMEN_BEHAVIOR_DEFINE_TYPE();
 		EXT_BEHAVIOR_DEFINE_TRAITS();
 		EXT_BEHAVIOR_DEFINE_FUNCTIONS();
+		// a sound its view's clip plays as it plays: `at` seconds into it, a sound (a view model's event: the 357's reload)
+		struct LIMEN_API Cue { float at = 0.0f; limen::stl::string sound; static const limen::property::Table& properties(); };
 		LIMEN_BEHAVIOR_DEFINE_STATE(
 			limen::stl::string name; // as shown; its entity's when empty
 			uint32_t slot = 0; // 1 to 9: held in hand, chosen by that key; 0 never in hand (a key, loot)
@@ -29,6 +31,7 @@ namespace limen {
 			bool unique = false; // one of its kind is all one holds: another is not taken (a tool)
 			float heal = 0.0f; // health given to who takes it, and it is gone (a health kit): none taken at full health
 			float armor = 0.0f; // armour given likewise, up to the most the taker holds (a battery)
+			limen::stl::string sound; // heard by who takes it as it is taken (a weapon's pick up, ammo's, a battery's)
 			// what a use of it does (in its holder's hand, the attack; inventory::use): health given, or all of it (`full`); a charged weapon's charge filled by
 			// `charge` of it (1 full: the one emptiest); used, it is one less, and none of it to do, not used (System Shock 2's hypos, kits, batteries)
 			struct { float heal = 0.0f; bool full = false; float charge = 0.0f; limen::stl::string sound; } use;
@@ -43,6 +46,7 @@ namespace limen {
 				pod::Quaternion<> orientation = { 0, 0, 0, 1 }; // turned so in the eye's axes (a model that faces another way)
 				// its clips by what it does (idle, draw, fire, fire2, empty, reload, hit, miss), one of them picked; a name without one plays the clip of that name
 				limen::stl::unordered_map<limen::stl::string, limen::stl::vector<limen::stl::string>> animations;
+				limen::stl::unordered_map<limen::stl::string, limen::stl::vector<Cue>> sounds; // the sounds of its clips, by the clip's name, as they play
 				struct { limen::stl::string node; pod::Vector3f offset = {}; } muzzle; // where its shots leave it: a node of its model, a place from it; none none
 			} view;
 
@@ -56,8 +60,13 @@ namespace limen {
 				bool categorized = false;
 				float reach = 0.0f; // how far its body reached from its middle as it was stowed (what is let out is clear of the eye by it)
 				size_t view = 0; // its view model's entity, while in the player's hand
+				bool viewHidden = false; // its view hidden: the editor's eye is not the player's, or its pictures are still to come
+				bool viewApplied = true; // that is so on all of its view's parts (some still loading as it was asked: asked again)
+				double viewSince = 0.0; // when its view was made
+				bool viewTextured = false; // its view's pictures were all made by its last tick (so the scene's images a frame takes hold them)
 				bool attack = false; // its holder's attack held as it last ticked (a use is a press)
 				limen::stl::string pending; // what its view is to play once its model is in
+				limen::stl::vector<std::pair<double, limen::stl::string>> cues; // its playing clip's sounds still to come, by when
 				struct { double last = -1.0, bob = 0.0; pod::Vector3f facing = {}; } sway; // its view's lag behind the eye and its bob
 			} run;
 			static const limen::property::Table& properties();
@@ -120,6 +129,7 @@ namespace limen {
 			float decal = 0.12f;
 			limen::stl::string tracer; // a streak from the muzzle to where a bullet goes, a picture; none: none
 			uint32_t tracers = 1; // every how many bullets has one
+			float tracerWidth = 0.015f; // its width, metres (Source's: under an inch; the AR2's gunship tracer a hand's)
 		};
 		LIMEN_BEHAVIOR_DEFINE_TYPE();
 		EXT_BEHAVIOR_DEFINE_TRAITS();
@@ -145,6 +155,7 @@ namespace limen {
 				uint32_t with[2] = { 0, 0 }; // which ammo each clip holds: 0 its own, then its alternates
 				float unzoomed = 0.0f; // its holder's eye's field of view before it zoomed; 0 not zoomed
 				bool reloading = false; // one that loads a round at a time is in its reload (its start played)
+				bool pump = false; // its reload began from empty: its first trigger's after (a pump) once it is done
 				uint32_t bullets = 0; // fired, for its tracers
 				bool dry[2] = { false, false }; // pulled with nothing to fire: once a pull
 				bool reloadHeld = false;

@@ -1,0 +1,24 @@
+// Half-Life 2's Zombie, standing in its Idle01 (valve/character.json)
+{
+	"name": "Zombie",
+	"import": "/valve/character.json",
+	"assets": [
+		"valve://models/zombie/classic.mdl"
+	],
+	"metadata": {
+		"health": {
+			"health": 50
+		},
+		"graph": {
+			"key": "valve://models/zombie/classic.mdl",
+			"valve": {
+				"sequences": [
+					"Idle01"
+				]
+			},
+			"animations": {
+				"animation": "Idle01"
+			}
+		}
+	}
+}

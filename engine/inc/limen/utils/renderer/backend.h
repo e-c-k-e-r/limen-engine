@@ -136,6 +136,7 @@ namespace limen {
 			TextureId texture = 0;
 			enum Blend : uint8_t { ALPHA, ADDITIVE, MODULATE } blend = ALPHA; // over what is behind by its alpha; added to it (light, fire); darkening it as its texel is below grey (Source's DecalModulate)
 			bool depth = true; // hidden behind what is in front of it
+			bool view = false; // a view model's (a muzzle's flash): in their band of depth, hidden by the gun in front of it, over the world
 		};
 		struct LIMEN_API WorldSprites {
 			const limen::stl::vector<WorldSprite>& sprites;

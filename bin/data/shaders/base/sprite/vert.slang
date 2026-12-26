@@ -34,6 +34,10 @@ VertexOutput main( VertexInput input, uint viewIndex : SV_ViewID ) {
 	VertexOutput output;
 	output.outUv = input.inUv;
 	output.outColor = input.inColor;
-	output.position = mul( camera.viewport[viewIndex].projection, mul( camera.viewport[viewIndex].view, float4( input.inPos.xyz, 1.0 ) ) );
+	const float4x4 projection = camera.viewport[viewIndex].projection;
+	output.position = mul( projection, mul( camera.viewport[viewIndex].view, float4( input.inPos.xyz, 1.0 ) ) );
+	// one in a view model's band (its muzzle's glow): its depth as the view model's own, its near 0.01 m over its distance (graph/base's VIEW_NEAR),
+	// so the gun hides it where it is in front of it (by the eye's near it was ten times nearer: over all of the gun)
+	if ( PushConstant.aux == 2 && projection[2][2] == 0.0 ) output.position.z = 0.01;
 	return output;
 }

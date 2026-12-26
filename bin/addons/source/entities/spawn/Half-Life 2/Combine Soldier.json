@@ -1,0 +1,24 @@
+// Half-Life 2's Combine Soldier, standing in its Idle1 (valve/character.json)
+{
+	"name": "Combine Soldier",
+	"import": "/valve/character.json",
+	"assets": [
+		"valve://models/combine_soldier.mdl"
+	],
+	"metadata": {
+		"health": {
+			"health": 50
+		},
+		"graph": {
+			"key": "valve://models/combine_soldier.mdl",
+			"valve": {
+				"sequences": [
+					"Idle1"
+				]
+			},
+			"animations": {
+				"animation": "Idle1"
+			}
+		}
+	}
+}

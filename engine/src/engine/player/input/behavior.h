@@ -20,6 +20,9 @@ namespace limen {
 		LIMEN_BEHAVIOR_DEFINE_STATE(
 			pod::Vector2f movement = {};
 			pod::Vector2f look = {};
+			// a script holding the look (the physics gun turning what it holds): the frame's look goes to `taken`, which it reads and clears, not to the camera
+			bool lookTaken = false;
+			pod::Vector2f taken = {};
 
 			bool control = true;
 			limen::stl::string menu = "";

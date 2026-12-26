@@ -661,6 +661,42 @@ TEST(Lgs_ShockWeaponsAreTheGamesOwn, {
 	EXPECT_NEAR( explosive["radius"].as<float>( 0.0f ), 10.0f * 0.3048f, 1.0e-3f );
 	EXPECT_TRUE( explosive["contact"].as<bool>( false ) );
 })
+// an archetype given as an item (dark-object://item/<id>.json, the spawn menu's Weapons): the pistol a gun with its clip and hand model, a med patch a
+// use that heals, a wall none
+// the game's file alone (no mission read after it) gives its schemas their sound tags, so what is made from it is heard by them: its pistol's shot finds
+// its schema in them, the laser pistol's bolt flies (it has a model), the pistol's bullet strikes where it is aimed (it has none)
+TEST(Lgs_TheGamesOwnFileTagsItsSchemasAndFliesWhatIsSeen, {
+	if ( !limen::vfs::exists( "game://Data/SHOCK2.GAM" ) ) return;
+	impl::DarkContext ctx;
+	impl::loadGam( ctx, "game://Data/SHOCK2.GAM" );
+	const auto schemas = impl::soundSchemas( ctx );
+	const auto* shot = limen::sound::schemaTagged( schemas, "WeaponType Pistol, AmmoType Std, WeaponMode 0, Event Shoot" );
+	EXPECT_TRUE( shot && shot->name == "fire_pistol_std" );
+	const auto idOf = [&]( const char* name ) { for ( const auto& [ id, named ] : ctx.archetypes ) if ( named == name && id < 0 ) return id; return 0; };
+	ext::json::Value laser, pistol;
+	ext::json::decode( laser, impl::itemDescription( ctx, idOf( "Laser Pistol" ) ) );
+	ext::json::decode( pistol, impl::itemDescription( ctx, idOf( "Pistol" ) ) );
+	EXPECT_EQ( laser["metadata"]["weapon"]["primary"]["kind"].as<limen::stl::string>( "" ), limen::stl::string( "projectile" ) );
+	EXPECT_EQ( pistol["metadata"]["weapon"]["primary"]["kind"].as<limen::stl::string>( "" ), limen::stl::string( "hitscan" ) );
+})
+
+TEST(Lgs_AShockArchetypeIsAnItemToGive, {
+	if ( !limen::vfs::exists( "game://Data/SHOCK2.GAM" ) ) return;
+	impl::DarkContext ctx;
+	impl::loadGam( ctx, "game://Data/SHOCK2.GAM" );
+	const auto idOf = [&]( const char* name ) { for ( const auto& [ id, named ] : ctx.archetypes ) if ( named == name && id < 0 ) return id; return 0; };
+	ext::json::Value pistol, patch;
+	ext::json::decode( pistol, impl::itemDescription( ctx, idOf( "Pistol" ) ) );
+	auto& gun = pistol["metadata"];
+	EXPECT_EQ( gun["weapon"]["primary"]["kind"].as<limen::stl::string>( "" ), limen::stl::string( "hitscan" ) );
+	EXPECT_EQ( gun["weapon"]["primary"]["clip"].as<int>( 0 ), 12 );
+	EXPECT_TRUE( gun["item"]["take"].as<bool>( false ) && !gun["item"]["stowed"].as<bool>( true ) );
+	EXPECT_FALSE( gun["item"]["view"]["model"].as<limen::stl::string>( "" ).empty() );
+	EXPECT_FALSE( pistol.contains( "id" ) ); // (each made is its own)
+	ext::json::decode( patch, impl::itemDescription( ctx, idOf( "Med Patch" ) ) );
+	EXPECT_GT( patch["metadata"]["item"]["use"]["heal"].as<float>( 0.0f ), 0.0f );
+	EXPECT_TRUE( impl::itemDescription( ctx, idOf( "Wall" ) ).empty() );
+})
 // what System Shock 2's robots and turrets leave as they die (their Corpse links): a maintenance robot its Delayed Explosion, which is its DebrisExp 75 ms
 // on, a bitmap animation that goes off (re318_'s eleven frames at ten a second, 64 texels at 16 a foot, grown twice); a slug turret its wreck, a box of
 // its model as heavy as Turret Corpses say

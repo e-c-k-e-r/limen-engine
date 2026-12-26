@@ -16,6 +16,7 @@ namespace limen {
 			bool hide = true;
 			bool track = true;
 			bool set = false;
+			bool hidden = false; // as it was last set: `hide`, unless the editor's eye looks at it
 			pod::Vector3f scale = {1,1,1};
 
 			pod::Transform<>* reference = NULL;

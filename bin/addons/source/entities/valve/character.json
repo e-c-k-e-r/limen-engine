@@ -1,0 +1,16 @@
+{
+	"name": "Character",
+	// one of Half-Life 2's characters standing in its idle (its model and idle are the importing file's): no mind of its own; hit as Source's human hull
+	// is (72 units tall, 13 about its middle), its health its own, and as it dies its model a ragdoll where it stood
+	"import": "/model.json",
+	"behaviors": [ "HealthBehavior", "AudioEmitterBehavior" ],
+	"metadata": {
+		"physics": { "type": "capsule", "radius": 0.33, "height": 1.17, "offset": [ 0, 0.915, 0 ], "mass": 0, "category": "npc" },
+		"health": { "health": 40, "death": { "ragdoll": true, "solid": false } },
+		"graph": {
+			"exporter": { "unwrap": false },
+			"baking": { "enabled": false },
+			"renderer": { "skinned": true }
+		}
+	}
+}

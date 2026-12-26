@@ -1,0 +1,24 @@
+// Half-Life 2's G-Man, standing in its idle_subtle (valve/character.json)
+{
+	"name": "G-Man",
+	"import": "/valve/character.json",
+	"assets": [
+		"valve://models/gman.mdl"
+	],
+	"metadata": {
+		"health": {
+			"health": 40
+		},
+		"graph": {
+			"key": "valve://models/gman.mdl",
+			"valve": {
+				"sequences": [
+					"idle_subtle"
+				]
+			},
+			"animations": {
+				"animation": "idle_subtle"
+			}
+		}
+	}
+}

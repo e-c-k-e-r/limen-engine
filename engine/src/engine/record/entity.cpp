@@ -4,6 +4,7 @@
 #include <limen/engine/object/behaviors/lua.h>
 #include <limen/engine/object/behaviors/graph.h>
 #include <limen/engine/description/description.h>
+#include <limen/engine/inventory/behavior.h>
 #include <limen/engine/property/entity.h>
 #include <limen/engine/graph/graph.h>
 #include <limen/engine/animation/animator.h>
@@ -324,9 +325,14 @@ namespace {
 bool limen::record::ofPlayer( limen::Entity& entity ) {
 	if ( limen::scene::scenes.empty() ) return false;
 	auto& scene = limen::scene::current();
-	const limen::Entity* player = &scene.getPlayer();
-	if ( player == (const limen::Entity*) &scene ) return false; // no player
-	for ( limen::Entity* at = &entity; at; at = at->hasParent() ? &at->getParent() : nullptr ) if ( at == player ) return true;
+	limen::Entity* player = &scene.getPlayer();
+	if ( player == (limen::Entity*) &scene ) return false; // no player
+	// its own: what its file made under it (its HUD, its menus, its body), down to an item it carries (a weapon: a spawn or a map's), which is saved as
+	// itself, with what is under it
+	for ( limen::Entity* at = &entity; at; at = at->hasParent() ? &at->getParent() : nullptr ) {
+		if ( at == player ) return true;
+		if ( at->hasComponent<limen::ItemBehavior::State>() ) return false;
+	}
 	return false;
 }
 void limen::record::taken( limen::Object& entity ) {

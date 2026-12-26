@@ -1,10 +1,12 @@
 #if LIMEN_USE_LGS
+#include <limen/engine/inventory/inventory.h>
 #include <limen/engine/asset/asset.h>
 #include "mis_internal.h"
 #include <limen/utils/init/init.h>
 #include <limen/utils/string/ext.h>
 #include <cctype>
 #include <functional>
+#include <limen/utils/memory/unordered_set.h>
 
 namespace impl {
 	pod::Atlas::hash_t darkFaceHash(size_t cellIdx, size_t polyIdx) {
@@ -265,6 +267,29 @@ namespace impl {
 		return map;
 	}
 
+	// the schemas' sound tags (Speech_DB's names, ENV_SOUND's tree): the game's file has them
+	void readSoundTags( impl::DarkContext& ctx ) {
+		auto& inventory = ctx.inventory;
+		if ( inventory.count("Speech_DB") > 0 ) {
+			const auto& item = inventory["Speech_DB"];
+			limen::stl::reader speechReader(ctx.buffer, item.start(), item.len());
+
+			auto concepts = impl::parseNameMap(speechReader);
+			auto tags = impl::parseNameMap(speechReader);
+			auto values = impl::parseNameMap(speechReader);
+
+			if ( inventory.count("ENV_SOUND") > 0 ) {
+				const auto& envItem = inventory["ENV_SOUND"];
+				limen::stl::reader envReader(ctx.buffer, envItem.start(), envItem.len());
+
+				const auto* numRequiredTags = envReader.read<int32_t>();
+				if ( numRequiredTags ) {
+					envReader.skip(*numRequiredTags);
+					impl::parseEnvSoundTree(envReader, tags, values, "", ctx);
+				}
+			}
+		}
+	}
 	void readInventory( impl::DarkContext& ctx, const impl::DarkDBHeader& header ) {
 		auto& buffer = ctx.buffer;
 		auto& inventory = ctx.inventory;
@@ -378,32 +403,13 @@ namespace impl {
 		// each object's donors, schemas' too
 		impl::bindDonors( ctx );
 
+		// the sound tags first: a schema's are read from them (else only a file read after this one's had them)
+		impl::readSoundTags( ctx );
 		// parse schsamp
 		if ( inventory.count("SchSamp") > 0 ) {
 			impl::parseSchSamp( ctx, inventory["SchSamp"] );
 		}
 		impl::parseSchemas( ctx );
-
-		// parse tags
-		if ( inventory.count("Speech_DB") > 0 ) {
-			const auto& item = inventory["Speech_DB"];
-			limen::stl::reader speechReader(ctx.buffer, item.start(), item.len());
-
-			auto concepts = impl::parseNameMap(speechReader);
-			auto tags = impl::parseNameMap(speechReader);
-			auto values = impl::parseNameMap(speechReader);
-
-			if ( inventory.count("ENV_SOUND") > 0 ) {
-				const auto& envItem = inventory["ENV_SOUND"];
-				limen::stl::reader envReader(ctx.buffer, envItem.start(), envItem.len());
-
-				const auto* numRequiredTags = envReader.read<int32_t>();
-				if ( numRequiredTags ) {
-					envReader.skip(*numRequiredTags);
-					impl::parseEnvSoundTree(envReader, tags, values, "", ctx);
-				}
-			}
-		}
 	}
 
 	void bindDonors( impl::DarkContext& ctx ) {
@@ -709,6 +715,7 @@ namespace {
 			tried = true;
 			if ( !limen::io::exists( "game://Data/SHOCK2.GAM" ) ) return NULL;
 			ctx = std::make_unique<impl::DarkContext>();
+			ctx->fileDatabase = impl::darkGame()->fileDatabase; // (its schemas' sounds by where they are in the archives, as a mission's)
 			impl::loadGam( *ctx, "game://Data/SHOCK2.GAM" ); // to-do: the game's own name
 		}
 		return ctx.get();
@@ -719,17 +726,50 @@ namespace {
 		if ( name.ends_with( ".json" ) ) name.resize( name.size() - 5 );
 		return name.empty() ? 0 : std::atoi( name.c_str() );
 	}
-	// <id>.json an archetype as a projectile; corpse/<id>.json as what something leaves as it dies (a Corpse link's)
+	// the game's schemas as limen::sound's, read once with the game
+	const limen::stl::vector<limen::sound::Schema>& gameSchemas( impl::DarkContext& ctx ) {
+		static limen::stl::vector<limen::sound::Schema> list;
+		static const impl::DarkContext* from = nullptr;
+		if ( from != &ctx ) { list = impl::soundSchemas( ctx ); from = &ctx; }
+		return list;
+	}
+	// what a description's sounds (its `schema:` and `tags:`, wherever they are in it) find in the game's schemas, carried as its own `sound.schemas`:
+	// what is made from the game's data is heard outside a mission too (a Source map's), its sounds found from it (limen::inventory::sound)
+	limen::stl::string withSchemas( impl::DarkContext& ctx, const limen::stl::string& text ) {
+		if ( text.empty() ) return text;
+		auto json = ext::json::decode( text );
+		const auto& schemas = ::gameSchemas( ctx );
+		limen::stl::vector<const limen::sound::Schema*> picked;
+		std::function<void( const ext::json::Value& )> walk = [&]( const ext::json::Value& value ) {
+			if ( value.is_string() ) {
+				const auto ref = value.get<limen::stl::string>();
+				const limen::sound::Schema* found = nullptr;
+				if ( ref.starts_with( "tags:" ) && ref.find( '{' ) == limen::stl::string::npos ) found = limen::sound::schemaTagged( schemas, ref.substr( 5 ) ); // (not one filled in as it plays: a door's state)
+				else if ( ref.starts_with( "schema:" ) ) found = limen::sound::schemaNamed( schemas, ref.substr( 7 ) );
+				if ( found && std::find( picked.begin(), picked.end(), found ) == picked.end() ) picked.emplace_back( found );
+			} else if ( ext::json::isArray( value ) || ext::json::isObject( value ) ) for ( const auto& member : value ) walk( member );
+		};
+		walk( json );
+		if ( picked.empty() ) return text;
+		auto& list = json["metadata"]["sound"]["schemas"];
+		for ( const auto* schema : picked ) {
+			ext::json::Value one;
+			limen::property::save( limen::sound::Schema::properties(), schema, one, true );
+			list.emplace_back( one );
+		}
+		return ext::json::encode( json );
+	}
+	// <id>.json an archetype as a projectile; corpse/<id>.json as what something leaves as it dies (a Corpse link's); item/<id>.json as an item to give
 	limen::stl::string objectText( const limen::stl::string& path ) {
 		auto name = path;
 		while ( !name.empty() && name.front() == '/' ) name.erase( name.begin() );
-		const bool corpse = name.starts_with( "corpse/" );
-		const int32_t id = ::archetypeOf( corpse ? name.substr( 7 ) : name );
+		const bool corpse = name.starts_with( "corpse/" ), item = name.starts_with( "item/" );
+		const int32_t id = ::archetypeOf( corpse ? name.substr( 7 ) : item ? name.substr( 5 ) : name );
 		if ( id >= 0 ) return ""; // (archetypes only)
 		std::lock_guard<std::mutex> lock( ::gamesysMutex );
 		auto* ctx = ::gamesys();
 		if ( !ctx ) return "";
-		return corpse ? impl::corpseDescription( *ctx, id ) : impl::projectileDescription( *ctx, id );
+		return ::withSchemas( *ctx, corpse ? impl::corpseDescription( *ctx, id ) : item ? impl::itemDescription( *ctx, id ) : impl::projectileDescription( *ctx, id ) );
 	}
 	bool objectExists( pod::Mount&, const limen::stl::string& path ) { return !::objectText( path ).empty(); }
 	bool objectRead( pod::Mount&, const limen::stl::string& path, limen::stl::vector<uint8_t>& out ) {
@@ -739,6 +779,55 @@ namespace {
 	}
 	size_t objectSize( pod::Mount&, const limen::stl::string& path ) { return ::objectText( path ).size(); }
 	size_t objectTime( pod::Mount&, const limen::stl::string& ) { return 0; }
+}
+// System Shock 2's weapons, ammo and the items a use of does something (hypos, kits, batteries) in the spawn menu's Weapons (limen::inventory::offer), as
+// dark-object://item/<id>.json makes them; the game's archetypes read once for it, by their names in the game's strings
+namespace {
+	limen::stl::vector<limen::inventory::Offer> darkOffers() {
+		static limen::stl::vector<limen::inventory::Offer> listed;
+		static bool read = false;
+		std::lock_guard<std::mutex> lock( ::gamesysMutex );
+		if ( read ) return listed;
+		auto* ctx = ::gamesys();
+		if ( !ctx ) return listed; // (no game: asked again next time)
+		read = true;
+		// each item archetype's description: the player's weapons (a trigger, and picked up as the game has it: not a turret's, a creature's or the
+		// Rickenbacker's guns), what a use of does something, and stacks; of the stacks only the ammo those weapons take (a clip's or an alternate's
+		// kind), not the game's other piles (nanites, chemicals, keys)
+		const auto picked = [&]( int32_t id ) { impl::PropertyFrobInfo frob{}; return ctx->findInheritedProperty( id, ctx->properties.frobInfo, frob ) && ( frob.world_action & 1 ); };
+		struct Read { int32_t id; limen::stl::string name; ext::json::Value json; };
+		limen::stl::vector<Read> items;
+		limen::stl::unordered_set<limen::stl::string> ammo;
+		for ( const auto& [ id, name ] : ctx->archetypes ) {
+			if ( id >= 0 ) continue;
+			const auto text = impl::itemDescription( *ctx, id );
+			if ( text.empty() ) continue;
+			auto& read = items.emplace_back( Read{ id, name } );
+			ext::json::decode( read.json, text );
+			auto& weapon = read.json["metadata"]["weapon"]; // (not const: a missing key is null, not undefined)
+			if ( !weapon.is_object() || !picked( id ) ) continue;
+			for ( auto* trigger : { &weapon["primary"], &weapon["secondary"] } ) if ( trigger->is_object() ) {
+				if ( ( *trigger )["ammo"].is_string() ) ammo.insert( ( *trigger )["ammo"].as<limen::stl::string>( "" ) );
+				if ( ( *trigger )["alternates"].is_array() ) for ( const auto& other : ( *trigger )["alternates"] ) if ( other.is_string() ) ammo.insert( other.as<limen::stl::string>( "" ) );
+			}
+		}
+		limen::stl::vector<std::pair<int, limen::inventory::Offer>> found; // (weapons, ammo, usables)
+		for ( auto& read : items ) {
+			auto& metadata = read.json["metadata"];
+			auto& item = metadata["item"];
+			const bool weapon = metadata["weapon"].is_object() && metadata["weapon"]["primary"].is_object() && picked( read.id );
+			const bool armed = metadata["weapon"].is_object() && metadata["weapon"]["primary"].is_object(); // (a gun of something else's: not offered as anything)
+			const bool clip = !armed && item["kind"].is_string() && ammo.count( item["kind"].as<limen::stl::string>( "" ) );
+			const bool usable = !armed && item["use"].is_object();
+			if ( !weapon && !clip && !usable ) continue;
+			const auto shown = read.json["name"].is_string() ? read.json["name"].as<limen::stl::string>( read.name ) : read.name;
+			found.push_back( { weapon ? 0 : clip ? 1 : 2, { "System Shock 2", shown, FMT_FORMAT( "dark-object://item/{}.json", read.id ) } } );
+		}
+		std::stable_sort( found.begin(), found.end(), []( const auto& a, const auto& b ) { return a.first != b.first ? a.first < b.first : a.second.name < b.second.name; } );
+		for ( auto& [ order, offer ] : found ) listed.emplace_back( std::move( offer ) );
+		return listed;
+	}
+	static limen::init::Registration darkOffered( []{ limen::inventory::offer( "System Shock 2", &::darkOffers ); }, []{ limen::inventory::unoffer( "System Shock 2" ); } );
 }
 limen::vfs::Mount ext::lgs::mountObjects() {
 	pod::Mount mount;

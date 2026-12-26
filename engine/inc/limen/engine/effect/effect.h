@@ -16,10 +16,11 @@ namespace limen {
 			float texel = 0.0f; // metres a texel of its picture is (Source's sprite scale), when it has no size
 			float roll = 0.0f; // radians about its facing
 			pod::Vector4f color = { 1, 1, 1, 1 };
-			float seconds = 1.0f; // how long it shows; its frames go by over it, its last quarter fades (one held: none of it)
+			float seconds = 1.0f; // how long it shows; its frames go by over it, its last quarter fades (one held: none of it); 0 the next frame only (one given each tick)
 			float fps = 0.0f; // one held: frames a second, round and round; 0 its first
 			uint8_t blend = 0; // limen::renderer::WorldSprite::Blend: over what is behind by its alpha, added to it (fire, light), or darkening it (a bullet's hole)
 			bool depth = true; // hidden behind what is in front of it
+			bool view = false; // its gun's view model's: drawn as it is, hidden by the gun where it is in front, over the world (a muzzle's flash)
 			bool glow = false; // one held: drawn over what is in front of it while its middle is seen from the eye, fading in and out (Source's glows)
 			std::function<bool( pod::Vector3f& )> follow; // where it is as it is drawn (a muzzle's flash on its moving gun); false: where it last was
 			float grow = 0.0f; // metres across at its end, from its size at its start (a shock ring); 0 none

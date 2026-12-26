@@ -1,0 +1,20 @@
+// the player's body where Half-Life 2 is (this add-on's, over the engine's, which has none of its own): a citizen standing idle, hidden from its own
+// eye (PlayerModelBehavior), a ragdoll of its .phy as it dies (PlayerLifeBehavior)
+{
+	"name": "Player: Model",
+	"import": "/animated.json",
+	"assets": [ "valve://models/humans/group01/male_07.mdl" ],
+	"behaviors": [ "PlayerModelBehavior" ],
+	"transform": {
+		"position": [ 0, -1.0, 0 ] // (its feet: a metre under the player's middle)
+	},
+	"metadata": {
+		"track": true,
+		"hide": true,
+		"graph": {
+			"valve": { "sequences": [ "idle_subtle" ] },
+			"animations": { "animation": "idle_subtle" },
+			"lights": { "lightmap": false }
+		}
+	}
+}

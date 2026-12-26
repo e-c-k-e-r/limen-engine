@@ -294,6 +294,8 @@ end
 ent:addHook( "entity:Use.%UID%", function( payload )
 	if payload.user ~= ent:uid() then return end
 	if moveStates.climbing or moveStates.mounting > 0.0 then return end -- (`use` took hold of a ladder, or let go of one: it is that, and not a use of what is in front of it)
+	local held = inventory.held( ent )
+	if held and held:property( "tool.holding" ) then return end -- (what is in hand holds something and +use is its: the physics gun turns it)
 
 	print( "Use:", entities.get( payload.uid ) )
 

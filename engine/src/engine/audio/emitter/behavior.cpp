@@ -47,7 +47,10 @@ namespace {
 		if ( filename.empty() ) return;
 
 		limen::audio::Clip* clip = &limen::asset::get<limen::audio::Clip>( filename );
-		limen::audio::Source& source = emitter.emit( filename, clip, emit.unique > 0 );
+		// on a channel: the last on it cut (a gun's shot by the next, as Source's CHAN_WEAPON)
+		const limen::stl::string key = emit.channel.empty() ? filename : "channel:" + emit.channel;
+		if ( !emit.channel.empty() && emitter.has( key ) ) limen::audio::stop( emitter.get( key ) );
+		limen::audio::Source& source = emitter.emit( key, clip, emit.unique > 0 || !emit.channel.empty() );
 
 		if ( !isUnset( emit.pitch ) ) limen::audio::pitch( source, emit.pitch );
 		if ( !isUnset( emit.rolloffFactor ) ) limen::audio::rolloff( source, emit.rolloffFactor );
@@ -395,6 +398,7 @@ const limen::property::Table& limen::AudioEmitterBehavior::Emit::properties() {
 		LIMEN_PROPERTY( spatial, "spatial", "positional" ),
 		LIMEN_PROPERTY( unique, "unique", "one at a time per file" ),
 		LIMEN_PROPERTY( streamed, "streamed", "stream" ),
+		LIMEN_PROPERTY( channel, "channel", "a sound on it cuts the last on it; none: they overlap" ),
 	} );
 	return table;
 }
