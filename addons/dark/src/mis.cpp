@@ -359,6 +359,7 @@ namespace impl {
 		impl::extractProperty( ctx, "PhysInitVel", 		ctx.properties.initialVelocity );
 		impl::extractProperty( ctx, "Collision Type", 	ctx.properties.collision );
 		impl::extractProperty( ctx, "CfgTweqDelete", 	ctx.properties.tweqDelete );
+		impl::extractProperty( ctx, "ParticleGroup", 	ctx.properties.particleGroup );
 		impl::extractProperty( ctx, "CfgTweqEmit", 		ctx.properties.tweqEmit );
 		impl::extractProperty( ctx, "CfgTweqScale", 	ctx.properties.tweqScale );
 		impl::extractProperty( ctx, "FrameAniConfig", 	ctx.properties.frameAnimation );

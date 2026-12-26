@@ -268,6 +268,16 @@ namespace impl {
 	// CfgTweqScale: its scale by axis, each a rate, its low and its high (sTweqVectorConfig)
 	struct PropertyTweqScale { PropertyTweqDelete base; pod::Vector3f axes[3]; uint8_t primary, pad[3]; };
 	static_assert( sizeof( PropertyTweqScale ) == 48, "CfgTweqScale is 48 bytes in the files" );
+	// ParticleGroup: a cloud of particles drawn about its object (pgrpprop.cpp's ReadObj, the 32-bit game's ParticleGroup as written, 324 bytes): how
+	// they are drawn (4 a disk of one colour, 5 a bitmap scaled), how many, their colour (a palette index, its alpha), their size and the radius of
+	// their arrangement (the game's units), a bitmap's name
+	struct PropertyParticleGroup {
+		uint8_t head[40]; int32_t render, motion, animation, d, e, count; uint8_t list[24]; pod::Vector3f velocity, gravity; uint8_t color[4];
+		uint8_t flags[8]; uint32_t launch; pod::Vector3f spin; int32_t pulsePeriod; float pulsePercentage, fixedScale; uint8_t flags2[8];
+		int32_t msOffset; float size; uint8_t rest[256 - 168]; char bitmap[16]; uint8_t tail[324 - 272];
+	};
+	static_assert( sizeof( PropertyParticleGroup ) == 324, "ParticleGroup is 324 bytes in the files" );
+	static_assert( offsetof( PropertyParticleGroup, size ) == 164 && offsetof( PropertyParticleGroup, bitmap ) == 256 && offsetof( PropertyParticleGroup, fixedScale ) == 148, "ParticleGroup's fields where the game wrote them" );
 	// FrameAniConfig: a bitmap animation's frames a second
 	struct PropertyFrameAnimation { float fps; uint8_t clamp, bounce, kill, pad; };
 	static_assert( sizeof( PropertyFrameAnimation ) == 8, "FrameAniConfig is 8 bytes in the files" );
@@ -597,6 +607,7 @@ namespace impl {
 			limen::stl::unordered_map<int32_t, PropertyTweqDelete> tweqDelete; // P$CfgTweqDe: slain after its rate, milliseconds
 			limen::stl::unordered_map<int32_t, PropertyTweqEmit> tweqEmit; // P$CfgTweqEm: what it sends out (a Delayed Explosion its DebrisExp, a turret's wreck its top)
 			limen::stl::unordered_map<int32_t, PropertyTweqScale> tweqScale; // P$CfgTweqSc: how it grows (an explosion's sprite: twice)
+			limen::stl::unordered_map<int32_t, PropertyParticleGroup> particleGroup; // P$ParticleG: the particles it is (not inherited)
 			limen::stl::unordered_map<int32_t, PropertyFrameAnimation> frameAnimation; // P$FrameAniC: a bitmap animation's rate
 			limen::stl::unordered_map<int32_t, PropertyPhysType> physType;
 			limen::stl::unordered_map<int32_t, PropertyPhysAttr> physAttr;
@@ -647,6 +658,7 @@ namespace impl {
 			bool built = false;
 			limen::stl::unordered_map<int32_t, limen::stl::vector<DarkLinkData>> projectiles, stimuli, flashes, receptrons;
 			limen::stl::unordered_map<int32_t, limen::stl::vector<int32_t>> clips, fed, corpses;
+			limen::stl::unordered_map<int32_t, limen::stl::vector<int32_t>> particles; // the particle groups attached to it (ParticleAttachement), by it
 		} weaponLinks;
 		limen::stl::unordered_map<limen::stl::string, ext::lgs::Skeleton> skeletons;
 		limen::stl::unordered_map<int32_t, DarkCreature> creatures; // by object

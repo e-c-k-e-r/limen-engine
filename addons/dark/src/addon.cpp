@@ -16,7 +16,7 @@ namespace {
 	limen::stl::vector<limen::vfs::Mount> mounts;
 	// a Dark game's archives, by the schemes their files are named by (a mission read mounts them as well, sharing these)
 	constexpr const char* ARCHIVES[][2] = { { "FAM://", "FAM.CRF" }, { "OBJ://", "MESH.CRF" }, { "OBJ://", "BITMAP.CRF" }, { "OBJ://", "OBJ.CRF" }, { "MOT://", "MOTIONS.CRF" },
-		{ "STR://", "STRINGS.CRF" }, { "SND://", "SND.CRF" }, { "SND://", "SND2.CRF" }, { "SND://", "SONG.CRF" } };
+		{ "STR://", "STRINGS.CRF" }, { "SND://", "SND.CRF" }, { "SND://", "SND2.CRF" }, { "SND://", "SONG.CRF" }, { "PAL://", "PAL.CRF" } };
 }
 
 // while it is on: its games' folders (engine.ext.dark.games, in Steam's libraries or as written) as game://, their archives, and dark-object://<id>.json,
