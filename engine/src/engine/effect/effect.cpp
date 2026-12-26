@@ -29,6 +29,23 @@ namespace {
 		auto& picture = ::pictures[file];
 		if ( picture.tried ) return picture.frames.empty() ? nullptr : &picture;
 		picture.tried = true;
+		// the engine's own: a white disk, soft to its edge (a Dark particle's, tinted by its colour)
+		if ( file == "effect://disk" ) {
+			constexpr uint32_t SIDE = 64;
+			pod::Image disk;
+			limen::stl::vector<uint8_t> pixels( SIDE * SIDE * 4 );
+			for ( uint32_t y = 0; y < SIDE; ++y ) for ( uint32_t x = 0; x < SIDE; ++x ) {
+				const float dx = ( x + 0.5f ) / SIDE * 2.0f - 1.0f, dy = ( y + 0.5f ) / SIDE * 2.0f - 1.0f;
+				const float r = std::sqrt( dx * dx + dy * dy ), a = std::clamp( 1.0f - r, 0.0f, 1.0f );
+				uint8_t* p = &pixels[( y * SIDE + x ) * 4];
+				// (its light falls off as its cover does: added, as a cloud or a glow is, it is round too, not its square)
+				p[0] = p[1] = p[2] = p[3] = (uint8_t) ( a * a * ( 3.0f - 2.0f * a ) * 255.0f );
+			}
+			limen::image::load( disk, pixels, { SIDE, SIDE }, 8, 4 );
+			picture.frames.emplace_back( limen::renderer::createTexture( disk ) );
+			picture.width = (float) SIDE;
+			return &picture;
+		}
 		// (`file#selector`: a part its importer reads alone, a Dark bitmap animation's frames; kept under the whole name)
 		auto payload = limen::asset::resolvePart( file );
 		payload.type = limen::asset::Type::IMAGE;

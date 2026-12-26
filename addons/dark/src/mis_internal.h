@@ -241,6 +241,13 @@ namespace impl {
 		char flash[16];
 		float offset[3];
 	};
+	// P$MotPlyrLi (motprop.cpp's MotPlyrLimbOff, sMPlayerLimbOffsets): where the player's arm is from the eye (the game's axes and units: forward, left,
+	// up) and how it is turned (degrees about x, y and z: bank, pitch, heading), on a player arm motion schema's archetype
+	struct PropertyLimbOffsets {
+		float position[3];
+		float degrees[3];
+	};
+	static_assert( sizeof( PropertyLimbOffsets ) == 24, "MotPlyrLimbOff is two vectors" );
 	// P$GunKick (shkgnbas.h sGunKick), per setting: the gun model's kick (pitch, its most, heading, return rate; back, its most, return rate), and
 	// the jolt of the player's view (pitch, heading; angles of 65536 a turn) a shot gives
 	#pragma pack(push, 2)
@@ -268,6 +275,16 @@ namespace impl {
 	// CfgTweqScale: its scale by axis, each a rate, its low and its high (sTweqVectorConfig)
 	struct PropertyTweqScale { PropertyTweqDelete base; pod::Vector3f axes[3]; uint8_t primary, pad[3]; };
 	static_assert( sizeof( PropertyTweqScale ) == 48, "CfgTweqScale is 48 bytes in the files" );
+	// ParticleGroup: a cloud of particles drawn about its object (pgrpprop.cpp's ReadObj, the 32-bit game's ParticleGroup as written, 324 bytes): how
+	// they are drawn (4 a disk of one colour, 5 a bitmap scaled), how many, their colour (a palette index, its alpha), their size and the radius of
+	// their arrangement (the game's units), a bitmap's name
+	struct PropertyParticleGroup {
+		uint8_t head[40]; int32_t render, motion, animation, d, e, count; uint8_t list[24]; pod::Vector3f velocity, gravity; uint8_t color[4];
+		uint8_t flags[8]; uint32_t launch; pod::Vector3f spin; int32_t pulsePeriod; float pulsePercentage, fixedScale; uint8_t flags2[8];
+		int32_t msOffset; float size; uint8_t rest[256 - 168]; char bitmap[16]; uint8_t tail[324 - 272];
+	};
+	static_assert( sizeof( PropertyParticleGroup ) == 324, "ParticleGroup is 324 bytes in the files" );
+	static_assert( offsetof( PropertyParticleGroup, size ) == 164 && offsetof( PropertyParticleGroup, bitmap ) == 256 && offsetof( PropertyParticleGroup, fixedScale ) == 148, "ParticleGroup's fields where the game wrote them" );
 	// FrameAniConfig: a bitmap animation's frames a second
 	struct PropertyFrameAnimation { float fps; uint8_t clamp, bounce, kill, pad; };
 	static_assert( sizeof( PropertyFrameAnimation ) == 8, "FrameAniConfig is 8 bytes in the files" );
@@ -510,10 +527,14 @@ namespace impl {
 		limen::stl::vector<Node> nodes;
 		limen::stl::vector<int32_t> roots;
 		limen::stl::vector<limen::stl::vector<uint32_t>> schemas; // the motions of each
+		limen::stl::vector<int32_t> archetypes; // each schema's archetype, an index into `named` (-1 none)
+		limen::stl::vector<limen::stl::string> named; // the archetypes' names, as the gamesys names them (lower case)
 
 		bool load( const limen::stl::string& filename = "game://Data/motiondb.bin" );
-		// motion for a list of tags ("stand, human") separated by commas
-		bool find( int32_t actor, const limen::stl::string& tags, limen::stl::string& motion );
+		// the schema for a list of tags ("stand, human") separated by commas, -1 none
+		int32_t schema( int32_t actor, const limen::stl::string& tags );
+		// its motion: the schema's `which`th, else its first (a player's arm's first is the camera's synch, camsynch: its arm's are the rest, mvrplyr.cpp)
+		bool find( int32_t actor, const limen::stl::string& tags, limen::stl::string& motion, size_t which = 0 );
 	};
 
 	struct DarkRoomPortal {
@@ -590,6 +611,10 @@ namespace impl {
 			limen::stl::unordered_map<int32_t, limen::stl::string> combineType; // P$CombineTy: what it stacks with (StdClip, nanite, MedicalKit)
 			limen::stl::unordered_map<int32_t, uint16_t> spray; // P$Projectil: a projectile's at once (a shotgun's pellets)
 			limen::stl::unordered_map<int32_t, int32_t> meleeType; // P$Melee Typ: a melee weapon
+			limen::stl::unordered_map<int32_t, int32_t> hasRefs; // P$HasRefs: 0 is in no place of the world the game draws (rendprop.h: a trigger's box, a button's)
+			limen::stl::unordered_map<int32_t, int32_t> zBias; // P$Z-Bias: drawn nearer than where it is by this much (a sign on a wall: gfxprop.cpp, rendobj.cpp)
+			limen::stl::unordered_map<int32_t, limen::stl::string> limbModel; // P$InvLimbMo: a melee weapon's arm in hand, a creature model (wrench_h)
+			limen::stl::unordered_map<int32_t, PropertyLimbOffsets> limbOffsets; // P$MotPlyrLi: a player arm schema's arm from the eye
 			limen::stl::unordered_map<int32_t, int32_t> hitPoints; // P$HitPoints: its health
 			limen::stl::unordered_map<int32_t, int32_t> weaponType; // P$ShockWeap: 0 conventional, 1 energy, 2 heavy, 3 annelid, 4 psi
 			limen::stl::unordered_map<int32_t, pod::Vector3f> initialVelocity; // P$PhysInitV: what it is launched at, the game's units a second (forward first)
@@ -597,6 +622,7 @@ namespace impl {
 			limen::stl::unordered_map<int32_t, PropertyTweqDelete> tweqDelete; // P$CfgTweqDe: slain after its rate, milliseconds
 			limen::stl::unordered_map<int32_t, PropertyTweqEmit> tweqEmit; // P$CfgTweqEm: what it sends out (a Delayed Explosion its DebrisExp, a turret's wreck its top)
 			limen::stl::unordered_map<int32_t, PropertyTweqScale> tweqScale; // P$CfgTweqSc: how it grows (an explosion's sprite: twice)
+			limen::stl::unordered_map<int32_t, PropertyParticleGroup> particleGroup; // P$ParticleG: the particles it is (not inherited)
 			limen::stl::unordered_map<int32_t, PropertyFrameAnimation> frameAnimation; // P$FrameAniC: a bitmap animation's rate
 			limen::stl::unordered_map<int32_t, PropertyPhysType> physType;
 			limen::stl::unordered_map<int32_t, PropertyPhysAttr> physAttr;
@@ -633,6 +659,7 @@ namespace impl {
 
 		limen::stl::unordered_map<limen::stl::string, limen::stl::string> fileDatabase;
 		limen::stl::unordered_map<limen::stl::string, limen::stl::string> useMessages; // the game's strings a UseMsg names
+		limen::stl::unordered_map<limen::stl::string, limen::stl::string> shortNames; // the game's names of its archetypes (DarkGame's)
 
 		limen::stl::unordered_map<int32_t, DarkSchema> schemas;
 		limen::stl::vector<DarkLinkData> links;
@@ -647,6 +674,7 @@ namespace impl {
 			bool built = false;
 			limen::stl::unordered_map<int32_t, limen::stl::vector<DarkLinkData>> projectiles, stimuli, flashes, receptrons;
 			limen::stl::unordered_map<int32_t, limen::stl::vector<int32_t>> clips, fed, corpses;
+			limen::stl::unordered_map<int32_t, limen::stl::vector<int32_t>> particles; // the particle groups attached to it (ParticleAttachement), by it
 		} weaponLinks;
 		limen::stl::unordered_map<limen::stl::string, ext::lgs::Skeleton> skeletons;
 		limen::stl::unordered_map<int32_t, DarkCreature> creatures; // by object
@@ -728,6 +756,7 @@ namespace impl {
 		FileDatabase fileDatabase;
 		Palettes palettes;
 		limen::stl::unordered_map<limen::stl::string, limen::stl::string> useMessages; // usemsg.str
+		limen::stl::unordered_map<limen::stl::string, limen::stl::string> shortNames; // objshort.str: an archetype's name as the game shows it (its name's spaces underscores, lower case)
 		std::mutex mutex; // standalone texture reads share the palettes
 	};
 	std::shared_ptr<DarkGame> darkGame();
@@ -762,7 +791,7 @@ namespace impl {
 	bool readClip( const limen::stl::string& motion, MotionClip& clip );
 	void playCreature( limen::graph::ImportContext& import, int32_t nodeID, const ext::lgs::Skeleton& skeleton, const MotionClip& clip, const limen::stl::string& motion, float phase );
 	// a creature's clip of a motion, its root moved as the motion moves it where `moved`: its name, unkeyed
-	limen::stl::string clipCreature( limen::graph::ImportContext& import, int32_t nodeID, const ext::lgs::Skeleton& skeleton, const MotionClip& clip, const limen::stl::string& motion, bool moved );
+	limen::stl::string clipCreature( limen::graph::ImportContext& import, int32_t nodeID, const ext::lgs::Skeleton& skeleton, const MotionClip& clip, const limen::stl::string& motion, bool moved, const limen::stl::string& named = "" );
 	bool readPose( const limen::stl::string& motion, float fraction, limen::stl::unordered_map<int32_t, pod::Vector4f>& rotations );
 	void buildCreature( limen::graph::ImportContext& import, int32_t nodeID, const ext::lgs::Skeleton& skeleton, const limen::stl::unordered_map<int32_t, pod::Vector4f>& pose );
 	// a creature's body standing on its feet, the game's units and axes: from its lowest joint to its type's highest sphere, as wide as its widest

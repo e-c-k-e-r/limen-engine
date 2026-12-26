@@ -198,7 +198,7 @@ namespace impl {
 
 	// a creature's clip of a motion: its joints turned as the motion turns them, and where `moved`, its root moved as the motion moves it from its first frame
 	// (a death's fall; an idle's root stays: the game moves the creature by it); its name, unkeyed ("" none)
-	limen::stl::string clipCreature( limen::graph::ImportContext& import, int32_t nodeID, const ext::lgs::Skeleton& skeleton, const MotionClip& clip, const limen::stl::string& motion, bool moved ) {
+	limen::stl::string clipCreature( limen::graph::ImportContext& import, int32_t nodeID, const ext::lgs::Skeleton& skeleton, const MotionClip& clip, const limen::stl::string& motion, bool moved, const limen::stl::string& named ) {
 		auto& resources = limen::graph::ofHolder<limen::graph::Resources>( import );
 		auto& model = limen::graph::ownModel( import );
 		const int32_t skinIndex = model.nodes[nodeID].skin;
@@ -206,7 +206,7 @@ namespace impl {
 		auto& skin = resources.skins[model.skins[skinIndex]];
 		if ( skin.joints.size() != skeleton.ids.size() ) return "";
 
-		const limen::stl::string unkeyed = FMT_FORMAT( "dark:creature:{}:{}", nodeID, motion );
+		const limen::stl::string unkeyed = named.empty() ? FMT_FORMAT( "dark:creature:{}:{}", nodeID, motion ) : named;
 		auto& name = model.animations.emplace_back( model.key.empty() ? unkeyed : model.key + ":" + unkeyed );
 		auto& animation = resources.animations[name];
 		animation.name = motion;

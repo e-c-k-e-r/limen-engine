@@ -9,7 +9,7 @@
 namespace limen {
 	namespace effect {
 		struct LIMEN_API Sprite {
-			limen::stl::string image; // its picture, a file (a Source sprite's VTF frames are its animation; a VMT is its $basetexture)
+			limen::stl::string image; // its picture, a file (a Source sprite's VTF frames are its animation; a VMT is its $basetexture); `effect://disk` the engine's soft white disk
 			pod::Vector3f at = {};
 			pod::Vector3f normal = {}; // lying on a surface that faces this way (a decal); none: turned to the eye
 			float size = 1.0f; // metres across; 0: its picture's width times `texel`

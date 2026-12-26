@@ -53,8 +53,8 @@ namespace impl {
 			int32_t components, flags; memcpy( &components, &record[96], 4 ); memcpy( &flags, &record[104], 4 );
 			c.skip( 12 * (size_t) std::max( 0, components ) + 8 * (size_t) std::max( 0, flags ) );
 		}
-		limen::stl::vector<limen::stl::string> archetypes, tagNames;
-		names( c, archetypes );
+		limen::stl::vector<limen::stl::string> tagNames;
+		names( c, named );
 		names( c, tagNames );
 		for ( size_t i = 0; i < tagNames.size(); ++i ) if ( !tagNames[i].empty() ) tags[tagNames[i]] = (uint32_t) i;
 		c.u32(); // the number of actors
@@ -76,7 +76,9 @@ namespace impl {
 		};
 		for ( int32_t i = 0, n = (int32_t) c.u32(); c.ok() && i < n && i < 64; ++i ) roots.emplace_back( node( node, 0 ) );
 		for ( uint32_t i = 0, n = c.u32(); c.ok() && i < n && i < 100000; ++i ) {
-			c.skip( 20 );
+			const int32_t archetype = (int32_t) c.u32(); // (motschem.cpp: archetype, id, flags, its time's and distance's scales)
+			c.skip( 16 );
+			archetypes.emplace_back( archetype );
 			limen::stl::vector<uint32_t> list( std::min<uint32_t>( c.u32(), 4096 ) );
 			for ( auto& motion : list ) motion = c.u32();
 			schemas.emplace_back( std::move( list ) );
@@ -86,8 +88,17 @@ namespace impl {
 		return true;
 	}
 
-	bool MotionDatabase::find( int32_t actor, const limen::stl::string& tagList, limen::stl::string& motion ) {
-		if ( !load() || actor < 0 || actor >= (int32_t) roots.size() ) return false;
+	bool MotionDatabase::find( int32_t actor, const limen::stl::string& tagList, limen::stl::string& motion, size_t which ) {
+		const int32_t found = schema( actor, tagList );
+		if ( found < 0 ) return false;
+		const auto& list = schemas[found];
+		const uint32_t index = list[which < list.size() ? which : 0];
+		if ( index >= motions.size() || motions[index].empty() ) return false;
+		motion = motions[index];
+		return true;
+	}
+	int32_t MotionDatabase::schema( int32_t actor, const limen::stl::string& tagList ) {
+		if ( !load() || actor < 0 || actor >= (int32_t) roots.size() ) return -1;
 
 		struct Tag { uint32_t type; int32_t value; bool required; };
 		limen::stl::vector<Tag> query;
@@ -136,14 +147,13 @@ namespace impl {
 			return matched;
 		};
 		walk( walk, roots[actor], 0 );
-		if ( found.empty() ) return false;
+		if ( found.empty() ) return -1;
 
 		size_t best = 0;
 		for ( size_t i = 1; i < found.size(); ++i ) if ( found[i].second > found[best].second ) best = i;
 		const int32_t schema = found[best].first;
-		if ( schema < 0 || schema >= (int32_t) schemas.size() || schemas[schema].empty() || schemas[schema][0] >= motions.size() || motions[schemas[schema][0]].empty() ) return false;
-		motion = motions[schemas[schema][0]];
-		return true;
+		if ( schema < 0 || schema >= (int32_t) schemas.size() || schemas[schema].empty() ) return -1;
+		return schema;
 	}
 }
 #endif

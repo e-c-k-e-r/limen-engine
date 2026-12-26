@@ -14,6 +14,7 @@ namespace impl {
 	};
 	void loadObjects( limen::graph::ImportContext& import, impl::DarkContext& ctx ) {
 		auto& mission = limen::graph::ownModel( import );
+		limen::stl::unordered_map<limen::stl::string, pod::Vector3f> facings; // each mesh read's faces' way (loadBin's), by its key
 		for ( auto objectID = 0; objectID < ctx.objects.size(); ++objectID ) {
 			if ( !ctx.objects[objectID] ) continue; // inactive object
 			if ( ctx.properties.position.count(objectID) == 0 ) continue; // no position bound
@@ -101,13 +102,25 @@ namespace impl {
 				if ( impl::modelBlacklist.count( model ) ) return -1;
 				const int32_t meshID = (int32_t) mission.meshes.size();
 				ext::lgs::Skeleton skeleton;
-				if ( !ext::lgs::loadBin( import, path, &skeleton, look ) ) return -1;
+				if ( !ext::lgs::loadBin( import, path, &skeleton, look, &facings[key] ) ) return -1;
 				if ( !skeleton.empty() ) ctx.skeletons[key] = std::move( skeleton );
 				return meshID;
 			};
 			limen::stl::string modelName, meshPath;
-			const bool rendered = renderType != impl::PropertyRenderTypeEnum::RENDER_NOT_AT_ALL && renderType != impl::PropertyRenderTypeEnum::RENDER_EDITOR_ONLY;
+			int32_t refs = 1;
+			const bool rendered = renderType != impl::PropertyRenderTypeEnum::RENDER_NOT_AT_ALL && renderType != impl::PropertyRenderTypeEnum::RENDER_EDITOR_ONLY
+				&& !( ctx.findInheritedProperty( objectID, ctx.properties.hasRefs, refs ) && refs == 0 ); // (no refs: the game draws it nowhere)
 			if ( rendered && ctx.findInheritedProperty( objectID, ctx.modelNames, modelName ) && !modelName.empty() ) node.mesh = meshOf( modelName, meshPath );
+			// one drawn nearer than it is (Z-Bias: a sign, a decal on a wall, made flat on it): lifted off it along the way its faces look, half a
+			// centimetre a step (the game's depth bias, rendobj.cpp's lgd3d_push_zbias_i, as a decal's lift: Source's overlays are laid off their faces)
+			if ( int32_t bias = 0; node.mesh >= 0 && ctx.findInheritedProperty( objectID, ctx.properties.zBias, bias ) && bias > 0 ) {
+				const auto found = facings.find( meshPath );
+				if ( found != facings.end() && limen::vector::norm( found->second ) > 1.0e-3f ) {
+					auto& transform = builder.draft().transform;
+					const auto way = limen::quaternion::rotate( transform.orientation, limen::vector::normalize( found->second ) );
+					builder.position( transform.position + way * ( 0.005f * (float) std::min( bias, 16 ) ) );
+				}
+			}
 
 			// bind TweqModels: its models' meshes, read as its own is (one the game lacks: none, drawn as nothing), its rate and flags, and its state
 			PropertyTweqModels tweq;
@@ -388,6 +401,7 @@ namespace impl {
 		}
 
 		bool hasStart = false;
+		limen::stl::unordered_map<int32_t, int32_t> above; // (PhysAttach: a node under the one it is attached to)
 		for ( const auto& link : ctx.links ) {
 			if ( !objectToNode.count(link.sourceId) ) continue;
 
@@ -410,6 +424,7 @@ namespace impl {
 			if ( !objectToNode.count(link.destId) ) continue;
 
 			size_t destIdx  = objectToNode[link.destId];
+			if ( flavor == "PhysAttach" && destIdx != sourceIdx ) above[(int32_t) sourceIdx] = (int32_t) destIdx;
 			auto& connection = ctx.nodeObjects[sourceIdx].links.emplace_back();
 			connection.flavor = flavor;
 			connection.node = limen::graph::nameOf( import, (int32_t) destIdx );
@@ -425,6 +440,32 @@ namespace impl {
 				connection.pause = inConnection.pause = path->second.pause * 0.001f;
 				connection.limit = inConnection.limit = path->second.path_limit != 0;
 			}
+		}
+		// what is attached to another (PhysAttach: the tram's walls to the tram) is under it, moving with it as it goes, where it is (as Source's
+		// parentname); one under itself by a loop stays where it is
+		if ( above.empty() ) return;
+		auto& model = limen::graph::ownModel( import );
+		for ( auto it = above.begin(); it != above.end(); ) {
+			bool loops = false;
+			size_t steps = 0;
+			for ( auto at = above.find( it->second ); at != above.end() && steps <= above.size(); at = above.find( at->second ), ++steps ) if ( at->second == it->first ) { loops = true; break; }
+			it = loops ? above.erase( it ) : std::next( it );
+		}
+		// (where a node is in the mission: its transforms up through its room)
+		const auto placed = [&]( int32_t node ) {
+			limen::stl::vector<pod::Transform<>> chain;
+			for ( int32_t at = node; at >= 0 && chain.size() < 64; at = model.nodes[at].parent ) chain.emplace_back( limen::graph::localOf( import, at ) );
+			for ( size_t i = chain.size(); i-- > 1; ) chain[i - 1].reference = &chain[i];
+			return limen::transform::flatten( chain.front() );
+		};
+		for ( const auto& [ nodeID, parentID ] : above ) {
+			const auto relative = limen::transform::relative( placed( parentID ), placed( nodeID ) );
+			const int32_t was = model.nodes[nodeID].parent;
+			auto& from = was >= 0 ? model.nodes[was].children : model.root.children;
+			from.erase( std::remove( from.begin(), from.end(), nodeID ), from.end() );
+			model.nodes[parentID].children.emplace_back( nodeID );
+			model.nodes[nodeID].parent = parentID;
+			limen::graph::builderOf( import, nodeID ).position( relative.position ).orientation( relative.orientation ).scale( relative.scale );
 		}
 	}
 }

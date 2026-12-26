@@ -354,11 +354,16 @@ namespace impl {
 		impl::extractProperty( ctx, "CombineType", 		ctx.properties.combineType, 0 );
 		impl::extractProperty( ctx, "Projectile", 		ctx.properties.spray );
 		impl::extractProperty( ctx, "Melee Type", 		ctx.properties.meleeType );
+		impl::extractProperty( ctx, "Z-Bias", 			ctx.properties.zBias );
+		impl::extractProperty( ctx, "HasRefs", 			ctx.properties.hasRefs );
+		impl::extractProperty( ctx, "InvLimbModel", 	ctx.properties.limbModel, 0 );
+		impl::extractProperty( ctx, "MotPlyrLimbOff", 	ctx.properties.limbOffsets );
 		impl::extractProperty( ctx, "HitPoints", 		ctx.properties.hitPoints );
 		impl::extractProperty( ctx, "ShockWeapon", 		ctx.properties.weaponType );
 		impl::extractProperty( ctx, "PhysInitVel", 		ctx.properties.initialVelocity );
 		impl::extractProperty( ctx, "Collision Type", 	ctx.properties.collision );
 		impl::extractProperty( ctx, "CfgTweqDelete", 	ctx.properties.tweqDelete );
+		impl::extractProperty( ctx, "ParticleGroup", 	ctx.properties.particleGroup );
 		impl::extractProperty( ctx, "CfgTweqEmit", 		ctx.properties.tweqEmit );
 		impl::extractProperty( ctx, "CfgTweqScale", 	ctx.properties.tweqScale );
 		impl::extractProperty( ctx, "FrameAniConfig", 	ctx.properties.frameAnimation );
@@ -539,6 +544,7 @@ std::shared_ptr<impl::DarkGame> impl::darkGame() {
 		auto strings = limen::vfs::mount( ext::zlib::createZipMount( "STR://", "game://Data/res/STRINGS.CRF", 1000 ), true );
 		limen::stl::vector<uint8_t> text;
 		if ( limen::io::exists( "STR://usemsg.str" ) && limen::io::readAsBuffer( text, "STR://usemsg.str" ) ) game->useMessages = impl::parseStrings( limen::stl::string( text.begin(), text.end() ) );
+		if ( limen::io::exists( "STR://objshort.str" ) && limen::io::readAsBuffer( text, "STR://objshort.str" ) ) game->shortNames = impl::parseStrings( limen::stl::string( text.begin(), text.end() ) );
 	}
 
 	auto sndMount = limen::vfs::mount(ext::zlib::createZipMount("SND://", "game://Data/res/SND.CRF", 1000)); // not temp
@@ -633,6 +639,7 @@ void ext::lgs::loadMis( limen::graph::ImportContext& import, const limen::stl::s
 	auto game = impl::darkGame();
 	ctx.fileDatabase = game->fileDatabase;
 	ctx.useMessages = game->useMessages;
+	ctx.shortNames = game->shortNames;
 
 	// load initial data
 	impl::loadGam( ctx, /*metadata["game"].as<limen::stl::string>*/("game://Data/SHOCK2.GAM") ); // to-do: deduce path from metadata
@@ -685,6 +692,51 @@ void ext::lgs::loadMis( limen::graph::ImportContext& import, const limen::stl::s
 
 	limen::graph::postprocess(import);
 }
+namespace {
+	// a model alone that is the player's arm (System Shock 2's hand models, wrench_h, armsw2: its joints the arm creature's five, shkcrarm.cpp), posed and
+	// moved as the game's arm is by its melee's motions (shkmel_.c's skills): idle (ready), draw (begin), windup, fire (the swing), from the arm's
+	// actor in the motion database; skinned. Not an arm: as it rests
+	void arm( limen::graph::ImportContext& import, int32_t nodeID, const ext::lgs::Skeleton& skeleton ) {
+		size_t joints = 0;
+		for ( const float fraction : skeleton.fractions ) joints += fraction >= 1.0f ? 1 : 0;
+		if ( joints != 5 ) return;
+		static std::mutex mutex;
+		static impl::MotionDatabase motions;
+		static const struct { const char* name; const char* tags; } skills[] = {
+			{ "idle", "PlyrMelee 0" }, { "draw", "PlyrMelee 4" }, { "windup", "PlyrMelee 1, PlyrMeleeSwing 1, Direction 1" }, { "fire", "PlyrMelee 2, PlyrMeleeSwing 1, Direction 1" },
+		};
+		limen::stl::unordered_map<limen::stl::string, limen::stl::string> found;
+		{
+			std::lock_guard<std::mutex> lock( mutex );
+			if ( !motions.loaded && !motions.failed ) motions.load();
+			if ( !motions.loaded ) return;
+			for ( const auto& skill : skills ) { limen::stl::string motion; if ( motions.find( impl::actorOfCreature( 1 ), skill.tags, motion, 1 ) ) found[skill.name] = motion; }
+		}
+		limen::stl::unordered_map<int32_t, pod::Vector4f> pose;
+		if ( !found.count( "idle" ) || !impl::readPose( found["idle"], 0.0f, pose ) ) { LIMEN_MSG_DEBUG_IN( Asset, "{}: the player's arm, but its ready motion ({}) did not read", limen::graph::nameOf( import, nodeID ), found.count( "idle" ) ? found["idle"] : "none" ); return; }
+		impl::buildCreature( import, nodeID, skeleton, pose );
+		size_t clips = 0;
+		limen::stl::unordered_map<limen::stl::string, impl::MotionClip> read;
+		for ( const auto& [ name, motion ] : found ) if ( impl::MotionClip clip; impl::readClip( motion, clip ) ) read[name] = std::move( clip );
+		// its swing as the game makes it, wound up then let go (PlyrMelee 1 into 2): the windup's frames before the swing's, each joint's track joined
+		if ( read.count( "windup" ) && read.count( "fire" ) ) {
+			auto& swing = read["fire"];
+			const auto& windup = read["windup"];
+			for ( auto& [ joint, frames ] : swing.rotations ) {
+				const auto before = std::find_if( windup.rotations.begin(), windup.rotations.end(), [&]( const auto& t ) { return t.first == joint; } );
+				limen::stl::vector<pod::Vector4f> joined;
+				if ( before != windup.rotations.end() ) joined = before->second;
+				else joined.assign( windup.frames, frames.empty() ? pod::Vector4f{ 0, 0, 0, 1 } : frames.front() );
+				joined.insert( joined.end(), frames.begin(), frames.end() );
+				frames = std::move( joined );
+			}
+			swing.frames += windup.frames;
+		}
+		for ( const auto& [ name, clip ] : read ) if ( !impl::clipCreature( import, nodeID, skeleton, clip, found[name], false, name ).empty() ) ++clips;
+		limen::graph::builderOf( import ).set( "graph.renderer.skinned", true );
+		LIMEN_MSG_DEBUG_IN( Asset, "{}: the player's arm, {} of its motions ({})", limen::graph::nameOf( import, nodeID ), clips, found.count( "fire" ) ? found["fire"] : "no swing" );
+	}
+}
 void ext::lgs::readBin( limen::graph::ImportContext& import, const limen::stl::string& filename ) {
 	limen::graph::preprocess( import, filename );
 	auto game = impl::darkGame(); // (its archives: OBJ:// and its textures)
@@ -692,12 +744,13 @@ void ext::lgs::readBin( limen::graph::ImportContext& import, const limen::stl::s
 	ctx.fileDatabase = game->fileDatabase;
 	auto& model = limen::graph::ownModel( import );
 	const int32_t mesh = (int32_t) model.meshes.size();
-	if ( !ext::lgs::loadBin( import, filename ) ) { LIMEN_MSG_ERROR( "Failed to read the model {}", filename ); return; }
+	ext::lgs::Skeleton skeleton;
+	if ( !ext::lgs::loadBin( import, filename, &skeleton ) ) { LIMEN_MSG_ERROR( "Failed to read the model {}", filename ); return; }
 	const int32_t index = (int32_t) model.nodes.size();
-	auto& node = model.nodes.emplace_back();
-	node.mesh = mesh;
+	{ auto& node = model.nodes.emplace_back(); node.mesh = mesh; }
 	model.root.children.emplace_back( index );
 	limen::graph::builderOf( import, index ).name( limen::io::basename( filename ) );
+	::arm( import, index, skeleton );
 	impl::loadMaterials( import, ctx );
 	model.source = std::make_shared<::DarkMission>( ::DarkMission{ game, {} } );
 	import.importer.unwrap = limen::graph::Importer::NONE;
@@ -716,6 +769,7 @@ namespace {
 			if ( !limen::io::exists( "game://Data/SHOCK2.GAM" ) ) return NULL;
 			ctx = std::make_unique<impl::DarkContext>();
 			ctx->fileDatabase = impl::darkGame()->fileDatabase; // (its schemas' sounds by where they are in the archives, as a mission's)
+			ctx->shortNames = impl::darkGame()->shortNames; // (its items' names as the game shows them: Electro Shock is the laser rapier)
 			impl::loadGam( *ctx, "game://Data/SHOCK2.GAM" ); // to-do: the game's own name
 		}
 		return ctx.get();

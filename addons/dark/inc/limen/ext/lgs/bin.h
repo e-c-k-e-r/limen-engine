@@ -26,7 +26,8 @@ namespace ext {
 		};
 
 		// `skeleton`, if given, is filled for a model that has one
-		bool loadBin( limen::graph::ImportContext& import, const limen::stl::string& filename, Skeleton* skeleton = NULL, const Look& look = {} );
+		// `facing`, if given: the way its faces look, summed (a flat decal's own outward normal; a closed model's near none), the engine's axes
+		bool loadBin( limen::graph::ImportContext& import, const limen::stl::string& filename, Skeleton* skeleton = NULL, const Look& look = {}, pod::Vector3f* facing = NULL );
 		// a rigid model's vhots (its places: a gun's muzzle, its shells' port) by id, its materials' names, its box; the engine's axes and metres
 		struct BinInfo { limen::stl::vector<std::pair<uint32_t, pod::Vector3f>> vhots; limen::stl::vector<limen::stl::string> materials; pod::Vector3f min = {}, max = {}; };
 		bool binInfo( const limen::stl::string& filename, BinInfo& out );

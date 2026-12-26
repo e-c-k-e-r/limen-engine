@@ -84,7 +84,7 @@ bool limen::ExplosiveBehavior::explode( limen::Object& self ) {
 	if ( !m.sprite.image.empty() ) {
 		limen::effect::Sprite fire;
 		fire.image = m.sprite.image; fire.at = at + pod::Vector3f{ 0, m.sprite.size * 0.3f, 0 }; fire.size = m.sprite.size > 0.0f ? m.sprite.size : m.radius * 0.6f;
-		fire.seconds = m.sprite.seconds; fire.blend = limen::renderer::WorldSprite::ADDITIVE;
+		fire.seconds = m.sprite.seconds; fire.blend = limen::renderer::WorldSprite::ADDITIVE; fire.color = m.sprite.color;
 		limen::effect::add( fire );
 	}
 	for ( const auto& each : m.rings ) {
@@ -149,6 +149,7 @@ const limen::property::Table& limen::ExplosiveBehavior::State::properties() {
 		LIMEN_PROPERTY( sprite.image, "explosive.sprite.image", "its fire, a picture (a sprite's frames), added to what is behind" ).file(),
 		LIMEN_PROPERTY( sprite.size, "explosive.sprite.size", "its fire's size, metres across; 0 from its radius" ).min( 0 ),
 		LIMEN_PROPERTY( sprite.seconds, "explosive.sprite.seconds", "how long its fire shows" ).min( 0 ),
+		LIMEN_PROPERTY( sprite.color, "explosive.sprite.color", "its fire's tint (a cloud of gas's colour)" ),
 		LIMEN_PROPERTY( rings, "explosive.rings", "its shock rings, each a picture turned to the eye, spreading as it fades: image, size (metres across), seconds, alpha" ),
 		LIMEN_PROPERTY( speed, "explosive.speed", "its speed held as it bounces, m/s; 0 its own" ).min( 0 ),
 		LIMEN_PROPERTY( strike.damage, "explosive.strike.damage", "until it goes off: damage to each thing with health it touches, once; 0 none" ).min( 0 ),

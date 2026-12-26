@@ -421,7 +421,8 @@ bool ext::lgs::binInfo( const limen::stl::string& filename, BinInfo& out ) {
 	out.min = limen::vector::min( a, b ); out.max = limen::vector::max( a, b );
 	return true;
 }
-bool ext::lgs::loadBin( limen::graph::ImportContext& import, const limen::stl::string& filename, ext::lgs::Skeleton* skeleton, const ext::lgs::Look& look ) {
+bool ext::lgs::loadBin( limen::graph::ImportContext& import, const limen::stl::string& filename, ext::lgs::Skeleton* skeleton, const ext::lgs::Look& look, pod::Vector3f* facing ) {
+	if ( facing ) *facing = {};
 	limen::stl::vector<uint8_t> buffer;
 	if ( !limen::io::exists( filename ) ) {
 		LIMEN_MSG_ERROR("BIN does not exist: {}", filename);
@@ -685,6 +686,7 @@ bool ext::lgs::loadBin( limen::graph::ImportContext& import, const limen::stl::s
 					vert.position = impl::convertPos_NewDark( limen::matrix::multiply<float>(transforms[objIdx], vertices[vIdx].position, 1.0f) + offsets[objIdx] );
 				}
 				vert.normal = impl::convertPos_NewDark(polyNormal, 1.0f);
+				if ( facing && v == 0 ) *facing += vert.normal;
 				vert.color = { 255, 255, 255, 255 };
 
 				if ( hasUVs && v < uvIndices.size() ) {

@@ -30,7 +30,7 @@ namespace {
 		auto& w = ctx.weaponLinks;
 		if ( w.built ) return;
 		w.built = true;
-		uint16_t projectile = 0, clip = 0, source = 0, corpse = 0, flash = 0, receptron = 0;
+		uint16_t projectile = 0, clip = 0, source = 0, corpse = 0, flash = 0, receptron = 0, particles = 0;
 		for ( const auto& [ id, name ] : ctx.linkFlavorNames ) {
 			if ( name == "Projectile" ) projectile = id;
 			else if ( name == "Clip" ) clip = id;
@@ -38,6 +38,7 @@ namespace {
 			else if ( name == "Corpse" ) corpse = id;
 			else if ( name == "GunFlash" ) flash = id;
 			else if ( name == "Receptron" ) receptron = id;
+			else if ( name == "ParticleAttachement" ) particles = id; // (the game's spelling)
 		}
 		for ( const auto& link : ctx.links ) {
 			if ( projectile && link.flavor == projectile ) w.projectiles[link.sourceId].emplace_back( link );
@@ -46,9 +47,50 @@ namespace {
 			else if ( corpse && link.flavor == corpse ) w.corpses[link.sourceId].emplace_back( link.destId );
 			else if ( flash && link.flavor == flash ) w.flashes[link.sourceId].emplace_back( link );
 			else if ( receptron && link.flavor == receptron ) w.receptrons[link.sourceId].emplace_back( link );
+			else if ( particles && link.flavor == particles ) w.particles[link.destId].emplace_back( link.sourceId );
 		}
 		for ( auto* links : { &w.projectiles, &w.stimuli } ) for ( auto& [ id, list ] : *links ) std::sort( list.begin(), list.end(), []( const impl::DarkLinkData& a, const impl::DarkLinkData& b ) { return a.id < b.id; } );
 		for ( auto& [ id, list ] : w.fed ) std::sort( list.begin(), list.end() );
+	}
+	// what an object's particles look like (its own group, else those attached to it, ParticleAttachement): the one most seen, a bitmap's (a scaled
+	// one, its frames) over a disk's; as one sprite of their picture, as wide as they spread (the game's units), their colour (a palette index) and
+	// alpha. false none (pgroup.c draws them one by one: here one picture stands for the cloud)
+	struct Particles { limen::stl::string image; float size = 0.0f; pod::Vector4f color = { 1, 1, 1, 1 }; };
+	bool particlesOf( impl::DarkContext& ctx, int32_t id, Particles& out ) {
+		limen::stl::vector<int32_t> groups;
+		if ( ctx.properties.particleGroup.count( id ) ) groups.emplace_back( id );
+		if ( auto it = ctx.weaponLinks.particles.find( id ); it != ctx.weaponLinks.particles.end() ) groups.insert( groups.end(), it->second.begin(), it->second.end() );
+		const impl::PropertyParticleGroup* best = nullptr;
+		float bestScore = 0.0f;
+		for ( const int32_t group : groups ) {
+			const auto found = ctx.properties.particleGroup.find( group );
+			if ( found == ctx.properties.particleGroup.end() ) continue;
+			const auto& g = found->second;
+			const bool bitmap = g.render == 5 && g.bitmap[0];
+			if ( !bitmap && g.render != 4 && g.render != 2 ) continue; // (pixels: too small to stand for it)
+			const float across = std::max( g.size, 2.0f * g.fixedScale + g.size );
+			const float score = across * ( bitmap ? 4.0f : 1.0f ) * ( 0.25f + g.color[3] / 255.0f );
+			if ( score > bestScore ) { bestScore = score; best = &g; }
+		}
+		if ( !best ) return false;
+		const auto& g = *best;
+		out.size = std::max( g.size, 2.0f * g.fixedScale + g.size ) * impl::darkToMeters;
+		const float alpha = g.color[3] > 0 ? g.color[3] / 255.0f : 1.0f;
+		if ( g.render == 5 && g.bitmap[0] ) {
+			out.image = "OBJ://" + limen::string::lowercase( limen::stl::string( g.bitmap, strnlen( g.bitmap, sizeof( g.bitmap ) ) ) ) + ".pcx#frames";
+			out.color = { 1, 1, 1, alpha };
+			return true;
+		}
+		// a disk of one colour: the game's palette's (SHOCKPAL), the engine's soft disk
+		static limen::stl::vector<uint8_t> palette;
+		if ( palette.empty() ) {
+			limen::stl::vector<uint8_t> buffer;
+			if ( limen::io::readAsBuffer( buffer, "PAL://shockpal.pcx" ) && buffer.size() >= 769 && buffer[buffer.size() - 769] == 0x0C ) palette.assign( buffer.end() - 768, buffer.end() );
+		}
+		const size_t at = (size_t) g.color[0] * 3;
+		out.color = palette.size() >= at + 3 ? pod::Vector4f{ palette[at] / 255.0f, palette[at + 1] / 255.0f, palette[at + 2] / 255.0f, alpha } : pod::Vector4f{ 1, 1, 1, alpha };
+		out.image = "effect://disk";
+		return true;
 	}
 	// a map's entry for the first of the line that has one, NULL none
 	template<typename T> const T* firstOf( const limen::stl::vector<int32_t>& line, const limen::stl::unordered_map<int32_t, T>& map ) {
@@ -77,9 +119,15 @@ namespace {
 		return corpses && !corpses->empty() ? corpses->front() : 0;
 	}
 	// its own name, else its archetype's
+	// its name as the game shows it (objshort.str, by its archetype's name: Electro Shock's "Laser rapier"), else its archetype's
 	limen::stl::string nameOf( const impl::DarkContext& ctx, int32_t id ) {
-		if ( auto it = ctx.archetypes.find( id ); it != ctx.archetypes.end() && !it->second.empty() ) return it->second;
-		return ctx.archetypeName( id );
+		limen::stl::string name;
+		if ( auto it = ctx.archetypes.find( id ); it != ctx.archetypes.end() && !it->second.empty() ) name = it->second;
+		else name = ctx.archetypeName( id );
+		auto key = limen::string::lowercase( name );
+		std::replace( key.begin(), key.end(), ' ', '_' );
+		if ( auto shown = ctx.shortNames.find( key ); shown != ctx.shortNames.end() && !shown->second.empty() ) return shown->second;
+		return name;
 	}
 	int32_t stackOf( const impl::DarkContext& ctx, int32_t id ) {
 		int32_t count = 1;
@@ -120,8 +168,9 @@ void impl::bindWeapon( impl::DarkContext& ctx, int32_t objectID, ext::lgs::DarkO
 	::indexLinks( ctx );
 	const auto line = ::lineOf( ctx, objectID );
 	const auto& w = ctx.weaponLinks;
-	// what can be hurt: its hit points (an AI's: creatures, robots, turrets, cameras), what it takes of each kind (its vulnerability's "damage" receptrons)
-	if ( int32_t points = 0; !object.ai.empty() && ctx.findInheritedProperty( objectID, ctx.properties.hitPoints, points ) && points > 0 ) {
+	// what can be hurt: its hit points (an AI's: creatures, robots, turrets, cameras; or what leaves something as it dies: an annelid egg its gore, a
+	// barrel its blast), what it takes of each kind (its vulnerability's "damage" receptrons)
+	if ( int32_t points = 0; ( !object.ai.empty() || ::firstOf( line, w.corpses ) ) && ctx.findInheritedProperty( objectID, ctx.properties.hitPoints, points ) && points > 0 ) {
 		auto& vitals = object.vitals.emplace();
 		vitals.health = (float) points;
 		// along its whole line, the nearest's of each kind (its own, then its archetypes' and metaproperties': Stasis Vulnerability has none of damage)
@@ -175,6 +224,29 @@ void impl::bindWeapon( impl::DarkContext& ctx, int32_t objectID, ext::lgs::DarkO
 	}
 	if ( swung && !gunned ) {
 		weapon.melee = true;
+		// its arm in hand: its limb model (the wrench's wrench_h), else the melee arm's own (shkmelab.cpp's armsw2), at the eye as the game's arm is
+		limen::stl::string limb;
+		if ( !ctx.findInheritedProperty( objectID, ctx.properties.limbModel, limb ) || limb.empty() ) limb = "armsw2";
+		if ( weapon.hand.empty() ) weapon.hand = "OBJ://" + limen::string::lowercase( limb ) + ".bin";
+		// where the arm is from the eye and how it is turned: its ready schema's archetype's MotPlyrLimbOff (mschutil.cpp, plyrvmot.cpp BaseMotion: the eye's
+		// place and turn, then these in its axes). Turned in the game's axes, made ours: each of its turns about the axis ours swaps it to, the other way
+		const int32_t schema = ctx.motions.schema( impl::actorOfCreature( 1 ), "PlyrMelee 0" );
+		if ( schema >= 0 && schema < (int32_t) ctx.motions.archetypes.size() ) {
+			const int32_t named = ctx.motions.archetypes[schema];
+			const limen::stl::string archetype = named >= 0 && named < (int32_t) ctx.motions.named.size() ? ctx.motions.named[named] : "";
+			impl::PropertyLimbOffsets offsets{};
+			for ( const auto& [ id, name ] : ctx.archetypes ) {
+				if ( archetype.empty() || limen::string::lowercase( name ) != archetype || !ctx.findInheritedProperty( id, ctx.properties.limbOffsets, offsets ) ) continue;
+				weapon.offset = pod::Vector3f{ -offsets.position[1], offsets.position[2], offsets.position[0] } * impl::darkToMeters; // (forward, left, up)
+				const float rad = 3.14159265358979f / 180.0f;
+				weapon.turn = limen::quaternion::multiply( limen::quaternion::multiply(
+					limen::quaternion::axisAngle( pod::Vector3f{ 0, 1, 0 }, -offsets.degrees[2] * rad ),
+					limen::quaternion::axisAngle( pod::Vector3f{ 0, 0, 1 }, -offsets.degrees[1] * rad ) ),
+					limen::quaternion::axisAngle( pod::Vector3f{ 1, 0, 0 }, -offsets.degrees[0] * rad ) );
+				LIMEN_MSG_DEBUG_IN( Asset, "{}: its arm {} from the eye {} {} {}, turned {} {} {} (its schema's {})", objectID, weapon.hand, weapon.offset.x, weapon.offset.y, weapon.offset.z, offsets.degrees[0], offsets.degrees[1], offsets.degrees[2], archetype );
+				break;
+			}
+		}
 		weapon.damage = ::intensityOf( ctx, objectID );
 		object.weapon = std::move( weapon );
 		return;
@@ -233,7 +305,8 @@ void impl::bindWeapon( impl::DarkContext& ctx, int32_t objectID, ext::lgs::DarkO
 		// setting's; a bullet, which is neither, strikes where it is aimed
 		limen::stl::string shape;
 		ext::lgs::BinInfo seen;
-		const bool shown = ctx.findInheritedProperty( fired->destId, ctx.modelNames, shape ) && !shape.empty() && ext::lgs::binInfo( "OBJ://" + limen::string::lowercase( shape ) + ".bin", seen );
+		::Particles particles;
+		const bool shown = ( ctx.findInheritedProperty( fired->destId, ctx.modelNames, shape ) && !shape.empty() && limen::string::lowercase( shape ) != "fx_particle" && ext::lgs::binInfo( "OBJ://" + limen::string::lowercase( shape ) + ".bin", seen ) ) || ::particlesOf( ctx, fired->destId, particles );
 		if ( shown || ::corpseOf( ctx, fired->destId ) ) {
 			pod::Vector3f velocity = {};
 			ctx.findInheritedProperty( fired->destId, ctx.properties.initialVelocity, velocity );
@@ -273,11 +346,22 @@ limen::stl::string impl::projectileDescription( impl::DarkContext& ctx, int32_t 
 	limen::description::Builder b;
 	b.name( ::nameOf( ctx, id ) );
 	// its model, as the game draws it; its nose (the game's +x, as its hand models': classes.cpp) where it flies, ahead of the eye that sends it
+	// (fx_particle, the game's model of what is drawn as particles, is no file)
 	limen::stl::string model;
-	if ( ctx.findInheritedProperty( id, ctx.modelNames, model ) && !model.empty() ) {
+	ext::lgs::BinInfo modelled;
+	if ( ctx.findInheritedProperty( id, ctx.modelNames, model ) && !model.empty() && limen::string::lowercase( model ) != "fx_particle" && ext::lgs::binInfo( "OBJ://" + limen::string::lowercase( model ) + ".bin", modelled ) ) {
 		const auto file = "OBJ://" + limen::string::lowercase( model ) + ".bin";
 		b.asset( file ).set( "graph.key", file );
 		b.orientation( limen::quaternion::axisAngle( pod::Vector3f{ 0, 1, 0 }, -1.5707963f ) );
+	}
+	// its particles, as one picture on it as it flies (an EMP shot's, a fusion shot's: their model is none, the game's fx_particle)
+	::Particles particles;
+	if ( ::particlesOf( ctx, id, particles ) ) {
+		b.behavior( "SpriteBehavior" );
+		b.set( "sprite.image", particles.image );
+		b.set( "sprite.size", particles.size );
+		b.set( "sprite.color", particles.color );
+		b.set( "sprite.fps", 10.0f );
 	}
 	// a sphere of its radius (PhysDims), its mass, its gravity's share (PhysAttr, hundredths), its bounce (elasticity) where it bounces
 	impl::PropertyPhysDims dims{};
@@ -333,6 +417,24 @@ limen::stl::string impl::corpseDescription( impl::DarkContext& ctx, int32_t id )
 	model = limen::string::lowercase( model );
 	limen::description::Builder b;
 	b.name( ::nameOf( ctx, id ) );
+	// a cloud of particles (an annelid egg's yellow gas, fx_particle): a puff of its picture, its colour, a second and a half, what its stimulus hurts
+	if ( ::Particles particles; model == "fx_particle" && ::particlesOf( ctx, id, particles ) ) {
+		float radius = 0.0f;
+		const float damage = ::intensityOf( ctx, id, &radius );
+		b.behavior( "ExplosiveBehavior" );
+		b.set( "explosive.damage", damage );
+		if ( const uint32_t kind = ::hurtsOf( ctx, id ) ) b.set( "explosive.kind", kind );
+		b.set( "explosive.radius", std::max( radius * impl::darkToMeters, 1.0f ) );
+		b.set( "explosive.fuse", std::max( 0.01f, delay ) );
+		b.set( "explosive.gone", true );
+		b.set( "explosive.flash", 0.0f );
+		b.set( "explosive.sprite.image", particles.image );
+		b.set( "explosive.sprite.size", std::max( particles.size * 8.0f, 1.0f ) );
+		b.set( "explosive.sprite.seconds", 1.5f );
+		b.set( "explosive.sprite.color", particles.color );
+		if ( limen::stl::string tags; ctx.findInheritedProperty( id, ctx.properties.classTag, tags ) && !tags.empty() ) b.set( "explosive.sound", "tags:" + tags + ", Event Create" );
+		return ext::json::encode( limen::description::toJson( b.build() ) );
+	}
 	// a bitmap animation (an explosion): it goes off as it is made, its frames over its seconds (16 texels a foot, as its scale tweq grows it: objshape.cpp),
 	// its sound, its stimulus' damage; then it is gone
 	size_t frames = 0;
