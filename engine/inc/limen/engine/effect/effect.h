@@ -16,7 +16,7 @@ namespace limen {
 			float texel = 0.0f; // metres a texel of its picture is (Source's sprite scale), when it has no size
 			float roll = 0.0f; // radians about its facing
 			pod::Vector4f color = { 1, 1, 1, 1 };
-			float seconds = 1.0f; // how long it shows; its frames go by over it, its last quarter fades (one held: none of it)
+			float seconds = 1.0f; // how long it shows; its frames go by over it, its last quarter fades (one held: none of it); 0 the next frame only (one given each tick)
 			float fps = 0.0f; // one held: frames a second, round and round; 0 its first
 			uint8_t blend = 0; // limen::renderer::WorldSprite::Blend: over what is behind by its alpha, added to it (fire, light), or darkening it (a bullet's hole)
 			bool depth = true; // hidden behind what is in front of it

@@ -46,6 +46,7 @@ local function muzzle( eye )
 	return eye.position + axes.forward * 0.45 + axes.right * 0.14 - axes.up * 0.12
 end
 -- its beam, from the gun along the eye and bending to `to` (where it holds what lags behind the aim): short streaks along the curve, drawn anew each tick
+-- for that frame only (0 s: ones that outlived it fanned out behind the aim as it turned)
 local function beam( eye, to, distance )
 	local from = muzzle( eye )
 	local bend = eye.position + eye:axes().forward * ( distance * 0.6 )
@@ -55,11 +56,11 @@ local function beam( eye, to, distance )
 		local t = i / pieces
 		local a, b = from + ( bend - from ) * t, bend + ( to - bend ) * t
 		local point = a + ( b - a ) * t
-		effect.streak( last, point, looks.beam, 0.05, 0.04, colour )
+		effect.streak( last, point, looks.beam, 0.05, 0, colour )
 		last = point
 	end
-	if not effect.view( looks.glow, ent, 0.12, 0.04, "additive" ) then effect.add( looks.glow, from, 0.12, 0.04, "additive" ) end -- (on its gun as its view is drawn)
-	effect.add( looks.glow, to, 0.3, 0.04, "additive" )
+	if not effect.view( looks.glow, ent, 0.12, 0, "additive" ) then effect.add( looks.glow, from, 0.12, 0, "additive" ) end -- (on its gun as its view is drawn)
+	effect.add( looks.glow, to, 0.3, 0, "additive" )
 end
 -- what it holds let go of, falling again (frozen: where it is)
 local function letGo( holder, freeze )

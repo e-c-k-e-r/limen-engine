@@ -183,8 +183,8 @@ ent:bind( "tick", function( self )
 			held.error = ( 1 - dt ) * held.error + dt * ( target - centre ):norm()
 			if held.error > 12 * UNIT then release( holder, nil, false ) play( holder, sounds.drop, 0.22 ) inventory.animate( ent, "fire" ) return end
 		end
-		glow( looks.core, muzzle( eye ), 0.05 + math.random() * 0.01, 0.04 )
-		glow( looks.flare, muzzle( eye ), 0.03 + math.random() * 0.01, 0.04 )
+		glow( looks.core, muzzle( eye ), 0.05 + math.random() * 0.01, 0 )
+		glow( looks.flare, muzzle( eye ), 0.03 + math.random() * 0.01, 0 )
 		return
 	end
 
@@ -233,5 +233,5 @@ ent:bind( "tick", function( self )
 	end
 	-- ready: something it may take hold of is before it, its core glows
 	local prop, depth = aimed( holder, eye, reach.hold )
-	if prop and carriable( prop ) then glow( looks.core, muzzle( eye ), 0.03 + math.random() * 0.008, 0.04 ) end
+	if prop and carriable( prop ) then glow( looks.core, muzzle( eye ), 0.03 + math.random() * 0.008, 0 ) end
 end )

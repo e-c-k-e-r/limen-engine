@@ -80,7 +80,7 @@ namespace {
 
 void limen::effect::add( const Sprite& sprite ) {
 	::own();
-	if ( sprite.image.empty() || sprite.seconds <= 0.0f || ( sprite.size <= 0.0f && sprite.texel <= 0.0f ) ) return;
+	if ( sprite.image.empty() || sprite.seconds < 0.0f || ( sprite.size <= 0.0f && sprite.texel <= 0.0f ) ) return; // (0: the next frame only)
 	// a decal over the most: the oldest goes
 	if ( limen::vector::dot( sprite.normal, sprite.normal ) > 0.0f ) {
 		size_t decals = 0, oldest = ::shown.size();
@@ -95,7 +95,7 @@ void limen::effect::add( const Sprite& sprite ) {
 }
 void limen::effect::streak( const pod::Vector3f& from, const pod::Vector3f& to, const limen::stl::string& image, float width, const pod::Vector4f& color, float seconds ) {
 	::own();
-	if ( image.empty() || seconds <= 0.0f ) return;
+	if ( image.empty() || seconds < 0.0f ) return; // (0: the next frame only)
 	Shown s;
 	s.sprite.image = image; s.sprite.at = from; s.sprite.size = width; s.sprite.color = color; s.sprite.seconds = seconds; s.sprite.blend = limen::renderer::WorldSprite::ADDITIVE;
 	s.streak = true; s.to = to;
@@ -119,7 +119,7 @@ void limen::effect::draw( float dt ) {
 	::own();
 	if ( ::shown.empty() && ::scene == 0 ) return;
 	for ( auto& s : ::shown ) if ( s.drawn ) s.age += dt; // (each is drawn a frame at least: a long frame does not lose a muzzle's flash)
-	::shown.erase( std::remove_if( ::shown.begin(), ::shown.end(), []( const Shown& s ) { return s.age >= s.sprite.seconds; } ), ::shown.end() );
+	::shown.erase( std::remove_if( ::shown.begin(), ::shown.end(), []( const Shown& s ) { return s.drawn && s.age >= s.sprite.seconds; } ), ::shown.end() ); // (one of 0 s: once drawn)
 	if ( limen::scene::scenes.empty() ) return;
 	auto& scene = limen::scene::current();
 	auto& camera = scene.getCamera( scene.getController() );
