@@ -22,6 +22,7 @@
 
 LIMEN_BEHAVIOR_REGISTER_CPP(limen::ItemBehavior)
 LIMEN_BEHAVIOR_TRAITS_CPP(limen::ItemBehavior, ticks = true, renders = false, thread = "")
+#include <limen/engine/editor/editor.h>
 #define this (&self)
 
 namespace {
@@ -54,6 +55,18 @@ namespace {
 			}
 		} else if ( const auto* origin = limen::description::originOf( self ); origin && origin->description && origin->description->graphed() ) done = false; // (its graph is still loading)
 		return done;
+	}
+	// its graph's pictures all made textures (what is drawn before them is the checkerboard where they will be)
+	bool textured( limen::Object& view ) {
+		if ( !limen::graph::instanceOf( view ) ) return false;
+		const auto& model = limen::graph::modelOf( view );
+		auto& resources = limen::graph::ofHolder<limen::graph::Resources>( view );
+		std::lock_guard<std::mutex> lock( *resources.mutex );
+		for ( const auto& name : model.images ) {
+			const auto found = resources.images.map.find( name );
+			if ( found == resources.images.map.end() || !found->second.texture ) return false;
+		}
+		return true;
 	}
 	// its body out of collisions and frozen, or back as it was; false while it is still to come
 	bool bodily( limen::Object& self, State& m, bool out ) {
@@ -137,7 +150,8 @@ const limen::stl::string& limen::ItemBehavior::kindOf( limen::Object& self ) {
 
 void limen::ItemBehavior::view( limen::Object& self, limen::Object* holder ) {
 	auto& m = this->getComponent<State>();
-	if ( auto* had = m.run.view ? limen::Entity::find( m.run.view ) : nullptr ) had->as<limen::Object>().queueDeletion();
+	// the last hidden now, not as it goes (frames on, its pictures already let go of: the checkerboard)
+	if ( auto* had = m.run.view ? limen::Entity::find( m.run.view ) : nullptr ) { ::drawn( had->as<limen::Object>(), true ); had->as<limen::Object>().queueDeletion(); }
 	m.run.view = 0;
 	m.run.pending.clear();
 	m.run.cues.clear();
@@ -155,6 +169,9 @@ void limen::ItemBehavior::view( limen::Object& self, limen::Object* holder ) {
 	transform.orientation = m.view.orientation;
 	entity.initialize();
 	m.run.view = entity.uid();
+	m.run.viewHidden = false;
+	m.run.viewSince = limen::time::current;
+	m.run.viewTextured = false;
 	self.wake();
 }
 limen::stl::string limen::inventory::sound( limen::Object& item, limen::Entity& holder, const limen::stl::string& ref ) {
@@ -277,10 +294,18 @@ void limen::ItemBehavior::tick( limen::Object& self ) {
 			}
 		}
 		::sway( self, m, view->as<limen::Object>() );
+		// seen from the player's eye only: hidden while the editor's looks, and until its pictures are in (a second at most: one that never comes), in
+		// by the tick before: the scene's images are given to the renderer once a frame, and a picture a loader made after that went is the missing
+		// one (the checkerboard) to the frame that first draws it (seen at a high frame rate, where a tick follows a loader's work sooner)
+		const bool textured = ::textured( view->as<limen::Object>() );
+		const bool waiting = !( textured && m.run.viewTextured ) && limen::time::current - m.run.viewSince < 1.0;
+		m.run.viewTextured = textured;
+		if ( const bool unseen = limen::editor::editing() || waiting; unseen != m.run.viewHidden && ::drawn( view->as<limen::Object>(), unseen ) ) m.run.viewHidden = unseen;
 		settle( self );
 		return;
 	}
-	if ( settle( self ) && !usable ) this->sleepAt( limen::scene::SLEEP_MOVER, token );
+	// (in hand it stays awake: its weapon reads its triggers each tick, one with no view as much as one with: System Shock 2's melee weapons)
+	if ( settle( self ) && !usable && !m.run.hand ) this->sleepAt( limen::scene::SLEEP_MOVER, token );
 }
 static limen::init::Registration ItemBehaviorSleeper( []{ limen::scene::registerSleeper( &limen::ItemBehavior::tick, limen::scene::SLEEP_MOVER ); } );
 void limen::ItemBehavior::render( limen::Object& self ) {}

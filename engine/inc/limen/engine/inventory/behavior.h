@@ -59,6 +59,9 @@ namespace limen {
 				bool categorized = false;
 				float reach = 0.0f; // how far its body reached from its middle as it was stowed (what is let out is clear of the eye by it)
 				size_t view = 0; // its view model's entity, while in the player's hand
+				bool viewHidden = false; // its view hidden: the editor's eye is not the player's, or its pictures are still to come
+				double viewSince = 0.0; // when its view was made
+				bool viewTextured = false; // its view's pictures were all made by its last tick (so the scene's images a frame takes hold them)
 				bool attack = false; // its holder's attack held as it last ticked (a use is a press)
 				limen::stl::string pending; // what its view is to play once its model is in
 				limen::stl::vector<std::pair<double, limen::stl::string>> cues; // its playing clip's sounds still to come, by when
