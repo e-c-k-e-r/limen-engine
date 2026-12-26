@@ -683,7 +683,7 @@ limen::stl::string limen::pack::stripFolder( const limen::stl::string& folder, u
 		if ( listed.starts_with( "cache/" ) || listed.starts_with( "configs/" ) ) continue;
 		const auto file = base + listed;
 		const auto extension = limen::string::lowercase( limen::io::extension( listed, -1 ) );
-		if ( extension == "pack" ) {
+		if ( extension == LIMEN_PACK_EXTENSION ) {
 			const size_t size = limen::vfs::size( file );
 			limen::stl::string why;
 			const size_t left = limen::pack::strip( file, targets, &why );
@@ -772,7 +772,7 @@ namespace {
 	// a load asks for them (a view's clips, not the prop the export was made as), the pack stands in where it is not (the Dreamcast)
 	constexpr int COMMON_PRIORITY = 5;
 }
-limen::stl::string limen::pack::commonOf( const limen::stl::string& addon ) { return "addons://" + addon + "/common.pack"; }
+limen::stl::string limen::pack::commonOf( const limen::stl::string& addon ) { return "addons://" + addon + "/common" LIMEN_PACK_SUFFIX; }
 bool limen::pack::commonMounted( const limen::stl::string& addon ) {
 	std::lock_guard<std::mutex> lock( ::commonsMutex );
 	return ::commons.count( addon ) > 0;
@@ -817,7 +817,7 @@ limen::stl::vector<limen::stl::string> limen::pack::mountAddons() {
 		if ( slash != limen::stl::string::npos ) {
 			const auto folder = file.substr( 0, slash );
 			if ( std::find( folders.begin(), folders.end(), folder ) == folders.end() ) folders.emplace_back( folder );
-		} else if ( file.ends_with( ".pack" ) ) packs.emplace_back( file );
+		} else if ( file.ends_with( LIMEN_PACK_SUFFIX ) ) packs.emplace_back( file );
 	}
 	names = folders;
 	names.insert( names.end(), packs.begin(), packs.end() );
@@ -825,7 +825,7 @@ limen::stl::vector<limen::stl::string> limen::pack::mountAddons() {
 
 	int priority = 300;
 	for ( const auto& name : names ) {
-		if ( name.ends_with( ".pack" ) ) {
+		if ( name.ends_with( LIMEN_PACK_SUFFIX ) ) {
 			auto reader = std::make_shared<Reader>();
 			if ( !reader->open( "addons://" + name ) ) { LIMEN_MSG_ERROR( "addon {} is not mounted: {}", name, reader->why ); continue; }
 			mountRoot( reader, priority++ );
@@ -888,9 +888,9 @@ namespace {
 		}
 	}
 	pod::Mount* resolveContainer( const limen::stl::string& prefix, const limen::stl::string& relative ) {
-		const size_t at = relative.find( ".pack/" ); // `world.pack` alone is the file
+		const size_t at = relative.find( LIMEN_PACK_SUFFIX "/" ); // `world.pack` alone is the file
 		if ( at == limen::stl::string::npos ) return NULL;
-		auto* container = containerAt( limen::io::normalize( prefix + relative.substr( 0, at + 5 ) ) );
+		auto* container = containerAt( limen::io::normalize( prefix + relative.substr( 0, at + LIMEN_PACK_SUFFIX_SIZE ) ) );
 		return container && container->reader ? &container->mount : NULL;
 	}
 	static limen::init::Registration Containers( []{ limen::vfs::container = ::resolveContainer; } );
@@ -921,7 +921,7 @@ bool limen::pack::manifestOf( const limen::stl::string& uri, Manifest& manifest 
 	manifest = Manifest{};
 	limen::stl::vector<uint8_t> bytes;
 	Format format = Format::JSON;
-	if ( const auto reader = limen::string::lowercase( limen::io::extension( uri, -1 ) ) == "pack" ? containerOf( uri ) : NULL ) {
+	if ( const auto reader = limen::string::lowercase( limen::io::extension( uri, -1 ) ) == LIMEN_PACK_EXTENSION ? containerOf( uri ) : NULL ) {
 		const auto* entry = reader->find( "pack.json" );
 		if ( !entry || !reader->read( *entry, bytes ) ) return false;
 		format = (Format) entry->format;
@@ -960,9 +960,9 @@ limen::stl::string limen::pack::ofScene( const limen::stl::string& name, const l
 	if ( packed && !from.empty() ) return from;
 	if ( !map.empty() && ( limen::vfs::layoutOf( map ).empty() || ::collapsed( map ).starts_with( ::collapsed( folder ) ) ) ) return limen::asset::exportOf( map, packed );
 	auto base = limen::string::lowercase( name );
-	if ( base.ends_with( ".pack" ) ) base.resize( base.size() - 5 );
+	if ( base.ends_with( LIMEN_PACK_SUFFIX ) ) base.resize( base.size() - LIMEN_PACK_SUFFIX_SIZE );
 	if ( base.empty() ) return "";
-	return limen::io::normalize( "scene://" + base + ( packed ? ".pack" : "/graph.json" ) );
+	return limen::io::normalize( "scene://" + base + ( packed ? LIMEN_PACK_SUFFIX : "/graph.json" ) );
 }
 limen::stl::vector<uint8_t> limen::pack::bytesOf( const Manifest& manifest ) {
 	limen::stl::writer w;
@@ -1047,13 +1047,13 @@ namespace {
 			return out.str();
 		}
 		if ( arguments.size() >= 2 && arguments[0] == "unpack" ) {
-			const auto folder = arguments.size() > 2 ? arguments[2] : arguments[1].substr( 0, arguments[1].size() - ( limen::string::lowercase( arguments[1] ).ends_with( ".pack" ) ? 5 : 0 ) );
+			const auto folder = arguments.size() > 2 ? arguments[2] : arguments[1].substr( 0, arguments[1].size() - ( limen::string::lowercase( arguments[1] ).ends_with( LIMEN_PACK_SUFFIX ) ? LIMEN_PACK_SUFFIX_SIZE : 0 ) );
 			const size_t written = limen::pack::unpack( arguments[1], folder );
 			return FMT_FORMAT( "{}: {} files", folder, written );
 		}
 		if ( arguments.size() >= 2 && arguments[0] == "strip" ) {
 			const uint32_t targets = arguments.size() > 2 && arguments[2] != "dreamcast" ? 0 : limen::pack::targets::DREAMCAST;
-			if ( limen::string::lowercase( limen::io::extension( arguments[1], -1 ) ) != "pack" ) return limen::pack::stripFolder( arguments[1], targets );
+			if ( limen::string::lowercase( limen::io::extension( arguments[1], -1 ) ) != LIMEN_PACK_EXTENSION ) return limen::pack::stripFolder( arguments[1], targets );
 			limen::stl::string why;
 			const size_t left = limen::pack::strip( arguments[1], targets, &why );
 			return why.empty() ? FMT_FORMAT( "{}: {} entries left out", arguments[1], left ) : FMT_FORMAT( "{}: {}", arguments[1], why );

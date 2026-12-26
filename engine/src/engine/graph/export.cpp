@@ -15,7 +15,7 @@ limen::stl::vector<limen::stl::string> limen::graph::sourcesOf( limen::Object& e
 	for ( const auto* link : origin->description->chain() ) for ( const auto& asset : link->assets ) {
 		const auto& uri = asset.uri;
 		const auto extension = limen::string::lowercase( limen::io::extension( uri, -1 ) );
-		if ( extension == "pack" || limen::io::filename( uri ).starts_with( "graph." ) ) continue; // already an export
+		if ( extension == LIMEN_PACK_EXTENSION || limen::io::filename( uri ).starts_with( "graph." ) ) continue; // already an export
 		const auto* loader = limen::asset::loaderOf( uri );
 		if ( !loader || loader->type != limen::asset::Type::GRAPH ) continue;
 		if ( std::find( sources.begin(), sources.end(), uri ) == sources.end() ) sources.emplace_back( uri );
@@ -29,7 +29,7 @@ limen::stl::vector<limen::stl::string> limen::graph::exportsOf( limen::Object& e
 	if ( !origin || !origin->description ) return exports;
 	for ( const auto* link : origin->description->chain() ) for ( const auto& asset : link->assets ) {
 		const auto& uri = asset.uri;
-		if ( limen::string::lowercase( limen::io::extension( uri, -1 ) ) != "pack" && !limen::io::filename( uri ).starts_with( "graph." ) ) continue;
+		if ( limen::string::lowercase( limen::io::extension( uri, -1 ) ) != LIMEN_PACK_EXTENSION && !limen::io::filename( uri ).starts_with( "graph." ) ) continue;
 		if ( std::find( exports.begin(), exports.end(), uri ) == exports.end() ) exports.emplace_back( uri );
 	}
 	return exports;

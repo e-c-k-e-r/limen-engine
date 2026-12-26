@@ -74,7 +74,7 @@ namespace limen::editor::internal {
 			if ( !list.empty() ) source = list.front();
 		}
 		limen::stl::string name = scene.hasComponent<limen::SceneBehavior::State>() ? scene.getComponent<limen::SceneBehavior::State>().name : limen::stl::string( "" );
-		if ( limen::string::lowercase( name ).ends_with( ".pack" ) ) name.resize( name.size() - 5 );
+		if ( limen::string::lowercase( name ).ends_with( LIMEN_PACK_SUFFIX ) ) name.resize( name.size() - LIMEN_PACK_SUFFIX_SIZE );
 		if ( source.empty() && !packed ) return "not exported: a scene with no map is its own folder (Save writes it)";
 		const auto file = limen::pack::ofScene( name, folder, source, packed, ::packOf() );
 		if ( file.empty() ) return "not exported: the scene has no name";
@@ -119,7 +119,7 @@ namespace limen::editor::internal {
 		// the map into the pack: exported from its source when it is loadable here, else its existing export copied
 		const auto embedMap = [&]{
 			const auto extension = limen::string::lowercase( limen::io::extension( source, -1 ) );
-			const bool exported = extension == "pack" || limen::io::filename( source ).starts_with( "graph." );
+			const bool exported = extension == LIMEN_PACK_EXTENSION || limen::io::filename( source ).starts_with( "graph." );
 			const auto* loader = limen::asset::loaderOf( source );
 			if ( !exported && loader && limen::vfs::priorityOf( source ) != INT_MIN ) {
 				const auto with = ::exporterTo( exporter, false, packed ? into : limen::stl::string(), limen::asset::exportOf( source, true ) );
@@ -139,8 +139,8 @@ namespace limen::editor::internal {
 				}
 			} else if ( const auto from = ::directoryOf( source ); packed || from != out ) {
 				// an existing export: its files, from its folder or pack (the pack a graph in one is read from: the scene's own, loaded from it)
-				const auto inPackAt = source.find( ".pack/" );
-				const auto packFile = extension == "pack" ? source : inPackAt != limen::stl::string::npos ? source.substr( 0, inPackAt + 5 ) : limen::stl::string();
+				const auto inPackAt = source.find( LIMEN_PACK_SUFFIX "/" );
+				const auto packFile = extension == LIMEN_PACK_EXTENSION ? source : inPackAt != limen::stl::string::npos ? source.substr( 0, inPackAt + LIMEN_PACK_SUFFIX_SIZE ) : limen::stl::string();
 				if ( !packFile.empty() ) {
 					const auto reader = limen::pack::containerOf( packFile );
 					limen::stl::vector<uint8_t> bytes;
@@ -202,10 +202,10 @@ namespace limen::editor::internal {
 			if ( !source.empty() && at == mapSource ) { if ( !from.empty() ) mapUsers.insert( from ); return; }
 			if ( !::inPack( at ).empty() || ( !packed && at.starts_with( ::directoryOf( file ) ) ) ) return;
 			if ( at.find( "%i" ) != limen::stl::string::npos ) { for ( const auto& page : ::pagesOf( at ) ) reference( page, from, false ); return; }
-			if ( const auto in = at.find( ".pack/" ); in != limen::stl::string::npos ) { at.resize( in + 5 ); description = false; } // an exported prefab's description
+			if ( const auto in = at.find( LIMEN_PACK_SUFFIX "/" ); in != limen::stl::string::npos ) { at.resize( in + LIMEN_PACK_SUFFIX_SIZE ); description = false; } // an exported prefab's description
 			if ( !limen::vfs::exists( at ) ) return;
 			const auto* loader = limen::asset::loaderOf( at );
-			const bool model = part.empty() && loader && loader->type == limen::asset::Type::GRAPH && !limen::io::filename( at ).starts_with( "graph." ) && limen::string::lowercase( limen::io::extension( at, -1 ) ) != "pack";
+			const bool model = part.empty() && loader && loader->type == limen::asset::Type::GRAPH && !limen::io::filename( at ).starts_with( "graph." ) && limen::string::lowercase( limen::io::extension( at, -1 ) ) != LIMEN_PACK_EXTENSION;
 			if ( !part.empty() ) at += part, description = false;
 			auto& list = !inFolder( at ) ? uses : model ? ownModels : files;
 			if ( std::find( list.begin(), list.end(), at ) == list.end() ) list.emplace_back( at );
@@ -499,7 +499,7 @@ namespace limen::editor::internal {
 		const auto name = !prefab.name.empty() ? prefab.name : chosen->name();
 		if ( !name.empty() ) { stem = name; for ( auto& c : stem ) c = std::isalnum( (unsigned char) c ) || c == '-' ? (char) std::tolower( (unsigned char) c ) : '_'; }
 		limen::pack::Writer writer;
-		const auto file = folder + stem + ".pack";
+		const auto file = folder + stem + LIMEN_PACK_SUFFIX;
 		prefab.source = file + "/" + stem + ".json"; // its children resolve relative to this
 		writer.add( stem + ".json", limen::description::toStream( prefab ), limen::pack::Format::NATIVE, limen::pack::Compression::NONE, "", limen::pack::flags::PREFAB );
 		limen::pack::Manifest manifest;

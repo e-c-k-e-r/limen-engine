@@ -115,6 +115,14 @@
 
 #define LIMEN_IO_ROOT "data://"
 
+// a pack's file extension, lowercase and without its dot (limen::pack): what the packs the engine writes are named, and what it reads a file as a
+// pack by. The Makefile's PACK_EXTENSION sets it, and the disc staging's name of the add-ons' common packs; packs already written keep their names
+#ifndef LIMEN_PACK_EXTENSION
+	#define LIMEN_PACK_EXTENSION "pack"
+#endif
+#define LIMEN_PACK_SUFFIX "." LIMEN_PACK_EXTENSION
+#define LIMEN_PACK_SUFFIX_SIZE ( sizeof( LIMEN_PACK_SUFFIX ) - 1 )
+
 #include "macros.h"
 #include "simd.h"
 #include "helpers.inl"

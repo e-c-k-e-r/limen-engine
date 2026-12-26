@@ -234,7 +234,7 @@ namespace limen::editor::internal {
 				if ( key.find( "://" ) == limen::stl::string::npos ) {
 					auto name = key;
 					for ( auto& c : name ) if ( !std::isalnum( (unsigned char) c ) && c != '_' && c != '-' ) c = '_';
-					path = FMT_FORMAT( "./materials/{}/{}.pack", stem, name );
+					path = FMT_FORMAT( "./materials/{}/{}" LIMEN_PACK_SUFFIX, stem, name );
 					const auto found = resources.materials.map.find( key );
 					if ( found == resources.materials.map.end() ) return materials[key] = -1;
 					const auto& material = found->second;

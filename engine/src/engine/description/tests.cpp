@@ -37,13 +37,13 @@ namespace {
 TEST(Description_ItsBytesReadTheSameWhereverTheyAre, {
 	const auto json = parse( R"({ "name": "Moved", "assets": [ "./model.glb", "mdl://shared/thing.glb" ] })" );
 	const auto bytes = limen::description::streamOf( json, "data://scenes/a/scene.json" );
-	const auto relocated = limen::description::fromStream( bytes, nullptr, "scene://b.pack/scene.json" );
+	const auto relocated = limen::description::fromStream( bytes, nullptr, "scene://b" LIMEN_PACK_SUFFIX "/scene.json" );
 	EXPECT_EQ( relocated.assets.size(), (size_t) 2 );
 	if ( relocated.assets.size() == 2 ) {
-		EXPECT_TRUE( relocated.assets[0].uri == "scene://b.pack/model.glb" );
+		EXPECT_TRUE( relocated.assets[0].uri == "scene://b" LIMEN_PACK_SUFFIX "/model.glb" );
 		EXPECT_TRUE( relocated.assets[1].uri == "mdl://shared/thing.glb" );
 	}
-	EXPECT_TRUE( relocated.source == "scene://b.pack/scene.json" );
+	EXPECT_TRUE( relocated.source == "scene://b" LIMEN_PACK_SUFFIX "/scene.json" );
 })
 // a file's JSON, its bytes and a code-built description produce the same bytes (`test Description`)
 TEST(Description_JsonStreamAndCodeMakeTheSameBytes, {

@@ -528,7 +528,7 @@ const limen::description::Description* limen::description::Description::delta( c
 namespace {
 	// what an import of a file reads: a pack's root description, else the file
 	limen::stl::string importOf( const limen::stl::string& filename ) {
-		if ( limen::string::lowercase( limen::io::extension( filename, -1 ) ) != "pack" ) return filename;
+		if ( limen::string::lowercase( limen::io::extension( filename, -1 ) ) != LIMEN_PACK_EXTENSION ) return filename;
 		const auto packed = limen::pack::rootOf( filename );
 		return packed.empty() ? filename : packed;
 	}

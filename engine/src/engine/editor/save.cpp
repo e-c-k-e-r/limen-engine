@@ -161,7 +161,7 @@ namespace limen::editor::internal {
 		{
 			const auto imported = [&]( const ext::json::Value& name ) {
 				auto uri = limen::io::resolveURI( name.as<limen::stl::string>( "" ), folder );
-				if ( limen::string::lowercase( limen::io::extension( uri, -1 ) ) == "pack" ) if ( const auto root = limen::pack::rootOf( uri ); !root.empty() ) uri = root;
+				if ( limen::string::lowercase( limen::io::extension( uri, -1 ) ) == LIMEN_PACK_EXTENSION ) if ( const auto root = limen::pack::rootOf( uri ); !root.empty() ) uri = root;
 				return uri;
 			};
 			limen::stl::vector<limen::stl::string> textImports, jsonImports;

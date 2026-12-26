@@ -117,7 +117,7 @@ limen::stl::vector<pod::Game> limen::game::list() {
 	}
 	// scene packs, scenes/<name>.pack, by their manifests
 	limen::stl::vector<limen::stl::string> packs;
-	for ( const auto& listed : limen::vfs::list( "scene://", ".pack" ) ) {
+	for ( const auto& listed : limen::vfs::list( "scene://", LIMEN_PACK_SUFFIX ) ) {
 		const auto file = limen::io::filename( listed );
 		if ( listed != file || file.starts_with( "zz_" ) || std::find( packs.begin(), packs.end(), file ) != packs.end() ) continue;
 		packs.emplace_back( file );

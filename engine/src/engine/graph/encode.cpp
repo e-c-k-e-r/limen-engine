@@ -189,7 +189,7 @@ limen::stl::string limen::graph::save( const limen::graph::ImportContext& import
 	auto materialPathOf = [&]( const limen::stl::string& name ) {
 		limen::stl::string relative = asPath( unkeyed( name ) ); // a Source material's path, shared by every map that uses it
 		if ( relative.find( '/' ) == limen::stl::string::npos ) relative = modelFolder + "/" + relative;
-		return limen::io::normalize( materialsRoot + ( materialsRoot.ends_with( "/" ) ? "" : "/" ) + relative + ".pack" );
+		return limen::io::normalize( materialsRoot + ( materialsRoot.ends_with( "/" ) ? "" : "/" ) + relative + LIMEN_PACK_SUFFIX );
 	};
 	// names the source left without the key (a game's material paths): the reader keeps them as they are
 	if ( !keyPrefix.empty() ) {
@@ -635,7 +635,7 @@ limen::stl::string limen::graph::save( const limen::graph::ImportContext& import
 		collector->writer.put( "pack.json", bytes.data(), bytes.size(), limen::pack::Format::NATIVE );
 		limen::vfs::unmount( collecting );
 
-		const auto file = limen::io::normalize( limen::io::directory( filename ) + "/" + limen::io::basename( filename ) + ".pack" );
+		const auto file = limen::io::normalize( limen::io::directory( filename ) + "/" + limen::io::basename( filename ) + LIMEN_PACK_SUFFIX );
 		if ( !collector->writer.write( file ) ) LIMEN_MSG_ERROR( "{} could not be written", file );
 		target = file + "/graph.json";
 	}

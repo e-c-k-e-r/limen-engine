@@ -21,7 +21,7 @@ namespace {
 		pod::Geom::Object walls;
 		walls.name = "room";
 		walls.region = "hall";
-		const int32_t floor = limen::polymesh::material( walls.mesh, "./floor.png" ), wall = limen::polymesh::material( walls.mesh, "materials/wall.pack" );
+		const int32_t floor = limen::polymesh::material( walls.mesh, "./floor.png" ), wall = limen::polymesh::material( walls.mesh, "materials/wall" LIMEN_PACK_SUFFIX );
 		const auto faces = limen::polymesh::box( walls.mesh, { -4, 0, -4 }, { 4, 3, 4 }, wall );
 		walls.mesh.faces[faces[0]].material = floor;
 		limen::polymesh::flip( walls.mesh );

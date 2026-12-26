@@ -137,7 +137,7 @@ TEST_WHEN(Pack_WhatIsWrittenUnderACollectorGoesIntoAPackAsItsFolderHadIt, limen:
 #if !LIMEN_ENV_DREAMCAST
 TEST_WHEN(Pack_AMountedPackIsReadAsItsSourceFolder, limen::unit_test::writable(), {
 	const limen::stl::string folder = "user://tmp/pack_test/";
-	const limen::stl::string file = "user://tmp/pack_test.pack";
+	const limen::stl::string file = "user://tmp/pack_test" LIMEN_PACK_SUFFIX;
 	const limen::stl::string disk = limen::vfs::resolveBase( folder ); // (where it is on disk, to clean up)
 	std::filesystem::remove_all( disk.c_str() );
 	EXPECT_TRUE( limen::vfs::mkdir( folder + "sub" ) );
@@ -210,7 +210,7 @@ TEST_WHEN(Pack_AFolderLaidOutAsDataIsMountedOverIt, limen::unit_test::writable()
 })
 
 TEST_WHEN(Pack_APackIsReadAsAFolderOfItsOwnNameAndLoadsAsItsManifestsRoot, limen::unit_test::writable(), {
-	const limen::stl::string file = "user://tmp/container_test.pack";
+	const limen::stl::string file = "user://tmp/container_test" LIMEN_PACK_SUFFIX;
 	limen::pack::Writer writer;
 	writer.add( "graph.json", bytesOf( R"({ "name": "contained" })" ), limen::pack::Format::JSON, limen::pack::Compression::LZ4 );
 	writer.add( "meshes.bin", repeated( 300 ), limen::pack::Format::RAW, limen::pack::Compression::NONE, "", limen::pack::flags::RANGED );
@@ -238,7 +238,7 @@ TEST_WHEN(Pack_APackIsReadAsAFolderOfItsOwnNameAndLoadsAsItsManifestsRoot, limen
 // a release disc: what the Dreamcast never reads is dropped from a pack, full files it has a variant of, files with a sibling it reads,
 // graph images it has a dtex of; the rest stays and the header marks the target
 TEST_WHEN(Pack_StrippedForTheDreamcastItKeepsWhatTheDreamcastReads, limen::unit_test::writable(), {
-	const limen::stl::string file = "user://tmp/strip_test.pack";
+	const limen::stl::string file = "user://tmp/strip_test" LIMEN_PACK_SUFFIX;
 	limen::pack::Writer writer;
 	writer.add( "models/a/graph.json", bytesOf( R"({ "images": [ { "name": "0", "filename": "image.0.png", "dtex": { "filename": "images.dtex.bin" } }, { "name": "1", "filename": "image.1.png" } ] })" ), limen::pack::Format::JSON, limen::pack::Compression::LZ4 );
 	writer.add( "models/a/image.0.png", repeated( 40 ) ); // its dtex is in images.dtex.bin
@@ -285,7 +285,7 @@ TEST_WHEN(Pack_AManifestIsBytesInAPackAndJsonInAFolder, limen::unit_test::writab
 	manifest.dtex = { "albedo:RGB565" };
 	manifest.addons = { "dark", "source" }; // (an export read through add-ons: loading it needs them on)
 	manifest.commons = { "dark" }; // (and one reading an add-on's common pack: it needs that)
-	const limen::stl::string file = "user://tmp/manifest_test.pack";
+	const limen::stl::string file = "user://tmp/manifest_test" LIMEN_PACK_SUFFIX;
 	limen::pack::Writer writer;
 	writer.add( "pack.json", limen::pack::bytesOf( manifest ), limen::pack::Format::NATIVE );
 	EXPECT_TRUE( writer.write( file ) );
@@ -308,7 +308,7 @@ TEST_WHEN(Pack_AManifestIsBytesInAPackAndJsonInAFolder, limen::unit_test::writab
 // an add-on's common pack (what its game's files are as the engine reads them, laid out as data/) mounts over data/ and comes off again
 TEST_WHEN(Pack_AnAddonsCommonPackIsReadAsData, limen::unit_test::writable(), {
 	const limen::stl::string addon = "zz_common_test", file = limen::pack::commonOf( addon );
-	EXPECT_EQ( file, limen::stl::string( "addons://zz_common_test/common.pack" ) );
+	EXPECT_EQ( file, limen::stl::string( "addons://zz_common_test/common" LIMEN_PACK_SUFFIX ) );
 	EXPECT_FALSE( limen::pack::mountCommon( addon ) ); // (none yet)
 	EXPECT_TRUE( limen::io::mkdir( "addons://" + addon ) );
 	limen::pack::Writer writer;
@@ -341,7 +341,7 @@ TEST_WHEN(Pack_AnAddonsCommonPackIsReadAsData, limen::unit_test::writable(), {
 // a pack unpacks into its folder, descriptions and manifest as JSON with sibling paths relative to them, and the folder packs back
 // into the same bytes
 TEST_WHEN(Pack_APackUnpacksIntoItsFolderAndPacksBack, limen::unit_test::writable(), {
-	const limen::stl::string file = "user://tmp/unpack_test.pack", folder = "user://tmp/unpack_test";
+	const limen::stl::string file = "user://tmp/unpack_test" LIMEN_PACK_SUFFIX, folder = "user://tmp/unpack_test";
 	ext::json::Value scene;
 	ext::json::decode( scene, limen::stl::string( R"({ "name": "Unpacked", "assets": [ "./thing.lua" ] })" ) );
 	const auto described = limen::description::streamOf( scene, file + "/scene.json" );
@@ -373,23 +373,23 @@ TEST_WHEN(Pack_APackUnpacksIntoItsFolderAndPacksBack, limen::unit_test::writable
 // a model's export is beside it under data/ (its extension .pack, or a folder of its name); one from a mount is at its path there as data/ lays it out,
 // under scenes/ where that is none of data/'s; one of an export is that export
 TEST(Pack_AnExportIsBesideItsSourceOrUnderScenesByItsPathInItsMount, {
-	EXPECT_TRUE( limen::asset::exportOf( "scene://sourceengine/maps/cs_office.bsp" ) == "scene://sourceengine/maps/cs_office.pack" );
+	EXPECT_TRUE( limen::asset::exportOf( "scene://sourceengine/maps/cs_office.bsp" ) == "scene://sourceengine/maps/cs_office" LIMEN_PACK_SUFFIX );
 	EXPECT_TRUE( limen::asset::exportOf( "scene://sourceengine/maps/cs_office.bsp", false ) == "scene://sourceengine/maps/cs_office/graph.json" );
-	EXPECT_TRUE( limen::asset::exportOf( "scene://dark/mis/medsci1.mis" ) == "scene://dark/mis/medsci1.pack" );
-	EXPECT_TRUE( limen::asset::exportOf( "scene://dev.glb" ) == "scene://dev.pack" );
-	EXPECT_TRUE( limen::asset::exportOf( "valve://maps/cs_office.bsp" ) == "scene://maps/cs_office.pack" );
+	EXPECT_TRUE( limen::asset::exportOf( "scene://dark/mis/medsci1.mis" ) == "scene://dark/mis/medsci1" LIMEN_PACK_SUFFIX );
+	EXPECT_TRUE( limen::asset::exportOf( "scene://dev.glb" ) == "scene://dev" LIMEN_PACK_SUFFIX );
+	EXPECT_TRUE( limen::asset::exportOf( "valve://maps/cs_office.bsp" ) == "scene://maps/cs_office" LIMEN_PACK_SUFFIX );
 	EXPECT_TRUE( limen::asset::exportOf( "valve://maps/cs_office.bsp", false ) == "scene://maps/cs_office/graph.json" );
-	EXPECT_TRUE( limen::asset::exportOf( "game://Data/MEDSCI1.mis" ) == "scene://Data/MEDSCI1.pack" );
-	EXPECT_TRUE( limen::asset::exportOf( "valve://models/props/chair.mdl" ) == "mdl://props/chair.pack" );
+	EXPECT_TRUE( limen::asset::exportOf( "game://Data/MEDSCI1.mis" ) == "scene://Data/MEDSCI1" LIMEN_PACK_SUFFIX );
+	EXPECT_TRUE( limen::asset::exportOf( "valve://models/props/chair.mdl" ) == "mdl://props/chair" LIMEN_PACK_SUFFIX );
 	EXPECT_TRUE( limen::asset::exportOf( "valve://sound/doors/default_move.wav" ) == "snd://doors/default_move.wav" );
 	EXPECT_TRUE( limen::asset::exportLayoutOf( "valve://maps/cs_office.bsp", false ) == "scenes/maps/cs_office/graph.json" );
-	EXPECT_TRUE( limen::asset::exportOf( "scene://sourceengine/maps/cs_office/graph.json" ) == "scene://sourceengine/maps/cs_office.pack" );
-	EXPECT_TRUE( limen::asset::exportOf( "scene://sourceengine/maps/cs_office.pack/graph.json", false ) == "scene://sourceengine/maps/cs_office/graph.json" );
+	EXPECT_TRUE( limen::asset::exportOf( "scene://sourceengine/maps/cs_office/graph.json" ) == "scene://sourceengine/maps/cs_office" LIMEN_PACK_SUFFIX );
+	EXPECT_TRUE( limen::asset::exportOf( "scene://sourceengine/maps/cs_office" LIMEN_PACK_SUFFIX "/graph.json", false ) == "scene://sourceengine/maps/cs_office/graph.json" );
 })
 // a scene of one file: laid out as data/ is, mounted over it, read by the names its folder had (a folder's path joined to a name too), its model's export
 // read for its source, and written again in place, what its mounts read then the new one
 TEST_WHEN(Pack_ASceneOfOneFileIsMountedOverDataAndWrittenAgainInPlace, limen::unit_test::writable(), {
-	const limen::stl::string file = "user://tmp/scene_test.pack";
+	const limen::stl::string file = "user://tmp/scene_test" LIMEN_PACK_SUFFIX;
 	limen::pack::Writer writer;
 	writer.add( "scenes/pack_test/scene.json", bytesOf( R"({ "said": 1 })" ), limen::pack::Format::JSON, limen::pack::Compression::LZ4 );
 	writer.add( "scenes/pack_test/world/graph.json", bytesOf( R"({ "name": "world" })" ), limen::pack::Format::JSON, limen::pack::Compression::LZ4 );
@@ -424,7 +424,7 @@ TEST_WHEN(Pack_ASceneOfOneFileIsMountedOverDataAndWrittenAgainInPlace, limen::un
 TEST_WHEN(Pack_APackWrittenIsReadAsWritten, limen::unit_test::writable(), {
 	const limen::stl::string folder = "user://tmp/pack_written/";
 	limen::vfs::mkdir( folder );
-	const auto file = folder + "late.pack";
+	const auto file = folder + "late" LIMEN_PACK_SUFFIX;
 	limen::vfs::remove( file ); // (the last run's)
 	EXPECT_FALSE( limen::vfs::exists( file + "/a.txt" ) ); // (looked for: there is none)
 	limen::pack::Writer first;

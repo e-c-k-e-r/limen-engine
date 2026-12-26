@@ -193,7 +193,7 @@ TEST(Addon_AnAddonsScriptCannotChangeAddonsWhileItRuns, {
 // a script in an addon pack is read through the container, as a folder's is
 TEST(Addon_ALuaAddonInAPackIsReadAndRun, {
 	::readyAddons();
-	const limen::stl::string pack = "addons://zz_pack_addon.pack";
+	const limen::stl::string pack = "addons://zz_pack_addon" LIMEN_PACK_SUFFIX;
 	::removeFile( pack );
 	limen::pack::Writer writer;
 	const limen::stl::string metadata = R"({
@@ -214,7 +214,7 @@ TEST(Addon_ALuaAddonInAPackIsReadAndRun, {
 	limen::addon::refresh();
 	auto item = ::findAddon( limen::addon::list(), "zz_pack_addon" );
 	EXPECT_EQ( item.kind, limen::stl::string( "lua" ) );
-	EXPECT_EQ( item.script, limen::stl::string( "addons://zz_pack_addon.pack/main.lua" ) );
+	EXPECT_EQ( item.script, limen::stl::string( "addons://zz_pack_addon" LIMEN_PACK_SUFFIX "/main.lua" ) );
 
 	EXPECT_TRUE( limen::addon::load( "zz_pack_addon" ) );
 	EXPECT_TRUE( limen::addon::enabled( "zz_pack_addon" ) );

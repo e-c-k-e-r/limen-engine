@@ -217,7 +217,7 @@ TEST(Ambient_ACubeReadsBackAsItWasSet, {
 
 // a graph's probes are beside it; a pack's or folder's graph.* uses its source's, beside the export, not in it
 TEST(Ambient_ProbesOfAnExportAreItsSources, {
-	for ( const auto& [ name, probes ] : { std::pair<const char*, const char*>{ "scene://zz/room.geom", "scene://zz/room.probes" }, { "scene://zz/room.pack/graph.json", "scene://zz/room.probes" },
+	for ( const auto& [ name, probes ] : { std::pair<const char*, const char*>{ "scene://zz/room.geom", "scene://zz/room.probes" }, { "scene://zz/room" LIMEN_PACK_SUFFIX "/graph.json", "scene://zz/room.probes" },
 		{ "scene://zz/room/graph.json", "scene://zz/room.probes" }, { "scene://zz/world.shapes", "scene://zz/world.probes" } } ) {
 		EXPECT_EQ( limen::graph::probesOf( name ), limen::stl::string( probes ) );
 	}
