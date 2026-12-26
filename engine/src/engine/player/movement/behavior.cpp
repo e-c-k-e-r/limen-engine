@@ -37,6 +37,20 @@ namespace {
 		body.offsetPosition.y += crouching ? half : -half;
 		return true;
 	}
+	// room for it to stand (Source's CanUnduck): the crouch's height clear over its head, at its middle and about it; in the air, under its feet (it
+	// stands into them there)
+	bool roomToStand( pod::PhysicsBody& body, float crouch, bool floored ) {
+		const auto& b = body.bounds;
+		const pod::Vector3f mid = ( b.min + b.max ) * 0.5f;
+		const float r = std::min( b.max.x - b.min.x, b.max.z - b.min.z ) * 0.35f;
+		const float y = floored ? b.max.y - 0.02f : b.min.y + 0.02f;
+		const pod::Vector3f way = { 0, floored ? 1.0f : -1.0f, 0 };
+		for ( const auto& [ dx, dz ] : { std::pair<float, float>{ 0, 0 }, { r, 0 }, { -r, 0 }, { 0, r }, { 0, -r } } ) {
+			const auto hit = limen::physics::rayCast( pod::Ray{ pod::Vector3f{ mid.x + dx, y, mid.z + dz }, way }, body, crouch + 0.02f, (uint32_t) ( pod::Collider::CATEGORY_STATIC | pod::Collider::CATEGORY_DYNAMIC ) );
+			if ( hit.hit && hit.contact.penetration < crouch + 0.02f ) return false;
+		}
+		return true;
+	}
 	enum : uint8_t { CROUCHING = 1, CLIMBING = 2, SETTLING = 4 }; // its record's
 }
 
@@ -430,19 +444,17 @@ void limen::PlayerMovementBehavior::tick(limen::Object& self) {
 		transform.position += axes.up * metadata.settings.jump * limen::physics::time::delta * 4.0f;
 	}
 
-	if ( input.crouch ) {
-		if ( metadata.noclipped ) transform.position -= axes.up * metadata.settings.jump * limen::physics::time::delta * 4.0f;
-		else {
-			if ( !metadata.crouching ) metadata.deltaCrouch = true;
-			metadata.crouching = true;
+	// crouched while its key is held, its body following whatever it was (in noclip it stands: its key takes it down; one that went into noclip
+	// crouched stood there, and was left low), and standing only where there is room for it
+	if ( input.crouch && metadata.noclipped ) transform.position -= axes.up * metadata.settings.jump * limen::physics::time::delta * 4.0f;
+	const bool crouch = input.crouch && !metadata.noclipped;
+	if ( crouch != metadata.crouching ) {
+		if ( !physicsBody.object || physicsBody.collider.type != pod::ShapeType::CAPSULE ) { metadata.crouching = crouch; metadata.deltaCrouch = true; }
+		else if ( ( crouch || metadata.noclipped || ::roomToStand( physicsBody, metadata.settings.crouch, metadata.floored ) ) && ::crouched( physicsBody, metadata.settings.crouch, crouch ) ) {
+			if ( crouch && metadata.floored ) transform.position.y -= metadata.settings.crouch;
+			metadata.crouching = crouch;
+			metadata.deltaCrouch = true;
 		}
-	} else {
-		if ( metadata.crouching ) metadata.deltaCrouch = true;
-		metadata.crouching = false;
-	}
-
-	if ( metadata.deltaCrouch && !metadata.noclipped && physicsBody.object ) {
-		if ( ::crouched( physicsBody, metadata.settings.crouch, metadata.crouching ) && metadata.crouching && metadata.floored ) transform.position.y -= metadata.settings.crouch;
 	}
 
 	if ( physicsBody.object ) limen::physics::setVelocity(physicsBody, physicsBody.velocity + ground);

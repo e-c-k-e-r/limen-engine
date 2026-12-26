@@ -20,7 +20,7 @@ namespace limen {
 		EXT_BEHAVIOR_DEFINE_FUNCTIONS();
 		LIMEN_BEHAVIOR_DEFINE_STATE(
 			struct {
-				pod::Vector3f current = {NAN, NAN, NAN}; // radians turned; NaN: not tracked, so not limited
+				pod::Vector3f current = {NAN, NAN, NAN}; // radians turned; NaN: not tracked, so not limited (its pitch is always: its eye's, which never passes straight up or down)
 				pod::Vector3f min = {NAN, NAN, NAN};
 				pod::Vector3f max = {NAN, NAN, NAN};
 			} limit;
@@ -52,7 +52,6 @@ namespace limen {
 			} mouse;
 
 			float viewRoll = 0.0f;
-			float previousRoll = 0.0f;
 			float viewPunch = 0.0f;
 			float previousPunch = 0.0f;
 			float punchVelocity = 0.0f;
@@ -61,7 +60,8 @@ namespace limen {
 			float stairOffset = 0.0f;
 			float previousStairOffset = 0.0f;
 			// a kick (a weapon's: Source's ViewPunch), degrees up, right, rolled: a damped spring of the camera's turn back to none (DecayPunchAngle)
-			struct { pod::Vector3f angle = {}, velocity = {}, applied = {}; } punch;
+			struct { pod::Vector3f angle = {}, velocity = {}; } punch;
+			pod::Quaternion<> applied = { 0, 0, 0, 1 }; // the kick and the roll put on its pitch last tick
 
 			// its look in a record (a save's player): its camera's turn about the body, and how far it is turned
 			void pack( limen::Object&, limen::record::Writer& );

@@ -54,8 +54,9 @@ namespace {
 			float fov = lens.fov * (3.14159265358f / 180.0f);
 			pod::Vector2f range = lens.clip;
 			pod::Vector2ui size = lens.size;
-			if ( size.x == 0 || size.y == 0 ) size = limen::vector::decode( limen::settings::get( "window.size" ), pod::Vector2ui{} );
+			// the window's as it is: a fullscreen one's, not window.size (what it is windowed), whose shape the editor's eye and a resize take
 			if ( size.x == 0 || size.y == 0 ) size = pod::Vector2ui{limen::renderer::settings::width, limen::renderer::settings::height};
+			if ( size.x == 0 || size.y == 0 ) size = limen::vector::decode( limen::settings::get( "window.size" ), pod::Vector2ui{} );
 			float raidou = (float) size.x / (float) size.y;
 		#if LIMEN_ENV_DREAMCAST
 			range.y = 32;
@@ -117,17 +118,17 @@ void limen::PlayerCameraBehavior::tick( limen::Object& self ) {
 	auto& cameraTransform = camera.transform;
 
 	auto axes = limen::transform::axes(transform);
-	auto cameraAxes = limen::transform::axes(cameraTransform);
 
-	if ( limen::renderer::states::resized && limen::renderer::settings::width > 0 && limen::renderer::settings::height > 0 ) {
-		float fov = metadata.lens.fov * (3.14159265358f / 180.0f);
-		float raidou = (float) limen::renderer::settings::width / (float) limen::renderer::settings::height;
-		pod::Vector2f range = metadata.lens.clip;
-
-		limen::camera::projection( camera, limen::matrix::perspective(fov, raidou, range.x, range.y) );
-	}
+	if ( limen::renderer::states::resized && limen::renderer::settings::width > 0 && limen::renderer::settings::height > 0 ) ::projected( self );
 	// dead: the eye is its death's (PlayerLifeBehavior), not the mouse's
 	if ( this->hasComponent<limen::HealthBehavior::State>() && this->getComponent<limen::HealthBehavior::State>().run.dead ) return;
+
+	// the eye is made whole each tick: its turn (its orientation without last tick's kick and roll: what else turned it, a script, a save, is kept),
+	// then the kick and the roll about its own axes. Turned a little at a time about axes that move, a roll came back short of level and stayed
+	const auto base = limen::quaternion::multiply( cameraTransform.orientation, limen::quaternion::inverse( metadata.applied ) );
+	const auto ahead = limen::quaternion::rotate( base, pod::Vector3f{ 0, 0, 1 } ), across = limen::quaternion::rotate( base, pod::Vector3f{ 1, 0, 0 } );
+	const float yaw = std::atan2( -across.z, across.x ); // (none but a script's: the body turns about up; by its right, which a pitch leaves level, so looking straight up or down does not lose it)
+	float pitch = std::atan2( -ahead.y, limen::vector::dot( ahead, pod::Vector3f{ -across.z, 0, across.x } ) ); // (a turn about +x looks down)
 
 	if ( this->hasComponent<limen::PlayerInputBehavior::State>() ) {
 		auto& input = this->getComponent<limen::PlayerInputBehavior::State>();
@@ -160,15 +161,16 @@ void limen::PlayerCameraBehavior::tick( limen::Object& self ) {
 				} else metadata.limit.current.x -= lookDelta.x;
 			}
 
-			if ( lookDelta.y != 0 ) {
-				if ( metadata.invert.y ) lookDelta.y *= -1;
-				metadata.limit.current.y += lookDelta.y;
-
-				if ( limen::math::isNaN( metadata.limit.current.y ) || (metadata.limit.current.y < metadata.limit.max.y && metadata.limit.current.y > metadata.limit.min.y) ) {
-					limen::transform::rotate( cameraTransform, cameraAxes.right, lookDelta.y );
-				} else metadata.limit.current.y -= lookDelta.y;
-			}
+			if ( lookDelta.y != 0 ) pitch += metadata.invert.y ? -lookDelta.y : lookDelta.y;
 		}
+	}
+	// never past straight up or down, nor its limits where it has them
+	{
+		const float half = 1.5707963f - 1.0e-3f; // (a hair short of straight: what goes ahead along the ground still has a way)
+		const float lo = limen::math::isNaN( metadata.limit.min.y ) ? -half : std::max( -half, metadata.limit.min.y );
+		const float hi = limen::math::isNaN( metadata.limit.max.y ) ? half : std::min( half, metadata.limit.max.y );
+		pitch = std::clamp( pitch, lo, std::max( lo, hi ) );
+		metadata.limit.current.y = pitch;
 	}
 
 	// a kick: Source's DecayPunchAngle (damping 9, a spring of 65), turned by what changed of it since the last tick
@@ -181,12 +183,6 @@ void limen::PlayerCameraBehavior::tick( limen::Object& self ) {
 			punch.velocity -= punch.angle * std::clamp( 65.0f * dt, 0.0f, 2.0f );
 			punch.angle = { std::clamp( punch.angle.x, -89.0f, 89.0f ), std::clamp( punch.angle.y, -179.0f, 179.0f ), std::clamp( punch.angle.z, -89.0f, 89.0f ) };
 		} else punch.angle = punch.velocity = {};
-		const pod::Vector3f turned = ( punch.angle - punch.applied ) * ( 3.14159265358f / 180.0f );
-		punch.applied = punch.angle;
-		// (up is against the right axis's turn, right with the up axis's)
-		if ( turned.x != 0.0f ) limen::transform::rotate( cameraTransform, cameraAxes.right, -turned.x );
-		if ( turned.y != 0.0f ) limen::transform::rotate( cameraTransform, cameraAxes.up, turned.y );
-		if ( turned.z != 0.0f ) limen::transform::rotate( cameraTransform, cameraAxes.forward, turned.z );
 	}
 
 	if ( metadata.fixed ) {
@@ -204,11 +200,6 @@ void limen::PlayerCameraBehavior::tick( limen::Object& self ) {
 
 			float targetRoll = -input.movement.x * 0.02f;
 			metadata.viewRoll = std::lerp(metadata.viewRoll, targetRoll, 8.0f * ONE_OVER_SIXTY);
-
-			float rollDelta = metadata.viewRoll - metadata.previousRoll;
-			metadata.previousRoll = metadata.viewRoll;
-
-			limen::transform::rotate(cameraTransform, cameraAxes.forward, rollDelta);
 
 			if ( this->hasComponent<pod::PhysicsBody>() ) {
 				auto& physicsBody = this->getComponent<pod::PhysicsBody>();
@@ -245,6 +236,13 @@ void limen::PlayerCameraBehavior::tick( limen::Object& self ) {
 		}
 	}
 
+	// (the kick: up is against a turn about +x, right with one about +y)
+	{
+		const auto& punch = metadata.punch;
+		const float rad = 3.14159265358f / 180.0f;
+		metadata.applied = limen::quaternion::multiply( limen::quaternion::multiply( limen::quaternion::axisAngle( pod::Vector3f{ 1, 0, 0 }, -punch.angle.x * rad ), limen::quaternion::axisAngle( pod::Vector3f{ 0, 1, 0 }, punch.angle.y * rad ) ), limen::quaternion::axisAngle( pod::Vector3f{ 0, 0, 1 }, metadata.viewRoll + punch.angle.z * rad ) );
+		cameraTransform.orientation = limen::quaternion::multiply( limen::quaternion::multiply( limen::quaternion::axisAngle( pod::Vector3f{ 0, 1, 0 }, yaw ), limen::quaternion::axisAngle( pod::Vector3f{ 1, 0, 0 }, pitch ) ), metadata.applied );
+	}
 
 	limen::camera::update( camera );
 }
@@ -274,7 +272,7 @@ const limen::property::Table& limen::PlayerCameraBehavior::State::properties() {
 		LIMEN_PROPERTY( offset, "camera.offset", "camera offset, rotated with it" ),
 		LIMEN_PROPERTY( fixed, "camera.settings.fixed", "camera does not rotate with it" ).effects( EYE ),
 		LIMEN_PROPERTY( invert, "camera.invert", "invert look, per axis" ),
-		LIMEN_PROPERTY( limit.min, "camera.limit.minima", "min turn per axis, radians; null = none" ),
+		LIMEN_PROPERTY( limit.min, "camera.limit.minima", "min turn per axis, radians; null = none (it never looks past straight up or down)" ),
 		LIMEN_PROPERTY( limit.max, "camera.limit.maxima", "max turn per axis; null = none" ),
 		LIMEN_PROPERTY( limit.current, "camera.limit.current", "current turn; null = unlimited" ),
 		LIMEN_PROPERTY( lens.fov, "camera.settings.fov", "field of view, degrees" ).range( 1, 179 ).effects( LENS ),

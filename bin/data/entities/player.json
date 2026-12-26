@@ -53,11 +53,6 @@
 			"position" :  [ 0, 0.75, 0 ],
 			"scale": [ 1, 1, 1 ],
 			"invert": [ false, false, false ],
-			"limit": {
-				"minima": [ null, -1.0, null ],
-				"maxima": [ null,  1.0, null ],
-				"current":[ null,   0, null ]
-			},
 			"settings": {
 				"fixed": false,
 				"fov" : 90.0,
