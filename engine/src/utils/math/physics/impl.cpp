@@ -1036,6 +1036,9 @@ pod::Vector3f limen::physics::groundVelocity( const pod::PhysicsBody& body ) {
 	if ( limen::vector::magnitude( ground->angularVelocity ) > EPS2 ) velocity += limen::vector::cross( ground->angularVelocity, body.transform->position - ground->transform->position );
 	return velocity;
 }
+void limen::physics::sleep( pod::PhysicsBody& body ) {
+	for ( pod::PhysicsBody* each = &body; each; each = each->next ) if ( each->inverseMass != 0.0f && !each->activity.frozen ) impl::sleepBody( *each );
+}
 void limen::physics::freeze( pod::PhysicsBody& body, bool frozen ) {
 	for ( pod::PhysicsBody* each = &body; each; each = each->next ) {
 		if ( frozen ) {

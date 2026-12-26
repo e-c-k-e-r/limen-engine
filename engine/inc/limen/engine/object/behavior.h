@@ -59,6 +59,7 @@ namespace limen {
 				bool inertia = true; // it rotates
 				pod::Vector3f linearFactor = { 1, 1, 1 }, angularFactor = { 1, 1, 1 };
 				bool allowSleep = true;
+				bool asleep = false; // it starts asleep where it is put, until something that moves wakes it (Source's Start Asleep)
 				float friction = 0.5f, dynamicFriction = 0.3f, rollingFriction = 0.0f, spinningFriction = 0.0f, restitution = 0.2f;
 				uint8_t frictionCombine = 0, restitutionCombine = 1; // pod::CombineMode: average, min, multiply, max
 				float linearDamping = 0.0f, angularDamping = 0.02f;
