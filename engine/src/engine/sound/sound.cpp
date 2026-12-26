@@ -17,6 +17,9 @@
 namespace {
 	struct Resolvers { std::mutex mutex; limen::stl::unordered_map<limen::stl::string, limen::sound::Resolver> map; };
 	Resolvers& resolvers() { static auto* registry = new Resolvers; return *registry; }
+	// the listener's own entity: the player in control, whose sounds are heard as its own, before its ears (Source's: the view entity's, snd_dma.cpp's
+	// SND_Spatialize), not from its middle under them, left and right of them as it turns
+	bool listening( const limen::Entity& entity ) { return !limen::scene::scenes.empty() && &limen::scene::current().getController() == &entity; }
 	float pick( const pod::Vector2f& range ) { return range.x == range.y ? range.x : range.x + ( range.y - range.x ) * ( (float) std::rand() / (float) RAND_MAX ); }
 }
 
@@ -61,7 +64,7 @@ limen::stl::string limen::sound::play( limen::Entity& entity, const Resolved& re
 	if ( !limen::property::isUnset( resolved.reference ) ) emit.referenceDistance = resolved.reference;
 	emit.channel = resolved.channel;
 	if ( how.fileLoops ) emit.wantsLoop = 1; else emit.loop = how.loop;
-	emit.spatial = how.spatial;
+	emit.spatial = how.spatial && !::listening( entity );
 	emit.unique = how.unique;
 	entity.callHook( "sound:Emit.%UID%", emit );
 	return emit.filename;
