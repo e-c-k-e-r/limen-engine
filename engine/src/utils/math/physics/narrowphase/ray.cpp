@@ -318,11 +318,17 @@ bool impl::rayHull( const pod::Ray& r, const pod::PhysicsBody& body, pod::RayQue
 	ray.origin	= impl::applyInverse( transform, r.origin );
 	ray.direction = limen::quaternion::rotate( limen::quaternion::inverse( transform.orientation ), r.direction ) / transform.scale;
 
-	thread_local limen::stl::vector<pod::BVH::index_t> candidates;
-	candidates.clear();
+	// the pieces its BVH's triangles near the ray are of (a hull's BVH is of its triangles, their IDs packed with their piece's, as hullViewsNear
+	// reads them: taken for pieces, all but the first triangle's were none, and a ray met the hull only through that one's bounds)
+	thread_local limen::stl::vector<pod::BVH::index_t> candidates, pieces;
+	candidates.clear(); pieces.clear();
 	impl::queryBVH( bvh, ray, candidates );
+	for ( auto candidate : candidates ) {
+		const auto viewID = pod::BVH::unpackID( candidate ).first;
+		if ( std::find( pieces.begin(), pieces.end(), viewID ) == pieces.end() ) pieces.emplace_back( viewID );
+	}
 
-	for ( auto viewID : candidates ) {
+	for ( auto viewID : pieces ) {
 		if ( viewID >= meshData.buffer_views.size() ) continue;
 		const auto& view = meshData.buffer_views[viewID];
 		auto& indices = view["index"];
