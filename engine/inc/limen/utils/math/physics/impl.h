@@ -67,6 +67,8 @@ namespace limen {
 
 		// frozen body: not simulated, nothing wakes it, others stop against it
 		void LIMEN_API freeze( pod::PhysicsBody& body, bool frozen = true );
+		// asleep where it is, still, until something that moves touches it or it is pushed (Source's Start Asleep: a painting on a wall)
+		void LIMEN_API sleep( pod::PhysicsBody& body );
 
 		// whether a body has this mesh for a collider; unknown while a step runs, it doesn't wait
 		bool LIMEN_API references( const limen::physics::World& world, const limen::Mesh& mesh, bool* unknown = NULL );

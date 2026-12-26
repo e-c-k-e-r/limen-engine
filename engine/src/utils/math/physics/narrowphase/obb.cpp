@@ -273,15 +273,58 @@ bool impl::obbCapsule( const pod::PhysicsBody& a, const pod::PhysicsBody& b, pod
 		return true;
 	};
 
+	// its segment's nearest point to the box (the distance from a point along a line to a convex set is convex along it: searched by thirds):
+	// apart by more than its radius, they do not meet; apart at all, they meet there, along the way between (a capsule's round end over a box's
+	// edge rolls over it, as a portal's lining's under an opening a hair over the floor, where the axes alone have it stand in the air past the
+	// edge); its segment in the box, by the axes
+	const auto nearest = [&]( const pod::Vector3f& point, pod::Vector3f& onBox ) {
+		const pod::Vector3f d = point - box.center;
+		onBox = box.center;
+		for ( int i = 0; i < 3; ++i ) onBox += axesA[i] * std::clamp( limen::vector::dot( d, axesA[i] ), -box.extent[i], box.extent[i] );
+		return limen::vector::magnitude( point - onBox );
+	};
+	const auto along = [&]( float t ) { return p1 + ( p2 - p1 ) * t; };
+	float lo = 0.0f, hi = 1.0f;
+	pod::Vector3f scratch;
+	for ( int k = 0; k < 40 && hi - lo > 1.0e-5f; ++k ) {
+		const float a = lo + ( hi - lo ) / 3.0f, b = hi - ( hi - lo ) / 3.0f;
+		if ( nearest( along( a ), scratch ) <= nearest( along( b ), scratch ) ) hi = b; else lo = a;
+	}
+	const float tNear = ( lo + hi ) * 0.5f;
+	pod::Vector3f onBox;
+	const float apart2 = nearest( along( tNear ), onBox );
+	if ( apart2 > radius * radius ) return false;
+	if ( apart2 > EPS2 ) {
+		// (each end within its radius, as near as each other: lying along a face, held at both)
+		const auto contactAt = [&]( float t ) {
+			pod::Vector3f onIt;
+			const pod::Vector3f point = along( t );
+			const float apart = std::sqrt( std::max( nearest( point, onIt ), EPS2 ) );
+			const pod::Vector3f n = ( point - onIt ) / apart;
+			const float overlap = radius - apart;
+			manifold.points.emplace_back( pod::Contact{ point - n * ( radius - overlap * 0.5f ), n, overlap } );
+		};
+		pod::Vector3f box1, box2;
+		const float end1 = nearest( p1, box1 ), end2 = nearest( p2, box2 );
+		if ( halfHeight > EPS2 && end1 <= radius * radius && end2 <= radius * radius && std::fabs( std::sqrt( end1 ) - std::sqrt( end2 ) ) < 0.01f ) { contactAt( 0.0f ); contactAt( 1.0f ); }
+		else contactAt( tNear );
+		return true;
+	}
+
 	if ( !testAxis(capAxis) ) return false;
 	for ( auto i = 0; i < 3; ++i ) if ( !testAxis(axesA[i]) ) return false;
 	for ( auto i = 0; i < 3; ++i ) if ( !testAxis(limen::vector::cross(axesA[i], capAxis)) ) return false;
 
 	if ( limen::vector::dot(bestAxis, cB - box.center) < 0.0f ) bestAxis = -bestAxis;
 
-	pod::Vector3f contactPoint = cB - bestAxis * radius;
-
-	manifold.points.emplace_back( pod::Contact{ contactPoint, bestAxis, minOverlap } );
+	// where they meet: the capsule's deepest point toward the box (its segment's end nearest it, both when it lies along the face), halfway into the
+	// overlap. Its middle less a radius was inside it, a capsule's height above the face (a portal's filter took it for what is in front)
+	auto at = [&]( const pod::Vector3f& p ) { return p - bestAxis * ( radius - minOverlap * 0.5f ); };
+	const float d1 = limen::vector::dot( p1, bestAxis ), d2 = limen::vector::dot( p2, bestAxis );
+	if ( std::fabs( d1 - d2 ) < 0.01f ) {
+		manifold.points.emplace_back( pod::Contact{ at( p1 ), bestAxis, minOverlap } );
+		manifold.points.emplace_back( pod::Contact{ at( p2 ), bestAxis, minOverlap } );
+	} else manifold.points.emplace_back( pod::Contact{ at( d1 < d2 ? p1 : p2 ), bestAxis, minOverlap } );
 	return true;
 }
 bool impl::obbMesh( const pod::PhysicsBody& a, const pod::PhysicsBody& b, pod::Manifold& manifold ) {

@@ -3154,6 +3154,41 @@ TEST(Narrowphase_CapsuleCrossingATriangleLeavesByTheNearerSide, {
 	limen::physics::settings.useGjk = useGjk;
 })
 
+// a capsule's round end beside a box's edge, apart by more than its radius between them though within it along each of the box's axes, does not
+// meet it (as a portal's lining under an opening a hair over the floor: the axes alone had the player stand in the air in front of it); nearer, it
+// meets it along the way from the edge, rolling over it; standing on the face, straight up
+TEST(Narrowphase_ACapsulesRoundEndMeetsABoxsEdgeOnlyWithinItsRadius, {
+	const float useGjk = limen::physics::settings.useGjk;
+	limen::physics::settings.useGjk = false;
+	for ( bool boxFirst : { true, false } ) {
+		limen::physics::World world;
+		limen::Object boxObj, bodyObj;
+		// the box's top face at y = 0, its front at z = 0 (it lies behind, z < 0); the capsule 0.4 round, its segment 0.5 above and below its middle
+		auto& box = limen::physics::create( world, boxObj, pod::OBB{ .center = { 0, -0.5f, -1.0f }, .extent = { 2, 0.5f, 1 } }, 0.0f );
+		auto& capsule = limen::physics::create( world, bodyObj, pod::Capsule{ 0.4f, { 0, 0.5f, 0 } }, 1.0f );
+		const auto meets = [&]( const pod::Vector3f& at, pod::Vector3f* normal ) {
+			capsule.transform->position = at;
+			box.bounds = impl::computeAABB( box );
+			capsule.bounds = impl::computeAABB( capsule );
+			pod::Manifold manifold;
+			const bool hit = impl::generateManifold( boxFirst ? box : capsule, boxFirst ? capsule : box, manifold, 0.016f ) && !manifold.points.empty();
+			if ( hit && normal ) *normal = boxFirst ? manifold.points[0].normal : -manifold.points[0].normal; // (from the box out to the capsule)
+			return hit;
+		};
+		// its lowest point at the face's height, 0.25 m in front of the edge: 0.47 m from it
+		EXPECT_FALSE( meets( { 0, 0.9f, 0.25f }, nullptr ) );
+		// its round end 0.3 m from the edge, along the diagonal
+		pod::Vector3f normal = {};
+		const pod::Vector3f diagonal = limen::vector::normalize( pod::Vector3f{ 0, 1, 1 } );
+		EXPECT_TRUE( meets( pod::Vector3f{ 0, 0.5f, 0 } + diagonal * 0.3f, &normal ) );
+		EXPECT_GT( limen::vector::dot( normal, diagonal ), 0.99f );
+		// on the face: straight up
+		EXPECT_TRUE( meets( { 0, 0.88f, -1.0f }, &normal ) );
+		EXPECT_GT( normal.y, 0.99f );
+	}
+	limen::physics::settings.useGjk = useGjk;
+})
+
 // ---- sleeping and stacking ----
 namespace {
 	struct Rest {

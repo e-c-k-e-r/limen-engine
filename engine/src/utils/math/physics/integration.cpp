@@ -259,11 +259,29 @@ void impl::integrate( pod::PhysicsBody& body, float dt ) {
 
 		pod::Vector3f localAngAccel = (localTorque * body.inverseInertiaTensor) * body.angularFactor;
 		body.angularVelocity += limen::matrix::multiply( R, localAngAccel ) * dt;
-		body.angularVelocity = body.angularVelocity * body.angularFactor;
+		if ( !body.drive.active ) body.angularVelocity = body.angularVelocity * body.angularFactor; // (a driven one's turn is its drive's: applyDrive)
 	}
 
-	// update position
-	transform.position += previousVelocity * dt;
+	// update position: a fast body stops at what is still in its way rather than going through it (a thin prop punted at a wall: a mesh's faces have
+	// no inside, and once its middle is past one it is pushed out the far side): its middle goes no nearer than its smallest half-size, its speed into it
+	// taken out, the contact there next step's
+	pod::Vector3f move = previousVelocity * dt;
+	if ( !( body.collider.category & pod::Collider::CATEGORY_CHARACTER ) && ( body.collider.mask & pod::Collider::CATEGORY_STATIC ) ) {
+		const float distance = limen::vector::norm( move );
+		const pod::Vector3f extent = ( body.bounds.max - body.bounds.min ) * 0.5f;
+		const float smallest = std::max( 0.005f, std::min( { extent.x, extent.y, extent.z } ) );
+		if ( distance > smallest * 0.5f ) {
+			const pod::Vector3f way = move / distance;
+			const auto hit = limen::physics::rayCast( pod::Ray{ ( body.bounds.min + body.bounds.max ) * 0.5f, way }, world, &body, distance + smallest, pod::Collider::CATEGORY_STATIC );
+			if ( hit.hit && hit.contact.penetration - smallest < distance ) {
+				move = way * std::max( 0.0f, hit.contact.penetration - smallest );
+				const pod::Vector3f facing = limen::vector::dot( hit.contact.normal, way ) > 0.0f ? -hit.contact.normal : hit.contact.normal; // (toward it)
+				const float into = limen::vector::dot( body.velocity, facing );
+				if ( into < 0.0f ) body.velocity -= facing * into;
+			}
+		}
+	}
+	transform.position += move;
 
 	// update orientation
 	float angularSpeed2 = limen::vector::magnitude( previousAngularVelocity );
@@ -331,5 +349,5 @@ void impl::applyDrive( pod::PhysicsBody& body, float dt ) {
 		if ( drive.turn > 0.0f && rate > drive.turn ) rate = drive.turn;
 		angular = pod::Vector3f{ turn.x, turn.y, turn.z } * ( rate / half );
 	}
-	body.angularVelocity = angular * body.angularFactor;
+	body.angularVelocity = angular; // (its locks aside: what a tool holds turns as it is held, a creature standing upright too; contacts still turn it not)
 }

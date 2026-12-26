@@ -682,6 +682,8 @@ void ext::valve::describeEntity( limen::graph::ImportContext& import, int32_t in
 			b.set( "physics.type", "hull" );
 			if ( model.centered ) { b.set( "physics.center", model.center ); b.set( "physics.offset", model.center ); }
 		}
+		// Start Asleep (a prop's flag 1, a physbox's 4096): where it was put until something touches it, a painting on a wall (cs_office's)
+		if ( mass > 0.0f && ( classname == "func_physbox" ? ( flags & 4096 ) : ( flags & 1 ) ) ) b.set( "physics.asleep", true );
 		keys.bodied = true;
 		if ( !keys.holdable ) { b.set( "holdable", mass > 0.0f && mass <= 35.0f && !preventPickup ); keys.holdable = true; } // a still prop's mass is 0
 	}
