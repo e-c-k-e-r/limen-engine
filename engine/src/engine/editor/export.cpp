@@ -1,5 +1,9 @@
 #include <limen/engine/addon/addon.h>
 #include <limen/utils/image/image.h>
+#include <limen/engine/sound/sound.h>
+#include <limen/engine/inventory/inventory.h>
+#include <limen/engine/inventory/behavior.h>
+#include <limen/utils/memory/map.h>
 #include "common.h"
 
 #if LIMEN_USE_IMGUI
@@ -83,11 +87,33 @@ namespace limen::editor::internal {
 		const auto collecting = packed ? limen::vfs::mount( limen::pack::collect( uri, collector ) ).hash : 0;
 		const auto into = packed ? uri : out;
 		limen::stl::vector<limen::stl::string> lines;
-		const auto put = [&]( const limen::stl::string& path, const void* data, size_t size, limen::pack::Format format ) {
-			if ( !packed ) return limen::io::write( out + path, data, size ) == size;
+		// exporter.addons common: what an add-on serves or reads goes into its common pack (limen::pack::commonOf), each written through a collector
+		// of its own, laid out as data/ as a pack of everything has it; added to what the common pack had
+		struct Common { limen::stl::string uri; std::shared_ptr<limen::pack::Collector> collector; size_t mount = 0, files = 0; };
+		const bool toCommon = exporter.addons == "common";
+		limen::stl::map<limen::stl::string, Common> commons; // by its add-on's folder
+		const auto commonFor = [&]( const limen::stl::string& addon ) -> Common& {
+			limen::stl::string folder = addon;
+			for ( const auto& listed : limen::addon::list() ) if ( listed.name == addon && listed.root.starts_with( "addons://" ) ) folder = listed.root.substr( 9, listed.root.find( '/', 9 ) - 9 );
+			auto& common = commons[folder];
+			if ( !common.collector ) {
+				common.uri = FMT_FORMAT( "common{}://", serial++ );
+				common.collector = std::make_shared<limen::pack::Collector>();
+				common.mount = limen::vfs::mount( limen::pack::collect( common.uri, common.collector ) ).hash;
+			}
+			return common;
+		};
+		const auto put = [&]( const limen::stl::string& path, const void* data, size_t size, limen::pack::Format format, Common* common = nullptr ) {
+			if ( !packed && !common ) return limen::io::write( out + path, data, size ) == size;
+			auto& to = common ? *common->collector : *collector;
 			const bool metadata = format == limen::pack::Format::JSON || format == limen::pack::Format::MSGPACK;
-			std::lock_guard<std::mutex> lock( collector->mutex );
-			return collector->writer.put( path, data, size, format, metadata ? limen::pack::Compression::LZ4 : limen::pack::Compression::NONE, "", path.ends_with( ".bin" ) ? limen::pack::flags::RANGED : 0 );
+			std::lock_guard<std::mutex> lock( to.mutex );
+			return to.writer.put( path, data, size, format, metadata ? limen::pack::Compression::LZ4 : limen::pack::Compression::NONE, "", path.ends_with( ".bin" ) ? limen::pack::flags::RANGED : 0 );
+		};
+		// a picture's or a sound's Dreamcast form beside it in a pack (X.dtex, X.adp, which the Dreamcast reads first), unless the export is the pc's
+		const auto putDreamcast = [&]( const limen::stl::string& path, const limen::stl::vector<uint8_t>& bytes, Common* common ) {
+			if ( exporter.target == "pc" || bytes.empty() || ( !packed && !common ) ) return;
+			put( limen::io::replace_extension( path, limen::io::extension( path ) == "png" ? "dtex" : "adp" ), bytes.data(), bytes.size(), limen::pack::Format::RAW, common );
 		};
 
 		// the map into the pack: exported from its source when it is loadable here, else its existing export copied
@@ -167,22 +193,32 @@ namespace limen::editor::internal {
 		// pack its pack, else a file there listed as the scene's own, its own model, or one it uses
 		const std::function<void( const limen::stl::string&, const limen::stl::string&, bool )> reference = [&]( const limen::stl::string& uri, const limen::stl::string& from, bool description ) {
 			if ( uri.empty() || uri.size() > 512 ) return;
+			// a part of a file (`x.pcx#frames`): the file is looked for, the part kept
+			const size_t hash = uri.find( '#' );
+			const limen::stl::string part = hash == limen::stl::string::npos ? "" : uri.substr( hash ), whole = uri.substr( 0, hash );
 			// the file named, not the form the renderer draws best (a pack holds each form: an image and its Dreamcast variant), else the form there is
-			auto at = limen::io::normalize( limen::io::locate( uri ) );
-			if ( !limen::vfs::exists( at ) ) at = limen::io::normalize( limen::io::resolveURI( uri ) );
+			auto at = limen::io::normalize( limen::io::locate( whole ) );
+			if ( !limen::vfs::exists( at ) ) at = limen::io::normalize( limen::io::resolveURI( whole ) );
 			if ( !source.empty() && at == mapSource ) { if ( !from.empty() ) mapUsers.insert( from ); return; }
 			if ( !::inPack( at ).empty() || ( !packed && at.starts_with( ::directoryOf( file ) ) ) ) return;
 			if ( at.find( "%i" ) != limen::stl::string::npos ) { for ( const auto& page : ::pagesOf( at ) ) reference( page, from, false ); return; }
 			if ( const auto in = at.find( ".pack/" ); in != limen::stl::string::npos ) { at.resize( in + 5 ); description = false; } // an exported prefab's description
 			if ( !limen::vfs::exists( at ) ) return;
 			const auto* loader = limen::asset::loaderOf( at );
-			const bool model = loader && loader->type == limen::asset::Type::GRAPH && !limen::io::filename( at ).starts_with( "graph." ) && limen::string::lowercase( limen::io::extension( at, -1 ) ) != "pack";
+			const bool model = part.empty() && loader && loader->type == limen::asset::Type::GRAPH && !limen::io::filename( at ).starts_with( "graph." ) && limen::string::lowercase( limen::io::extension( at, -1 ) ) != "pack";
+			if ( !part.empty() ) at += part, description = false;
 			auto& list = !inFolder( at ) ? uses : model ? ownModels : files;
 			if ( std::find( list.begin(), list.end(), at ) == list.end() ) list.emplace_back( at );
 			if ( description && !model ) descriptions.insert( at );
 		};
 		// a file a property names, resolved against `root` (a JSON one a description, as an asset's is)
 		const auto named = [&]( const limen::stl::string& name, const limen::stl::string& root, const limen::stl::string& from ) {
+			// a sound by a scheme (`tags:`, `schema:`, `script:`): the waves it resolves to, as the scene's map resolves them (a Dark mission's schemas)
+			if ( const auto colon = name.find( ':' ); colon != limen::stl::string::npos && name.compare( colon, 3, "://" ) != 0 ) {
+				limen::sound::Resolved resolved;
+				if ( limen::sound::resolve( name, map, resolved ) ) for ( const auto& wave : resolved.waves ) reference( limen::io::locate( wave, root ), from, false );
+				return;
+			}
 			const auto uri = name.empty() ? name : limen::io::locate( name, root );
 			reference( uri, from, limen::string::lowercase( limen::io::extension( uri, -1 ) ) == "json" );
 		};
@@ -240,9 +276,9 @@ namespace limen::editor::internal {
 			lines.emplace_back( to.empty() ? FMT_FORMAT( "{}: not exported", source ) : "  " + to );
 		}
 		// a description goes into a pack as bytes, into a folder as its text, a reference of it to the map made the export's graph.json; anything else as is
-		const auto write = [&]( const limen::stl::string& f, const limen::stl::string& path, limen::stl::string text ) {
+		const auto write = [&]( const limen::stl::string& f, const limen::stl::string& path, limen::stl::string text, Common* common = nullptr ) {
 			const bool json = limen::pack::nameOf( path ).format == limen::pack::Format::JSON;
-			if ( !packed || !json ) {
+			if ( ( !packed && !common ) || !json ) {
 				// its text patched as a save patches it, its layout and comments kept
 				if ( const auto* described = json && embedded && mapUsers.count( f ) ? describedOf( f ) : NULL ) {
 					auto mapped = *described;
@@ -252,7 +288,7 @@ namespace limen::editor::internal {
 					auto before = limen::description::toJson( *described ), after = limen::description::toJson( mapped );
 					if ( !::shapeLike( before, parsed, limen::io::directory( f ) ) || !::shapeLike( after, parsed, limen::io::directory( f ) ) || !limen::editor::patchChanges( text, before, after ) ) lines.emplace_back( FMT_FORMAT( "{}: its map not referred to as graph.json", f ) );
 				}
-				return put( path, text.data(), text.size(), limen::pack::nameOf( path ).format );
+				return put( path, text.data(), text.size(), limen::pack::nameOf( path ).format, common );
 			}
 			// a file not referenced as a description still packs as bytes if all of it parses as one; else it is JSON a script reads
 			bool description = descriptions.count( f ) > 0;
@@ -263,12 +299,13 @@ namespace limen::editor::internal {
 				description = ext::json::isObject( document ) && !document.empty() && [&]{ limen::description::fromJson( document, f, "", &report ); return report.unclaimed.empty() && report.messages.empty(); }();
 			}
 			const auto* described = description ? describedOf( f ) : NULL;
-			if ( !described ) return put( path, text.data(), text.size(), limen::pack::Format::JSON );
+			if ( !described ) return put( path, text.data(), text.size(), limen::pack::Format::JSON, common );
 			auto mapped = *described;
 			if ( embedded && mapUsers.count( f ) ) ::referTo( mapped, mapSource, file + "/graph.json" ); // the pack's own, as the pack is read where the scene's folder is
 			const auto bytes = limen::description::toStream( mapped );
-			std::lock_guard<std::mutex> lock( collector->mutex );
-			return collector->writer.put( path, bytes.data(), bytes.size(), limen::pack::Format::NATIVE );
+			auto& to = common ? *common->collector : *collector;
+			std::lock_guard<std::mutex> lock( to.mutex );
+			return to.writer.put( path, bytes.data(), bytes.size(), limen::pack::Format::NATIVE );
 		};
 		const auto textOf = [&]( const limen::stl::string& f, limen::stl::string& text ) {
 			if ( auto it = changed.find( f ); it != changed.end() ) { text = it->second.text; return true; }
@@ -286,6 +323,16 @@ namespace limen::editor::internal {
 				if ( found || !limen::graph::instanceOf( *e ) ) return;
 				const auto sources = limen::graph::sourcesOf( e->as<limen::Object>() );
 				if ( std::find( sources.begin(), sources.end(), uri ) != sources.end() ) { out = limen::graph::descriptionOf( e->as<limen::Object>() ); found = true; }
+			});
+			// an item's view model not in hand (none made of it): as its view loads it, its clips and skin, not as a prop
+			if ( !found ) scene.process( [&]( limen::Entity* e ) {
+				if ( found || !e->hasComponent<limen::ItemBehavior::State>() ) return;
+				const auto view = limen::inventory::viewOf( e->as<limen::Object>() );
+				if ( !view || view->assets.empty() || limen::io::normalize( view->assets.front().uri ) != uri ) return;
+				auto chain = view->chain();
+				std::reverse( chain.begin(), chain.end() );
+				for ( const auto* layer : chain ) out.emplace_back( view, layer ); // (the prefabs are the cache's; the view keeps itself)
+				found = true;
 			});
 			// none spawned (a delayed asset, or its region unloaded): the loading file's description, not the template's defaults
 			if ( !found ) if ( const auto file = namedBy.find( uri ); file != namedBy.end() ) out = limen::graph::descriptionOf( file->second );
@@ -309,40 +356,64 @@ namespace limen::editor::internal {
 			neededFor[addon].emplace_back( file );
 		};
 		for ( const auto& at : uses ) {
-			const auto servedBy = limen::addon::mountOf( at ), readBy = limen::addon::readerOf( at );
-			if ( leftToAddons && ( !servedBy.empty() || !readBy.empty() ) ) { need( servedBy.empty() ? readBy : servedBy, at ); continue; }
-			const bool mounted = limen::vfs::layoutOf( at ).empty();
-			if ( !everything && !mounted ) continue;
-			const auto* loader = limen::asset::loaderOf( at );
-			// an image only an add-on reads, as the engine's own: <its file>.png where its copy would be, which limen::asset::readable takes
-			// when nothing reads the original (a part of a file, a bitmap animation's frames, stays the add-on's)
-			if ( loader && loader->type == limen::asset::Type::IMAGE && !readBy.empty() && at.find( '#' ) == limen::stl::string::npos ) {
+			const limen::stl::string file = at.substr( 0, at.find( '#' ) ); // (a part of a file: what the file is, the part read through what reads it)
+			const auto servedBy = limen::addon::mountOf( file ), readBy = limen::addon::readerOf( file ), addon = servedBy.empty() ? readBy : servedBy;
+			if ( leftToAddons && !addon.empty() ) { need( addon, at ); continue; }
+			Common* common = toCommon && !addon.empty() ? &commonFor( addon ) : nullptr;
+			const bool all = everything || common, inPack = packed || common; // (a common pack is laid out as everything is)
+			const bool mounted = limen::vfs::layoutOf( file ).empty();
+			if ( !all && !mounted ) continue;
+			if ( common ) ++common->files;
+			const auto* loader = limen::asset::loaderOf( file );
+			// an image only an add-on reads, a part of one (a bitmap animation's frames, its layers), as a picture the engine reads where its copy would
+			// be (limen::asset::pictureExportOf), which limen::asset::readable and resolvePart take when nothing reads the file
+			if ( loader && loader->type == limen::asset::Type::IMAGE && !readBy.empty() ) {
 				const auto* image = limen::asset::load<pod::Image>( at );
-				if ( image && !image->pixels.empty() && image->layers <= 1 ) {
-					limen::stl::vector<uint8_t> png;
-					limen::image::save( *image, png, true, "png" ); // (its rows as the core image loader, which opens a PNG flipped, turns them back)
-					if ( everything ) put( limen::asset::exportLayoutOf( at ) + ".png", png.data(), png.size(), limen::pack::Format::RAW );
-					else limen::io::write( limen::asset::exportOf( at ) + ".png", png.data(), png.size() );
+				if ( image && !image->pixels.empty() ) {
+					const auto png = limen::asset::pictureOf( *image );
+					if ( all ) {
+						put( limen::asset::pictureExportOf( at, true ), png.data(), png.size(), limen::pack::Format::RAW, common );
+						if ( image->layers <= 1 ) putDreamcast( limen::asset::pictureExportOf( at, true ), limen::asset::dreamcastOf( *image, at ), common ); // (frames are cut from its pixels)
+					} else limen::io::write( limen::asset::pictureExportOf( at ), png.data(), png.size() );
 					++others;
 					continue;
 				}
 			}
+			if ( file != at ) { if ( loader ) need( readBy, at ); continue; }
 			if ( loader && loader->type != limen::asset::Type::GRAPH ) need( readBy, at );
 			if ( loader && loader->type == limen::asset::Type::GRAPH ) {
-				const auto with = ::exporterTo( exporter, everything ? false : packed, everything && packed ? into + ::directoryOf( limen::asset::exportLayoutOf( at, false ) ) : limen::stl::string(), everything ? out + limen::asset::exportLayoutOf( at, true ) : limen::asset::exportOf( at, true ) );
+				const auto with = ::exporterTo( exporter, all ? false : packed, all && inPack ? ( common ? common->uri : into ) + ::directoryOf( limen::asset::exportLayoutOf( at, false ) ) : limen::stl::string(), all ? ( common ? limen::stl::string() : out ) + limen::asset::exportLayoutOf( at, true ) : limen::asset::exportOf( at, true ) );
 				const auto to = limen::graph::exportFrom( at, descriptionOf( at ), with );
 				if ( to.empty() ) lines.emplace_back( FMT_FORMAT( "{}: not exported", at ) );
-				else { ++models; if ( !everything ) lines.emplace_back( "  " + to ); }
+				else { ++models; if ( !all ) lines.emplace_back( "  " + to ); }
 				continue;
 			}
 			limen::stl::string text;
 			if ( !textOf( at, text ) ) continue;
-			if ( everything ) write( at, limen::asset::exportLayoutOf( at ), text );
-			else {
+			if ( all ) {
+				write( at, limen::asset::exportLayoutOf( at ), text, common );
+				if ( loader && loader->type == limen::asset::Type::AUDIO ) putDreamcast( limen::asset::exportLayoutOf( at ), limen::asset::dreamcastOf( at ), common );
+			} else {
 				limen::io::write( limen::asset::exportOf( at ), text.data(), text.size() );
 				lines.emplace_back( "  " + limen::asset::exportOf( at ) );
 			}
 			++others;
+		}
+
+		// each common pack: what it had, what this export wrote over it, written again and mounted (its readers repointed)
+		for ( auto& [ folder, common ] : commons ) {
+			limen::vfs::unmount( common.mount );
+			const auto commonFile = limen::pack::commonOf( folder );
+			auto& writer = common.collector->writer;
+			const size_t written = writer.size();
+			limen::pack::Reader had;
+			if ( limen::vfs::exists( commonFile ) && had.open( commonFile ) ) for ( const auto& entry : had.entries() ) {
+				limen::stl::vector<uint8_t> bytes;
+				if ( had.read( entry, bytes ) ) writer.add( entry.path, bytes, entry.format, entry.compression, entry.variant, entry.flags ); // (what this export wrote stays)
+			}
+			if ( !limen::pack::replace( commonFile, writer ) ) { lines.insert( lines.begin(), FMT_FORMAT( "{} could not be written", commonFile ) ); continue; }
+			limen::pack::mountCommon( folder );
+			lines.emplace_back( FMT_FORMAT( "  into {}: {} file(s) of {} it reads ({} entries written, {} kept)", commonFile, common.files, folder, written, writer.size() - written ) );
 		}
 
 		limen::pack::Manifest manifest;
@@ -350,6 +421,7 @@ namespace limen::editor::internal {
 		manifest.scene = files.front(); // its file in its folder, where the pack is read as it is loaded
 		std::sort( needed.begin(), needed.end() );
 		manifest.addons = needed;
+		for ( const auto& [ folder, common ] : commons ) manifest.commons.emplace_back( folder );
 		for ( const auto& addon : needed ) {
 			const auto& files = neededFor[addon];
 			limen::stl::string some;

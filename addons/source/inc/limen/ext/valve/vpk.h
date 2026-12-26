@@ -36,6 +36,5 @@ namespace ext {
 		limen::vfs::Mount mountVpk( const limen::stl::string& uri, bool temp = false );
 		limen::vfs::Mount mountGame( const limen::stl::string& uri, bool temp = false );
 		pod::Mount createVpkMount( const limen::stl::string& uri, int priority = 0 ); // exposed here in the weird twisted event non-Steam VPK files are shipped
-		limen::stl::vector<limen::stl::string> steamLibraries(); // where Steam's games are (its steamapps/common folders)
 	}
 }

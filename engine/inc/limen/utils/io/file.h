@@ -112,6 +112,10 @@ namespace limen {
 		limen::stl::string LIMEN_API locate( const limen::stl::string&, const limen::stl::string& = "" ); // where a file is, the one named: what is kept to be resolved later (by another renderer, after a swap)
 		limen::stl::string LIMEN_API preferred( const limen::stl::string& filename ); // what of a file the renderer and this platform read best (another of its name: a .dtex for one that draws the Dreamcast's images)
 		limen::stl::string LIMEN_API preferred( const limen::stl::string& filename, bool dtex ); // (a .dtex preferred or not, whatever draws)
+		// where Steam keeps its games: its steamapps/common folders, the base install's and each of libraryfolders.vdf's (none on the Dreamcast)
+		limen::stl::vector<limen::stl::string> LIMEN_API steamLibraries();
+		// a path under them (`Half-Life 2/hl2/hl2_pak_dir.vpk`, `SS2/`): the first library's that has it; "" none
+		limen::stl::string LIMEN_API inSteamLibraries( const limen::stl::string& path );
 
 		// splits "prefix://path/to/file" into "prefix://" and "path/to/file"
 		inline void splitUri( const limen::stl::string& uri, limen::stl::string& prefix, limen::stl::string& relativePath ) {

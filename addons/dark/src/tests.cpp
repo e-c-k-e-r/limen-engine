@@ -17,6 +17,7 @@
 #include <limen/engine/graph/manifest.h>
 #include <limen/engine/description/description.h>
 #include <limen/utils/tests/tests.h>
+#include <limen/engine/asset/asset.h>
 #include <cstring>
 
 // the game's hue and saturation conversion: 24 hue steps red to blue, blended with white
@@ -692,6 +693,16 @@ TEST(Lgs_ShockRobotsAndTurretsLeaveTheirCorpses, {
 	EXPECT_TRUE( ext::lgs::loadFrames( frames, "OBJ://re318_.pcx" ) );
 	EXPECT_EQ( frames.layers, (size_t) 11 );
 	EXPECT_EQ( frames.pixels.size(), (size_t) 64 * 64 * 4 * 11 );
+	// packed, a picture the engine reads (limen::editor's export, the add-on off): read back as it was, frames and all
+	pod::Image picture;
+	picture.filename = "zz.png";
+	const auto png = limen::asset::pictureOf( frames );
+	EXPECT_TRUE( limen::image::open( picture, png, "png" ) ); // (as the core image loader opens it)
+	EXPECT_EQ( picture.layers, frames.layers );
+	EXPECT_EQ( picture.size.x, frames.size.x );
+	EXPECT_EQ( picture.size.y, frames.size.y );
+	EXPECT_TRUE( picture.pixels == frames.pixels );
+	EXPECT_EQ( limen::asset::pictureExportOf( "OBJ://re318_.pcx#frames" ), limen::asset::pictureExportOf( "OBJ://re318_.pcx" ).substr( 0, limen::asset::pictureExportOf( "OBJ://re318_.pcx" ).size() - 4 ) + ".frames.png" );
 
 	ext::json::decode( wreck, impl::corpseDescription( ctx, idOf( "Slug Turret Corpse" ) ) );
 	EXPECT_EQ( wreck["metadata"]["physics"]["type"].as<limen::stl::string>( "" ), limen::stl::string( "obb" ) );

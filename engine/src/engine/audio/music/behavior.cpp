@@ -148,7 +148,7 @@ const limen::property::Table& limen::MusicBehavior::Event::properties() {
 const limen::property::Table& limen::MusicBehavior::Section::properties() {
 	using Self = limen::MusicBehavior::Section;
 	static const auto table = limen::property::table<Self>( "section", {
-		LIMEN_PROPERTY( sound, "sound", "what it plays, a sound ref; none: it passes on" ),
+		LIMEN_PROPERTY( sound, "sound", "what it plays, a sound ref; none: it passes on" ).file(),
 		LIMEN_PROPERTY( plays, "plays", "times its sound plays (none: once)" ),
 		LIMEN_PROPERTY( events, "events", "what follows it, by event; else the song's" ),
 	} );

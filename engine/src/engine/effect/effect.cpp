@@ -30,9 +30,7 @@ namespace {
 		if ( picture.tried ) return picture.frames.empty() ? nullptr : &picture;
 		picture.tried = true;
 		// (`file#selector`: a part its importer reads alone, a Dark bitmap animation's frames; kept under the whole name)
-		const size_t hash = file.find( '#' );
-		auto payload = limen::asset::resolveToPayload( hash == limen::stl::string::npos ? file : file.substr( 0, hash ), "" );
-		if ( hash != limen::stl::string::npos ) payload.selector = file.substr( hash + 1 );
+		auto payload = limen::asset::resolvePart( file );
 		payload.type = limen::asset::Type::IMAGE;
 		auto loaded = limen::asset::load( payload );
 		if ( !loaded.empty() && !payload.selector.empty() ) loaded += "#" + payload.selector;

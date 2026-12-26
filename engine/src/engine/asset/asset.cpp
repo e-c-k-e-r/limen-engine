@@ -1,5 +1,6 @@
 #include <limen/engine/asset/pack.h>
 #include <limen/engine/asset/asset.h>
+#include <cctype>
 #include <climits>
 #include <functional>
 #include <iomanip>
@@ -331,20 +332,17 @@ namespace {
 		const auto output = ::convertedOf( filename, "dtex" );
 		if ( limen::string::lowercase( limen::io::extension( filename, -1 ) ) == "dtex" || ::converted( filename, output ) ) return true;
 		LIMEN_MSG_DEBUG_IN(Asset, "Converting image: {} => {}", filename, output );
-		ext::texconv::save( ext::texconv::dreamcast( image, ext::texconv::lightmapOf( image, limen::io::filename( filename ) ) ), output );
-		return true;
+		const auto bytes = limen::asset::dreamcastOf( image, filename );
+		return !bytes.empty() && limen::io::write( output, bytes.data(), bytes.size() ) == bytes.size();
 	#else
 		return false;
 	#endif
 	}
-	// a sound as the AICA's ADPCM
 	bool convertAudio( const limen::stl::string& filename ) {
 	#if LIMEN_USE_ADP_ENCODER
 		const auto output = ::convertedOf( filename, "adp" );
 		if ( limen::string::lowercase( limen::io::extension( filename, -1 ) ) == "adp" || ::converted( filename, output ) ) return true;
-		pod::PCM pcm;
-		if ( !limen::audio::decode( filename, pcm ) ) return false;
-		const auto encoded = limen::audio::encode( "adp", pcm );
+		const auto encoded = limen::asset::dreamcastOf( filename );
 		if ( encoded.empty() ) return false;
 		LIMEN_MSG_DEBUG_IN(Asset, "Converting audio: {} => {}", filename, output);
 		return limen::io::write( output, encoded.data(), encoded.size() ) == encoded.size();
@@ -353,13 +351,26 @@ namespace {
 	#endif
 	}
 }
+limen::stl::vector<uint8_t> limen::asset::dreamcastOf( const pod::Image& image, const limen::stl::string& name ) {
+	limen::stl::vector<uint8_t> bytes;
+#if LIMEN_USE_DC_TEXCONV
+	ext::texconv::save( ext::texconv::dreamcast( image, ext::texconv::lightmapOf( image, limen::io::filename( name ) ) ), bytes );
+#endif
+	return bytes;
+}
+limen::stl::vector<uint8_t> limen::asset::dreamcastOf( const limen::stl::string& sound ) {
+#if LIMEN_USE_ADP_ENCODER
+	pod::PCM pcm; // (the AICA's ADPCM)
+	if ( limen::audio::decode( sound, pcm ) ) return limen::audio::encode( "adp", pcm );
+#endif
+	return {};
+}
 bool limen::asset::convert( const pod::Image& image, const limen::stl::string& name, const limen::stl::string& source ) {
 #if LIMEN_USE_DC_TEXCONV
 	const auto output = ::convertedOf( name, "dtex" );
 	if ( limen::io::exists( output ) && limen::io::mtime( source ) <= limen::io::mtime( output ) ) return true;
 	LIMEN_MSG_DEBUG_IN(Asset, "Converting image: {} => {}", name, output );
-	limen::stl::vector<uint8_t> bytes;
-	ext::texconv::save( ext::texconv::dreamcast( image, ext::texconv::lightmapOf( image, limen::io::filename( name ) ) ), bytes );
+	const auto bytes = limen::asset::dreamcastOf( image, name );
 	return !bytes.empty() && limen::io::write( output, bytes.data(), bytes.size() ) == bytes.size();
 #else
 	return false;
@@ -444,21 +455,25 @@ limen::stl::string limen::asset::exportBase( const limen::stl::string& source ) 
 	if ( limen::string::lowercase( base ).ends_with( ".pack" ) ) base.resize( base.size() - 5 ); // inside a pack: the pack
 	return base;
 }
-limen::stl::string limen::asset::exportLayoutOf( const limen::stl::string& source, bool packed ) {
-	if ( source.empty() ) return "";
-	const bool graph = ::isGraph( source );
-	const auto base = graph ? limen::asset::exportBase( source ) : limen::io::normalize( source );
-	auto layout = limen::vfs::layoutOf( base );
-	if ( layout.empty() ) {
-		limen::stl::string prefix, relative;
-		limen::io::splitUri( base, prefix, relative );
-		while ( !relative.empty() && relative.front() == '/' ) relative.erase( 0, 1 );
-		if ( relative.starts_with( "sound/" ) ) relative = "sounds/" + relative.substr( 6 ); // Source's folder name
-		layout = relative;
-		if ( limen::vfs::uriOf( relative ).starts_with( "data://" ) ) layout = "scenes/" + relative;
+namespace {
+	// where `source`'s export is laid out, as a model's (`graph`) or a file's
+	limen::stl::string layoutAs( const limen::stl::string& source, bool packed, bool graph ) {
+		const auto base = graph ? limen::asset::exportBase( source ) : limen::io::normalize( source );
+		auto layout = limen::vfs::layoutOf( base );
+		if ( layout.empty() ) {
+			limen::stl::string prefix, relative;
+			limen::io::splitUri( base, prefix, relative );
+			while ( !relative.empty() && relative.front() == '/' ) relative.erase( 0, 1 );
+			if ( relative.starts_with( "sound/" ) ) relative = "sounds/" + relative.substr( 6 ); // Source's folder name
+			layout = relative;
+			if ( limen::vfs::uriOf( relative ).starts_with( "data://" ) ) layout = "scenes/" + relative;
+		}
+		if ( !graph ) return layout;
+		return packed ? layout + ".pack" : layout + "/graph.json";
 	}
-	if ( !graph ) return layout;
-	return packed ? layout + ".pack" : layout + "/graph.json";
+}
+limen::stl::string limen::asset::exportLayoutOf( const limen::stl::string& source, bool packed ) {
+	return source.empty() ? "" : ::layoutAs( source, packed, ::isGraph( source ) );
 }
 limen::stl::string limen::asset::exportOf( const limen::stl::string& source, bool packed ) {
 	if ( source.empty() ) return "";
@@ -480,11 +495,40 @@ limen::stl::string limen::asset::readable( const limen::stl::string& uri ) {
 		if ( priority > over ) { exported = candidate; over = priority; }
 		if ( loader && !graph ) break;
 	}
-	// an image nothing here reads (an add-on's format, the add-on off), exported as the engine's own: <its export>.png (limen::editor export)
-	if ( !loader ) if ( const auto png = limen::asset::exportOf( uri, false ) + ".png"; limen::vfs::priorityOf( png ) != INT_MIN ) return png;
+	// an image nothing here reads (an add-on's format, the add-on off), exported as the engine's own (limen::editor export)
+	if ( !loader ) if ( const auto png = limen::asset::pictureExportOf( uri ); limen::vfs::priorityOf( png ) != INT_MIN ) return png;
+	// a model nothing here reads nor knows by its extension (a Dark object's .bin, the add-on off): its export as a model's, if one is there
+	if ( !loader && exported.empty() && !::isGraph( uri ) && limen::vfs::layoutOf( uri ).empty() ) for ( const bool packed : { true, false } ) {
+		const auto candidate = limen::vfs::uriOf( ::layoutAs( uri, packed, true ) );
+		if ( const int priority = limen::vfs::priorityOf( candidate ); priority > over ) { exported = candidate; over = priority; }
+	}
 	if ( exported.empty() ) return uri;
 	// what this build has no reader for (a glTF, a map on the Dreamcast) is its export
 	return loader && limen::vfs::priorityOf( uri ) >= over ? uri : exported;
+}
+limen::stl::string limen::asset::pictureExportOf( const limen::stl::string& uri, bool layout ) {
+	const size_t hash = uri.find( '#' );
+	const limen::stl::string file = hash == limen::stl::string::npos ? uri : uri.substr( 0, hash );
+	limen::stl::string part;
+	if ( hash != limen::stl::string::npos ) {
+		part = ".";
+		for ( const char c : uri.substr( hash + 1 ) ) part += std::isalnum( (unsigned char) c ) || c == '-' || c == '_' ? c : '_';
+	}
+	return ( layout ? limen::asset::exportLayoutOf( file ) : limen::asset::exportOf( file, false ) ) + part + ".png";
+}
+limen::stl::vector<uint8_t> limen::asset::pictureOf( const pod::Image& image ) {
+	limen::stl::vector<uint8_t> png;
+	limen::image::save( image, png, true, "png" ); // (the core image loader opens it flipped)
+	return png;
+}
+limen::asset::Payload limen::asset::resolvePart( const limen::stl::string& uri ) {
+	const size_t hash = uri.find( '#' );
+	if ( hash == limen::stl::string::npos ) return limen::asset::resolveToPayload( uri );
+	const limen::stl::string file = uri.substr( 0, hash );
+	if ( !limen::asset::loaderOf( file ) ) if ( const auto png = limen::asset::pictureExportOf( uri ); limen::vfs::priorityOf( png ) != INT_MIN ) return limen::asset::resolveToPayload( png );
+	auto payload = limen::asset::resolveToPayload( file );
+	payload.selector = uri.substr( hash + 1 );
+	return payload;
 }
 limen::asset::Payload limen::asset::resolveToPayload( const limen::stl::string& _uri, const limen::stl::string& mime ) {
 	const auto uri = limen::asset::readable( _uri );

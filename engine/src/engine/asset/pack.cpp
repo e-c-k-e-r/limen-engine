@@ -764,6 +764,46 @@ limen::stl::vector<limen::vfs::Mount> limen::pack::mountRoot( const std::shared_
 	#define LIMEN_ADDONS "./addons/"
 #endif
 
+namespace {
+	// the common packs mounted, by add-on
+	std::mutex commonsMutex;
+	limen::stl::unordered_map<limen::stl::string, limen::stl::vector<size_t>> commons; // its mounts
+	// under the games' own mounts (valve:// 10, game:// 11, a Dark archive's 1000) and over data/ (0): where a game is mounted its files are read as
+	// a load asks for them (a view's clips, not the prop the export was made as), the pack stands in where it is not (the Dreamcast)
+	constexpr int COMMON_PRIORITY = 5;
+}
+limen::stl::string limen::pack::commonOf( const limen::stl::string& addon ) { return "addons://" + addon + "/common.pack"; }
+bool limen::pack::commonMounted( const limen::stl::string& addon ) {
+	std::lock_guard<std::mutex> lock( ::commonsMutex );
+	return ::commons.count( addon ) > 0;
+}
+bool limen::pack::mountCommon( const limen::stl::string& addon ) {
+	if ( limen::pack::commonMounted( addon ) ) return true;
+	const auto file = limen::pack::commonOf( addon );
+	if ( !limen::vfs::exists( file ) ) return false;
+	auto reader = std::make_shared<Reader>();
+	if ( !reader->open( file ) ) { LIMEN_MSG_ERROR( "{} is not mounted: {}", file, reader->why ); return false; }
+	limen::stl::vector<size_t> hashes;
+	for ( const auto& mounted : limen::pack::mountRoot( reader, ::COMMON_PRIORITY ) ) hashes.emplace_back( mounted.hash );
+	{
+		std::lock_guard<std::mutex> lock( ::commonsMutex );
+		::commons[addon] = hashes;
+	}
+	LIMEN_MSG_INFO( "addon {}: its common pack mounted", addon );
+	return true;
+}
+bool limen::pack::unmountCommon( const limen::stl::string& addon ) {
+	limen::stl::vector<size_t> hashes;
+	{
+		std::lock_guard<std::mutex> lock( ::commonsMutex );
+		auto it = ::commons.find( addon );
+		if ( it == ::commons.end() ) return false;
+		hashes = std::move( it->second );
+		::commons.erase( it );
+	}
+	for ( const auto hash : hashes ) limen::vfs::unmount( hash );
+	return true;
+}
 limen::stl::vector<limen::stl::string> limen::pack::mountAddons() {
 	static bool mounted = false;
 	limen::stl::vector<limen::stl::string> names;
@@ -790,6 +830,8 @@ limen::stl::vector<limen::stl::string> limen::pack::mountAddons() {
 			if ( !reader->open( "addons://" + name ) ) { LIMEN_MSG_ERROR( "addon {} is not mounted: {}", name, reader->why ); continue; }
 			mountRoot( reader, priority++ );
 		} else {
+			// its common pack, mounted now or as an export first writes it
+			limen::pack::mountCommon( name );
 			limen::vfs::mountRoot( LIMEN_ADDONS + name, priority++, false, true ); // (read only: data/'s writes and folders stay data/'s)
 		}
 		LIMEN_MSG_INFO( "addon {} mounted", name );
@@ -871,6 +913,7 @@ const limen::property::Table& limen::pack::Manifest::properties() {
 		LIMEN_PROPERTY( size, "size", "a material's repeat, metres" ),
 		LIMEN_PROPERTY( dtex, "dtex", "a material's slots' Dreamcast formats" ),
 		LIMEN_PROPERTY( addons, "addons", "the add-ons it is read through: loading it needs them on" ),
+		LIMEN_PROPERTY( commons, "commons", "the add-ons whose common packs it reads: loading it needs them there" ),
 	} );
 	return table;
 }

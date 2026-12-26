@@ -276,10 +276,11 @@ limen::stl::vector<limen::Scene*> limen::scene::scenes;
 bool limen::scene::printTaskCalls = false;
 
 namespace {
-	// the add-ons an export is read through that are off, named; "" none
+	// the add-ons an export is read through that are off, and the common packs it reads that are not there, named; "" none
 	limen::stl::string addonsOff( const limen::pack::Manifest& manifest ) {
 		limen::stl::string off;
 		for ( const auto& addon : manifest.addons ) if ( !limen::addon::enabled( addon ) ) off += ( off.empty() ? "" : ", " ) + addon;
+		for ( const auto& addon : manifest.commons ) if ( !limen::pack::commonMounted( addon ) ) off += ( off.empty() ? "" : ", " ) + addon + "'s common pack";
 		return off;
 	}
 }
@@ -307,7 +308,7 @@ limen::Scene& limen::scene::load( const limen::stl::string& name, const limen::s
 			LIMEN_MSG_ERROR( "{} is not a scene: {}", packFile, pack->why.empty() ? limen::stl::string( "its manifest names none" ) : pack->why );
 			pack = NULL;
 		} else if ( !off.empty() ) {
-			LIMEN_MSG_ERROR( "{} is read through add-ons that are off: {} (turn them on at the start menu)", packFile, off );
+			LIMEN_MSG_ERROR( "{} is read through what is not here: {} (an add-on is turned on at the start menu; a common pack is in its add-on's folder)", packFile, off );
 			pack = NULL;
 			filename = ""; // (its scene.json, read through the pack by its path, is not read either)
 		} else if ( file.find( "://" ) == limen::stl::string::npos ) {
@@ -320,7 +321,7 @@ limen::Scene& limen::scene::load( const limen::stl::string& name, const limen::s
 			filename = file;
 		}
 	} else if ( limen::pack::Manifest manifest; limen::pack::manifestOf( limen::io::directory( filename ), manifest ) && !manifest.scene.empty() && !::addonsOff( manifest ).empty() ) {
-		LIMEN_MSG_ERROR( "{} is read through add-ons that are off: {} (turn them on at the start menu)", filename, ::addonsOff( manifest ) );
+		LIMEN_MSG_ERROR( "{} is read through what is not here: {} (an add-on is turned on at the start menu; a common pack is in its add-on's folder)", filename, ::addonsOff( manifest ) );
 		filename = "";
 	} else if ( limen::pack::Manifest manifest; limen::pack::manifestOf( limen::io::directory( filename ), manifest ) && !manifest.scene.empty() ) {
 		// an unpacked pack: its data/ layout mounted as the pack's would be, its root at the scene's folder as the pack's is

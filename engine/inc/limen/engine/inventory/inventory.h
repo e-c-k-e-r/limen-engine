@@ -7,7 +7,9 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace limen { class Entity; typedef limen::Entity Object; namespace property { struct Table; } }
+#include <memory>
+
+namespace limen { class Entity; typedef limen::Entity Object; namespace property { struct Table; } namespace description { struct Description; } }
 
 // what an entity holds (an InventoryBehavior's): items, entities with an ItemBehavior, stowed out of the world (hidden, bodiless, not ticking) until
 // they are dropped or given on; one with a slot may be in hand, thawed to tick (its scripts are what it does) but still out of the world.
@@ -58,6 +60,9 @@ namespace limen {
 		// where its shots leave its view model (item.view.muzzle), in the world where the eye sees it (its view's narrower lens carried over), and
 		// `scale` how much larger than the world's that lens draws there; false: no view, no muzzle
 		bool LIMEN_API muzzle( limen::Object& item, pod::Vector3f& at, float* scale = NULL );
+		// what its view loads its model with (its prefab, the model, the view's field of view; `fov` <= 0: its own, else 90): an export makes the model so;
+		// null: it has no view model
+		std::shared_ptr<const limen::description::Description> LIMEN_API viewOf( limen::Object& item, float fov = 0.0f );
 		// what holds it, NULL none
 		limen::Object* LIMEN_API holderOf( limen::Object& item );
 		// the player in control: its attack and attack2 are what its hand holds

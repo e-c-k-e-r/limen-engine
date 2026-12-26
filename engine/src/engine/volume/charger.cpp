@@ -113,9 +113,9 @@ const limen::property::Table& limen::ChargerBehavior::State::properties() {
 		LIMEN_PROPERTY( rate, "charger.rate", "points a second" ).min( 0 ),
 		LIMEN_PROPERTY( reach, "charger.reach", "metres from the user's eye, still using it" ).min( 0 ),
 		LIMEN_PROPERTY( weapons, "charger.weapons", "a use fills its user's charged weapons (an energy gun's charge) at once" ),
-		LIMEN_PROPERTY( sounds.start, "charger.sounds.start", "as a use starts it" ),
-		LIMEN_PROPERTY( sounds.loop, "charger.sounds.loop", "while it gives, looped" ),
-		LIMEN_PROPERTY( sounds.deny, "charger.sounds.deny", "a use it has nothing for" ),
+		LIMEN_PROPERTY( sounds.start, "charger.sounds.start", "as a use starts it" ).file(),
+		LIMEN_PROPERTY( sounds.loop, "charger.sounds.loop", "while it gives, looped" ).file(),
+		LIMEN_PROPERTY( sounds.deny, "charger.sounds.deny", "a use it has nothing for" ).file(),
 	} );
 	return table;
 }
