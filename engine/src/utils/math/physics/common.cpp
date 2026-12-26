@@ -64,7 +64,7 @@ void impl::updateActivity( pod::PhysicsBody& body, float dt ) {
 		float radius = limen::vector::norm( ( body.bounds.max - body.bounds.min ) * 0.5f );
 		if ( radius > EPS ) angularEpsilon = std::max( angularEpsilon, pod::Activity::linearSleepEpsilon / radius );
 	}
-	if ( body.activity.allowSleep &&
+	if ( body.activity.allowSleep && !body.drive.active &&
 		linSpeed2 < pod::Activity::linearSleepEpsilon * pod::Activity::linearSleepEpsilon &&
 		angSpeed2 < angularEpsilon * angularEpsilon ) {
 		body.activity.sleepTimer += dt;

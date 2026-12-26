@@ -82,6 +82,11 @@ namespace limen {
 		void LIMEN_API applyAngularVelocity( pod::PhysicsBody& body, const pod::Vector3f& velocity );
 		void LIMEN_API applyAngularVelocity( pod::PhysicsBody& body, const pod::Quaternion<>& q, float dt = 0 );
 
+		// driven to a pose (its transform's, world space) from the next step on: see pod::PhysicsBody::Drive; given again each frame as what holds it moves
+		void LIMEN_API driveTo( pod::PhysicsBody& body, const pod::Vector3f& position, const pod::Quaternion<>& orientation, float arrive = 0.0f, float speed = 0.0f, float turn = 0.0f );
+		// let go: it moves as it would from where it is, with the velocities the drive left it
+		void LIMEN_API stopDriving( pod::PhysicsBody& body );
+
 		void LIMEN_API applyRotation( pod::PhysicsBody& body, const pod::Quaternion<>& q );
 		void LIMEN_API applyRotation( pod::PhysicsBody& body, const pod::Vector3f& axis, float angle );
 

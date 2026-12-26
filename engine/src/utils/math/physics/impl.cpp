@@ -1017,6 +1017,13 @@ void limen::physics::applyTorque( pod::PhysicsBody& body, const pod::Vector3f& t
 	if ( body.inverseMass == 0.0f ) return; ::activate( body );
 	body.torqueAccumulator += torque;
 }
+void limen::physics::driveTo( pod::PhysicsBody& body, const pod::Vector3f& position, const pod::Quaternion<>& orientation, float arrive, float speed, float turn ) {
+	::activate( body );
+	body.drive = { .active = true, .position = position, .orientation = limen::quaternion::normalize( orientation ), .arrive = arrive, .speed = speed, .turn = turn };
+}
+void limen::physics::stopDriving( pod::PhysicsBody& body ) {
+	body.drive.active = false;
+}
 void limen::physics::setVelocity( pod::PhysicsBody& body, const pod::Vector3f& v ) {
 	::activate( body );
 	body.velocity = v;
@@ -1036,6 +1043,7 @@ void limen::physics::freeze( pod::PhysicsBody& body, bool frozen ) {
 			// asleep is not enough: a body something falls on is pushed by the solver, which takes a sleeper as movable
 			// a massless one is not, and is in the static BVH, both rebuilt (it leaves the dynamic one)
 			each->activity.frozen = true;
+			each->drive.active = false; // (where it is: nothing drives it on)
 			each->activity.frozenInverseMass = each->inverseMass;
 			each->inverseMass = 0.0f;
 			// a massless body is awake or it is left out of what others stop against

@@ -391,7 +391,6 @@ void limen::WeaponBehavior::initialize( limen::Object& self ) {
 		m.run.next = std::max( m.run.next, limen::time::current + m.deploy );
 		m.run.down[0] = m.run.down[1] = m.run.was[0] = m.run.was[1] = false;
 		if ( auto* holder = limen::Entity::find( hand.holder ) ) if ( !m.sounds.deploy.empty() ) limen::sound::play( *holder, m.sounds.deploy );
-		limen::inventory::animate( self, "draw" );
 	} );
 	this->addHook( "item:Holster.%UID%", [&]( limen::inventory::Hand& hand ) {
 		auto& m = this->getComponent<State>();

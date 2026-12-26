@@ -129,6 +129,7 @@ void limen::PlayerCameraBehavior::tick( limen::Object& self ) {
 	if ( this->hasComponent<limen::PlayerInputBehavior::State>() ) {
 		auto& input = this->getComponent<limen::PlayerInputBehavior::State>();
 
+		if ( input.lookTaken && ( input.look.x != 0 || input.look.y != 0 ) ) { input.taken += input.look; input.look = {0, 0}; } // (a script's, not the eye's)
 		if ( input.look.x != 0 || input.look.y != 0 ) { // either: a purely horizontal look has no y
 			metadata.queued.x += input.look.x * metadata.mouse.sensitivity.x;
 			metadata.queued.y += input.look.y * metadata.mouse.sensitivity.y;

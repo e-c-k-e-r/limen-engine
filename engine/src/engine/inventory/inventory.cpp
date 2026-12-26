@@ -78,6 +78,7 @@ namespace {
 		it.run.hand = taken;
 		limen::ItemBehavior::settle( item );
 		limen::ItemBehavior::view( item, taken ? &holder : NULL );
+		if ( taken ) limen::inventory::animate( item, "draw" ); // (its view drawn, a weapon or not; played once its model is in)
 		limen::inventory::Hand payload;
 		payload.holder = holder.uid();
 		payload.item = item.uid();

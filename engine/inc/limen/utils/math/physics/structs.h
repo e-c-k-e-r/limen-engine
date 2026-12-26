@@ -511,6 +511,17 @@ namespace pod {
 		pod::PhysicsMaterial material;
 		pod::Activity activity;
 		pod::MediumState water, ladder;
+		// a pose it is driven to (the physics and gravity guns hold what they carry by it: limen::physics::driveTo): each step sets its velocities to close
+		// what is left of the way in `arrive` seconds, at most `speed` and `turn`, then solves its contacts as any body's, so it is driven alike at any frame
+		// rate and stops against what it meets; gravity is not felt, nor does it sleep
+		struct Drive {
+			bool active = false;
+			pod::Vector3f position = {}; // its transform's, world space
+			pod::Quaternion<> orientation = { 0, 0, 0, 1 };
+			float arrive = 0.0f; // (s) a step at least
+			float speed = 0.0f; // (m/s) 0: any
+			float turn = 0.0f; // (rad/s) 0: any
+		} drive;
 
 		// what the entity was last given and holds, in its transform's local space
 		struct Pose {

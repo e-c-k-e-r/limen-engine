@@ -58,4 +58,5 @@ namespace impl {
 	void snapVelocity( pod::PhysicsBody& body, float dt, float threshold = 0.01f );
 	void integrateKinematic( pod::PhysicsBody& body, float dt );
 	void integrate( pod::PhysicsBody& body, float dt );
+	void applyDrive( pod::PhysicsBody& body, float dt );
 }
