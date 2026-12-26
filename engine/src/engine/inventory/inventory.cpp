@@ -375,6 +375,16 @@ bool limen::inventory::controls( limen::Object& holder ) {
 	if ( &limen::scene::current().getPlayer() != &holder || !holder.hasComponent<limen::PlayerInputBehavior::State>() ) return false;
 	return holder.getComponent<limen::PlayerInputBehavior::State>().control;
 }
+bool limen::inventory::restock( limen::Object& holder ) {
+	auto* m = ::inventoryOf( holder );
+	if ( !m || !m->run.items.empty() ) return false;
+	m->run.dropped = false;
+	m->run.started = false;
+	m->run.held = -1;
+	m->run.unresolved = m->items;
+	holder.wake(); // (made on its tick, the one in hand taken)
+	return true;
+}
 bool limen::inventory::use( limen::Object& holder, limen::Object& item ) {
 	auto* m = ::inventoryOf( holder );
 	auto* it = ::itemOf( item );

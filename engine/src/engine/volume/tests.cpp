@@ -281,6 +281,14 @@ TEST(Volume_HealthThatIsNotSolidOnceDeadIsOutOfTheWay, {
 	EXPECT_TRUE( corpse.getComponent<pod::PhysicsBody>().activity.frozen );
 	EXPECT_EQ( crate.getComponent<pod::PhysicsBody>().collider.category, (uint32_t) pod::Collider::CATEGORY_DYNAMIC );
 	EXPECT_FALSE( crate.getComponent<pod::PhysicsBody>().activity.frozen );
+	// brought back (a player's respawn): whole, its body as it was before its death
+	limen::HealthBehavior::revive( corpse );
+	EXPECT_FALSE( corpse.getComponent<limen::HealthBehavior::State>().run.dead );
+	EXPECT_FLOAT_EQ( corpse.getComponent<limen::HealthBehavior::State>().health, 10.0f );
+	EXPECT_EQ( corpse.getComponent<pod::PhysicsBody>().collider.category, (uint32_t) pod::Collider::CATEGORY_NPC );
+	EXPECT_FALSE( corpse.getComponent<pod::PhysicsBody>().activity.frozen );
+	EXPECT_TRUE( corpse.getComponent<pod::PhysicsBody>().inverseMass > 0.0f );
+	EXPECT_TRUE( limen::damage::apply( corpse, 1.0f ) ); // (hurt again)
 	for ( auto* each : { &corpse, &crate } ) each->getComponent<pod::PhysicsBody>().world = nullptr;
 })
 

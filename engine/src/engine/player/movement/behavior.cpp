@@ -1,3 +1,4 @@
+#include "../../volume/behavior.h"
 #include "behavior.h"
 #include <limen/engine/description/description.h>
 #include <limen/engine/record/entity.h>
@@ -53,6 +54,8 @@ void limen::PlayerMovementBehavior::initialize(limen::Object& self) {
 
 void limen::PlayerMovementBehavior::tick(limen::Object& self) {
 	if ( !this->hasComponent<limen::PlayerInputBehavior::State>() ) return;
+	// dead: it does not move itself (PlayerLifeBehavior shows its death, and brings it back)
+	if ( this->hasComponent<limen::HealthBehavior::State>() && this->getComponent<limen::HealthBehavior::State>().run.dead ) return;
 
 	auto& input = this->getComponent<limen::PlayerInputBehavior::State>();
 	auto& metadata = this->getComponent<limen::PlayerMovementBehavior::State>();

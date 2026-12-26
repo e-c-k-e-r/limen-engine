@@ -11,6 +11,9 @@
 #include <limen/engine/animation/animator.h>
 #include <limen/utils/math/physics.h>
 #include <limen/utils/init/init.h>
+#include <limen/utils/io/console.h>
+#include <limen/utils/io/fmt.h>
+#include <limen/engine/scene/scene.h>
 
 #include <algorithm>
 #include <limits>
@@ -32,8 +35,9 @@ namespace {
 			auto& body = self.getComponent<pod::PhysicsBody>();
 			if ( !body.world ) return false;
 			// out of the way; one that holds things still met by the eye's ray, to be searched (System Shock 2's bodies)
+			if ( !m.run.category ) m.run.category = body.collider.category;
 			limen::physics::setColliderCategory( body, (uint32_t) ( limen::inventory::items( self ).empty() ? pod::Collider::CATEGORY_NONE : pod::Collider::CATEGORY_LOOT ) );
-			if ( body.inverseMass > 0.0f ) limen::physics::freeze( body );
+			if ( body.inverseMass > 0.0f ) { limen::physics::freeze( body ); m.run.froze = true; }
 		}
 		if ( m.death.animation.empty() ) return true;
 		limen::Object* root = NULL;
@@ -60,6 +64,22 @@ void limen::HealthBehavior::set( limen::Object& self, float health, size_t activ
 	if ( m.run.died ) m.run.died( self, activator );
 	self.callHook( "health:Died.%UID%" ); // (what it holds falls: its inventory hears it, frozen or not)
 	if ( !( m.run.laid = ::lie( self, m, false ) ) ) self.queueHook( "health:Lie.%UID%", 0.1f );
+	self.wake();
+}
+void limen::HealthBehavior::revive( limen::Object& self, float health ) {
+	auto& m = this->getComponent<State>();
+	if ( !m.run.dead ) return;
+	m.run.dead = m.run.laid = false;
+	m.health = health > 0.0f ? health : m.max > 0.0f ? m.max : 100.0f;
+	if ( self.hasComponent<pod::PhysicsBody>() ) {
+		auto& body = self.getComponent<pod::PhysicsBody>();
+		if ( m.run.froze ) limen::physics::freeze( body, false );
+		if ( m.run.category ) limen::physics::setColliderCategory( body, m.run.category );
+	}
+	m.run.category = 0;
+	m.run.froze = false;
+	limen::io::fire( self, "OnHealthChanged", limen::io::Parameter::of( ::share( m ) ), 0 );
+	self.callHook( "health:Revived.%UID%" );
 	self.wake();
 }
 bool limen::HealthBehavior::hurt( limen::Object& self, float amount, uint32_t kind, size_t inflictor, size_t attacker ) {
@@ -140,3 +160,14 @@ void limen::HealthBehavior::State::unpack( limen::Object& self, limen::record::R
 	run.dead = dead;
 	if ( dead ) self.queueHook( "health:Lie.%UID%", 0.0f );
 }
+// Source's `kill`: the player (or an entity by uid) dies, as a hurt of all it has would kill it
+static limen::init::Registration healthCommands( []{
+	limen::console::registerCommand( "kill", "the player (or uid) dies: kill [uid]", []( const limen::stl::vector<limen::stl::string>& a ) -> limen::stl::string {
+		limen::Entity* who = nullptr;
+		if ( !a.empty() && !a[0].empty() ) who = limen::Entity::find( (size_t) std::strtoull( a[0].c_str(), NULL, 10 ) );
+		else if ( !limen::scene::scenes.empty() ) { auto& scene = limen::scene::current(); auto& player = scene.getPlayer(); if ( player.uid() != scene.uid() ) who = &player; }
+		if ( !who || !who->hasComponent<limen::HealthBehavior::State>() ) return "error: no one with health";
+		limen::HealthBehavior::set( who->as<limen::Object>(), 0.0f );
+		return FMT_FORMAT( "{} killed", who->name() );
+	} );
+} );

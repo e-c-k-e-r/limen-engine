@@ -74,6 +74,8 @@ namespace limen {
 		// one of an item's sounds, found as its own description names it (a Dark gun's `tags:` in its game's schemas, which it carries), heard from its
 		// holder; else found from the holder; the file, "" none
 		limen::stl::string LIMEN_API sound( limen::Object& item, limen::Entity& holder, const limen::stl::string& ref );
+		// what it started with (its description's `inventory.items`) made again, as for a holder that came back from its death holding nothing; false: it holds something, or has no inventory
+		bool LIMEN_API restock( limen::Object& holder );
 		std::shared_ptr<const limen::description::Description> LIMEN_API viewOf( limen::Object& item, float fov = 0.0f );
 		// what holds it, NULL none
 		limen::Object* LIMEN_API holderOf( limen::Object& item );

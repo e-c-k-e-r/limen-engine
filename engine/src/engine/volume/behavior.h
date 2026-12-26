@@ -100,6 +100,8 @@ namespace limen {
 			struct {
 				bool dead = false;
 				bool laid = false; // its death is shown: played, its body out of the way
+				uint32_t category = 0; // what its body collided as before its death put it out of the way; 0 untouched
+				bool froze = false; // its death froze its body
 				std::function<void( limen::Object&, size_t )> died; // with the killer; its Breakable listens
 			} run;
 			static const limen::property::Table& properties();
@@ -110,6 +112,8 @@ namespace limen {
 		bool hurt( limen::Object&, float amount, uint32_t kind = 0, size_t inflictor = 0, size_t attacker = 0 );
 		// fires its outputs; dies at 0
 		void set( limen::Object&, float health, size_t activator = 0 );
+		// alive again with `health` (0: its most), what its death did to its body undone (health:Revived)
+		void revive( limen::Object&, float health = 0.0f );
 	}
 
 	// gives health or armour, a point at a time, to one that holds a use on it (looking at it, near), from what it has left: Source's item_healthcharger and

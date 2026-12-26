@@ -44,12 +44,18 @@ void limen::PlayerModelBehavior::tick( limen::Object& self ) {
 		metadata.reference = &controllerTransform;
 	}
 
-	if ( !metadata.hide || metadata.set || this->getChildren().size() != 1 ) return;
+	// hidden or shown as `hide` says, once its draws are all in (a death shows it: PlayerLifeBehavior)
+	if ( metadata.set ) return;
+	size_t draws = 0, made = 0;
 	this->process([&](limen::Entity* entity){
-		if ( !entity->hasComponent<pod::Drawable>() || !entity->getComponent<pod::Drawable>().object ) return;
-		limen::renderer::setHidden( entity->getComponent<pod::Drawable>().object, metadata.hide );
-		metadata.set = true;
+		if ( !entity->hasComponent<pod::Drawable>() ) return;
+		++draws;
+		const auto object = entity->getComponent<pod::Drawable>().object;
+		if ( !object ) return;
+		++made;
+		limen::renderer::setHidden( object, metadata.hide );
 	});
+	metadata.set = draws > 0 && made == draws;
 }
 
 void limen::PlayerModelBehavior::render( limen::Object& self ){}
