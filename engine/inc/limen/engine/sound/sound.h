@@ -24,6 +24,8 @@ namespace limen {
 			limen::stl::vector<limen::stl::string> waves; // one of them is played
 			pod::Vector2f volume = { 1, 1 }, pitch = { 1, 1 }; // ranges, picked between
 			float radius = NAN; // metres, nan: the emitter's
+			float reference = NAN; // metres heard whole, then falling as one over the distance (Source's soundlevel); nan: the emitter's
+			limen::stl::string channel; // an entity's sound on a channel cuts its last on it (Source's CHAN_WEAPON); "": they play over each other
 			int8_t loop = -1; // 0: play once, -1: as the file does
 		};
 		// resolves a scheme's ref for an entity; false when it names nothing

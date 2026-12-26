@@ -1164,6 +1164,13 @@ TEST(SourceClass_ASoundScriptIsItsWaves, {
 	EXPECT_GE( found.waves.size(), (size_t) 1 );
 	if ( !found.waves.empty() ) EXPECT_TRUE( found.waves[0].starts_with( "valve://sound/" ) );
 	EXPECT_FALSE( limen::sound::resolve( "script:No.Such.Sound", nullptr, found ) );
+	// a name Counter-Strike: Source shares with Half-Life 2 is Half-Life 2's (its loose scripts are mounted first): an explosion is explode3-5, not debris
+	if ( limen::sound::resolve( "script:BaseExplosionEffect.Sound", nullptr, found ) && !found.waves.empty() ) EXPECT_TRUE( found.waves[0].find( "explode" ) != limen::stl::string::npos );
+	// a gun's shot is on the weapon's channel (the next cuts it) and heard whole far off (SNDLVL_GUNFIRE: 140 dB, thousands of metres)
+	if ( limen::sound::resolve( "script:Weapon_SMG1.Single", nullptr, found ) ) {
+		EXPECT_EQ( found.channel, limen::stl::string( "weapon" ) );
+		EXPECT_TRUE( found.reference > 1000.0f );
+	}
 })
 // a switched or patterned light is a LightControl: dark at first by its flag, except a light_dynamic; a style's letters; styles from 32 are its layer;
 // any other light is not one (`test SourceClass`)

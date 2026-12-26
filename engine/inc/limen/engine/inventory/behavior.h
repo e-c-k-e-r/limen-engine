@@ -17,6 +17,8 @@ namespace limen {
 		LIMEN_BEHAVIOR_DEFINE_TYPE();
 		EXT_BEHAVIOR_DEFINE_TRAITS();
 		EXT_BEHAVIOR_DEFINE_FUNCTIONS();
+		// a sound its view's clip plays as it plays: `at` seconds into it, a sound (a view model's event: the 357's reload)
+		struct LIMEN_API Cue { float at = 0.0f; limen::stl::string sound; static const limen::property::Table& properties(); };
 		LIMEN_BEHAVIOR_DEFINE_STATE(
 			limen::stl::string name; // as shown; its entity's when empty
 			uint32_t slot = 0; // 1 to 9: held in hand, chosen by that key; 0 never in hand (a key, loot)
@@ -43,6 +45,7 @@ namespace limen {
 				pod::Quaternion<> orientation = { 0, 0, 0, 1 }; // turned so in the eye's axes (a model that faces another way)
 				// its clips by what it does (idle, draw, fire, fire2, empty, reload, hit, miss), one of them picked; a name without one plays the clip of that name
 				limen::stl::unordered_map<limen::stl::string, limen::stl::vector<limen::stl::string>> animations;
+				limen::stl::unordered_map<limen::stl::string, limen::stl::vector<Cue>> sounds; // the sounds of its clips, by the clip's name, as they play
 				struct { limen::stl::string node; pod::Vector3f offset = {}; } muzzle; // where its shots leave it: a node of its model, a place from it; none none
 			} view;
 
@@ -58,6 +61,7 @@ namespace limen {
 				size_t view = 0; // its view model's entity, while in the player's hand
 				bool attack = false; // its holder's attack held as it last ticked (a use is a press)
 				limen::stl::string pending; // what its view is to play once its model is in
+				limen::stl::vector<std::pair<double, limen::stl::string>> cues; // its playing clip's sounds still to come, by when
 				struct { double last = -1.0, bob = 0.0; pod::Vector3f facing = {}; } sway; // its view's lag behind the eye and its bob
 			} run;
 			static const limen::property::Table& properties();
@@ -120,6 +124,7 @@ namespace limen {
 			float decal = 0.12f;
 			limen::stl::string tracer; // a streak from the muzzle to where a bullet goes, a picture; none: none
 			uint32_t tracers = 1; // every how many bullets has one
+			float tracerWidth = 0.015f; // its width, metres (Source's: under an inch; the AR2's gunship tracer a hand's)
 		};
 		LIMEN_BEHAVIOR_DEFINE_TYPE();
 		EXT_BEHAVIOR_DEFINE_TRAITS();
@@ -145,6 +150,7 @@ namespace limen {
 				uint32_t with[2] = { 0, 0 }; // which ammo each clip holds: 0 its own, then its alternates
 				float unzoomed = 0.0f; // its holder's eye's field of view before it zoomed; 0 not zoomed
 				bool reloading = false; // one that loads a round at a time is in its reload (its start played)
+				bool pump = false; // its reload began from empty: its first trigger's after (a pump) once it is done
 				uint32_t bullets = 0; // fired, for its tracers
 				bool dry[2] = { false, false }; // pulled with nothing to fire: once a pull
 				bool reloadHeld = false;

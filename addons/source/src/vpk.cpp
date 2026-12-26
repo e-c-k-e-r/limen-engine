@@ -7,6 +7,7 @@
 
 #include <limen/utils/io/vfs.h>
 #include <limen/utils/io/file.h>
+#include <limen/utils/string/ext.h>
 #include <limen/utils/userdata/userdata.h>
 #include <limen/engine/asset/asset.h>
 #include <limen/utils/memory/memcpy.h>
@@ -344,6 +345,12 @@ bool ext::valve::readVpk( const pod::VpkArchive& vpk, const limen::stl::string& 
 }
 
 limen::vfs::Mount ext::valve::mountVpk( const limen::stl::string& uri, bool temp ) {
+	// a game's folder (not a .vpk): its loose files beside its archives, as Source reads them before them (Half-Life 2's scripts: its sound scripts, its weapons')
+	if ( !limen::string::lowercase( uri ).ends_with( ".vpk" ) ) {
+		const limen::stl::string path = limen::io::inSteamLibraries( uri );
+		if ( path.empty() ) { LIMEN_MSG_ERROR( "Failed to mount a game's folder: {}", uri ); return { 0 }; }
+		return limen::vfs::mount( limen::vfs::createDiskMount( FMT_FORMAT( "valve://{}", path ), 10 ), temp );
+	}
 	return limen::vfs::mount( ext::valve::createVpkMount( FMT_FORMAT( "valve://{}", uri ), 10 ), temp );
 }
 limen::vfs::Mount ext::valve::mountGame( const limen::stl::string& uri, bool temp ) {

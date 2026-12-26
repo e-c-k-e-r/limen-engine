@@ -13,8 +13,14 @@ namespace ext {
 		limen::stl::string mdlVariant( const limen::stl::string& filename, int32_t body, int32_t skin );
 		// a model of its own: skeleton as nodes, a skin, and the mesh that follows
 		void readMdl( limen::graph::ImportContext& import, const limen::stl::string& filename );
-		// a sequence of a model (not of what it includes): its name, its activity (ACT_VM_RELOAD), and how long it plays (Source's SequenceDuration)
-		struct Sequence { limen::stl::string name, activity; float seconds = 0; };
+		// a sequence of a model (not of what it includes): its name, its activity (ACT_VM_RELOAD), how long it plays (Source's SequenceDuration), and the
+		// sounds its events play (AE_CL_PLAYSOUND: a sound script's name), seconds into it
+		struct Sequence {
+			struct Sound { float seconds = 0; limen::stl::string name; };
+			limen::stl::string name, activity;
+			float seconds = 0;
+			limen::stl::vector<Sound> sounds;
+		};
 		// a model's own sequences, in order; false: none read
 		bool mdlSequences( const limen::stl::string& filename, limen::stl::vector<Sequence>& out );
 		// a place on a model (its $attachment: a view model's muzzle), on a bone: where from it, in the engine's axes and metres

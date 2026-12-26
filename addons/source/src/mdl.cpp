@@ -1208,6 +1208,17 @@ bool ext::valve::mdlSequences( const limen::stl::string& filename, limen::stl::v
 			const int32_t frames = animAt<int32_t>( mdl, desc + 16 );
 			if ( fps > 0.0f && frames > 1 ) sequence.seconds = (float) ( frames - 1 ) / fps;
 		}
+		// its events that play a sound (AE_CL_PLAYSOUND, 5004, or named so): mstudioevent_t, 80 bytes, its cycle, event, type, options
+		const int32_t events = animAt<int32_t>( mdl, seq + 24 ), eventIndex = animAt<int32_t>( mdl, seq + 28 );
+		for ( int32_t e = 0; e < events && e < 64; ++e ) {
+			const int64_t at = seq + eventIndex + (int64_t) e * 80;
+			const int32_t event = animAt<int32_t>( mdl, at + 4 ), type = animAt<int32_t>( mdl, at + 8 );
+			const bool named = ( type & ( 1 << 10 ) ) && impl::animString( mdl, at + animAt<int32_t>( mdl, at + 76 ) ) == "AE_CL_PLAYSOUND";
+			if ( event != 5004 && !named ) continue;
+			limen::stl::string options;
+			for ( int64_t k = at + 12; k < at + 76 && k < (int64_t) mdl.size() && mdl[k]; ++k ) options += (char) mdl[k];
+			if ( !options.empty() ) sequence.sounds.emplace_back( Sequence::Sound{ animAt<float>( mdl, at ) * sequence.seconds, limen::string::trim( options ) } );
+		}
 		if ( !sequence.name.empty() ) out.emplace_back( std::move( sequence ) );
 	}
 	return !out.empty();

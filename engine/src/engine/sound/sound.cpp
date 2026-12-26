@@ -58,6 +58,8 @@ limen::stl::string limen::sound::play( limen::Entity& entity, const Resolved& re
 	if ( pitch != 1.0f ) emit.pitch = pitch;
 	if ( !limen::property::isUnset( how.radius ) ) emit.maxDistance = how.radius;
 	else if ( !limen::property::isUnset( resolved.radius ) ) emit.maxDistance = resolved.radius;
+	if ( !limen::property::isUnset( resolved.reference ) ) emit.referenceDistance = resolved.reference;
+	emit.channel = resolved.channel;
 	if ( how.fileLoops ) emit.wantsLoop = 1; else emit.loop = how.loop;
 	emit.spatial = how.spatial;
 	emit.unique = how.unique;

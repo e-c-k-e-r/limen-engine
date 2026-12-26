@@ -21,6 +21,7 @@ namespace limen {
 			Volume volume;
 			float pitch = NAN, gain = NAN, rolloffFactor = NAN, maxDistance = NAN, referenceDistance = NAN; // NaN: unset
 			int8_t loop = -1, wantsLoop = -1, spatial = -1, unique = -1, streamed = -1; // -1: unset; wantsLoop: loop if the file does
+			limen::stl::string channel; // a sound on it cuts the emitter's last on it (a gun's shots); "": they play over each other
 			pod::PCM waveform;
 			static const limen::property::Table& properties();
 		};

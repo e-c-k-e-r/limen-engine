@@ -118,7 +118,17 @@ namespace {
 		pod::Ray ray; ray.origin = from; ray.direction = direction;
 		const auto query = limen::physics::rayCast( ray, limen::physics::getWorld(), ::bodyOf( holder ), fire.range );
 		const bool hit = query.hit && query.body && query.contact.penetration < fire.range;
-		if ( streaked && !fire.tracer.empty() ) limen::effect::streak( muzzle, from + direction * ( hit ? query.contact.penetration : std::min( fire.range, 64.0f ) ), fire.tracer, 0.03f, { 1, 0.9f, 0.6f, 1 }, 0.05f );
+		// its streak: a piece of the way, from a little past the muzzle, a tenth to six tenths of it long, gone at once; none for a near hit (Source's
+		// tracer: clientsideeffects_test.cpp, its 256 units)
+		if ( streaked && !fire.tracer.empty() ) {
+			const pod::Vector3f end = from + direction * ( hit ? query.contact.penetration : std::min( fire.range, 64.0f ) );
+			const float way = limen::vector::norm( end - muzzle );
+			if ( way >= 6.5f ) {
+				const pod::Vector3f along = ( end - muzzle ) / way;
+				const float start = std::clamp( ( 8.0f - 24.0f + 88.0f * ::uniform() ) * 0.0254f, 0.0f, way ), length = way * ( 0.1f + 0.5f * ::uniform() );
+				limen::effect::streak( muzzle + along * start, muzzle + along * std::min( way, start + length ), fire.tracer, fire.tracerWidth, { 1, 0.9f, 0.6f, 1 }, 0.03f );
+			}
+		}
 		if ( !hit ) return false;
 		const pod::Vector3f point = from + direction * query.contact.penetration;
 		auto* body = const_cast<pod::PhysicsBody*>( query.body );
@@ -207,7 +217,8 @@ namespace {
 			flash.follow = [item = self.uid()]( pod::Vector3f& at ) { auto* gun = limen::Entity::find( item ); return gun && limen::inventory::muzzle( gun->as<limen::Object>(), at ); }; // (on its gun as it kicks)
 			limen::effect::add( flash );
 		}
-		if ( fire.flash > 0.0f ) limen::light::flash( muzzle, { 1.0f, 0.6f, 0.2f }, fire.flash, 6.5f, 0.05f );
+		// its light: about the gun, not the room (Source's muzzle flash light: 32 to 64 units, 255 192 64, a twentieth of a second)
+		if ( fire.flash > 0.0f ) limen::light::flash( muzzle, { 1.0f, 0.75f, 0.25f }, fire.flash, 0.8f + 0.8f * ::uniform(), 0.05f );
 		limen::inventory::sound( self, holder, fire.sound );
 		bool struck = false;
 		switch ( fire.kind ) {
@@ -255,8 +266,9 @@ namespace {
 		if ( m.run.loaded > 0.0 || !::fillable( holder, m ) ) return false;
 		::zoom( holder, m, 0.0f ); // (a reload looks away)
 		m.run.after = 0.0;
-		// one that loads a round at a time: its start first, its rounds' animation looping on from it
+		// one that loads a round at a time: its start first, its rounds' animation looping on from it; begun from empty, it pumps once it is done
 		const bool starts = m.single && !m.run.reloading;
+		if ( starts ) m.run.pump = m.run.clip[0] == 0;
 		m.run.loaded = limen::time::current + m.reload + ( starts ? m.reloadStart : 0.0f );
 		m.run.next = std::max( m.run.next, m.run.loaded );
 		limen::inventory::sound( self, holder, m.sounds.reload );
@@ -270,6 +282,9 @@ namespace {
 		m.run.reloading = false;
 		m.run.next = std::max( m.run.next, limen::time::current + m.reloadEnd );
 		if ( !limen::inventory::animate( self, "reload end" ) ) limen::inventory::animate( self, "idle" );
+		const auto& after = m.primary.after;
+		if ( m.run.pump && ( !after.animation.empty() || !after.sound.empty() ) ) { m.run.after = limen::time::current + m.reloadEnd; m.run.afterOf = 0; m.run.next = std::max( m.run.next, m.run.after + after.delay ); }
+		m.run.pump = false;
 	}
 
 	void propertiesChanged( limen::Entity& entity, const limen::property::Property& ) { entity.wake(); }
@@ -434,7 +449,8 @@ void limen::WeaponBehavior::tick( limen::Object& self ) {
 		::spend( *holder, m, which );
 		::shoot( self, *holder, m, which );
 		m.run.next = now + fire.rate;
-		if ( !fire.after.animation.empty() || !fire.after.sound.empty() ) { m.run.after = now + fire.after.delay; m.run.afterOf = which; }
+		// its after (a pump) while rounds are left to chamber; the last one's is the reload's (Source's shotgun: m_bNeedPump)
+		if ( ( !fire.after.animation.empty() || !fire.after.sound.empty() ) && ( fire.clip <= 0 || m.run.clip[which] > 0 ) ) { m.run.after = now + fire.after.delay; m.run.afterOf = which; }
 		::told( *holder, self );
 	};
 	// a charged one goes, if it still has what to fire
@@ -553,7 +569,8 @@ const limen::property::Table& limen::WeaponBehavior::State::properties() {
 		LIMEN_PROPERTY( TRIGGER.decals, "weapon." NAME ".decals", "a hit's mark on what does not move, pictures by surface (`default` any other's)" ).file(), \
 		LIMEN_PROPERTY( TRIGGER.decal, "weapon." NAME ".decal", "a mark's size, metres across" ).min( 0 ), \
 		LIMEN_PROPERTY( TRIGGER.tracer, "weapon." NAME ".tracer", "a bullet's streak from the muzzle, a picture; none: none" ).file(), \
-		LIMEN_PROPERTY( TRIGGER.tracers, "weapon." NAME ".tracers", "every how many bullets has a streak" ).min( 0 )
+		LIMEN_PROPERTY( TRIGGER.tracers, "weapon." NAME ".tracers", "every how many bullets has a streak" ).min( 0 ), \
+		LIMEN_PROPERTY( TRIGGER.tracerWidth, "weapon." NAME ".tracer width", "its streak's width, metres" ).min( 0 )
 	static const auto table = limen::property::table<Self>( "weapon", {
 		LIMEN_WEAPON_FIRE( primary, "primary" ),
 		LIMEN_WEAPON_FIRE( secondary, "secondary" ),

@@ -140,6 +140,7 @@ void limen::ItemBehavior::view( limen::Object& self, limen::Object* holder ) {
 	if ( auto* had = m.run.view ? limen::Entity::find( m.run.view ) : nullptr ) had->as<limen::Object>().queueDeletion();
 	m.run.view = 0;
 	m.run.pending.clear();
+	m.run.cues.clear();
 	m.run.sway = {};
 	// only the player's eye shows one
 	if ( !holder || m.view.model.empty() || !holder->hasComponent<pod::Camera>() || limen::scene::scenes.empty() || &limen::scene::current().getPlayer() != holder ) return;
@@ -217,7 +218,19 @@ bool limen::inventory::animate( limen::Object& item, const limen::stl::string& w
 		if ( found == m.view.animations.end() || found->second.empty() ) return name;
 		return found->second[found->second.size() == 1 ? 0 : (size_t) std::rand() % found->second.size()];
 	};
-	return limen::animator::play( view->as<limen::Object>(), clipOf( what ), clipOf( then ) );
+	const auto clip = clipOf( what );
+	// its sounds as it plays, from now (a clip played over another drops the other's)
+	m.run.cues.clear();
+	if ( const auto cues = m.view.sounds.find( clip ); cues != m.view.sounds.end() ) for ( const auto& cue : cues->second ) m.run.cues.emplace_back( limen::time::current + cue.at, cue.sound );
+	return limen::animator::play( view->as<limen::Object>(), clip, clipOf( then ) );
+}
+const limen::property::Table& limen::ItemBehavior::Cue::properties() {
+	using Self = limen::ItemBehavior::Cue;
+	static const auto table = limen::property::table<Self>( "cue", {
+		LIMEN_PROPERTY( at, "at", "seconds into its clip" ),
+		LIMEN_PROPERTY( sound, "sound", "what is heard (its holder's)" ),
+	} );
+	return table;
 }
 
 void limen::ItemBehavior::initialize( limen::Object& self ) {
@@ -255,6 +268,14 @@ void limen::ItemBehavior::tick( limen::Object& self ) {
 		auto* animator = limen::animator::of( view->as<limen::Object>() );
 		if ( animator && !m.run.pending.empty() ) limen::inventory::animate( self, limen::stl::string( m.run.pending ) );
 		if ( animator && animator->sequence.empty() ) limen::inventory::animate( self, "idle" );
+		// its clip's sounds as they come
+		if ( !m.run.cues.empty() ) if ( auto* holder = limen::inventory::holderOf( self ) ) {
+			for ( auto it = m.run.cues.begin(); it != m.run.cues.end(); ) {
+				if ( limen::time::current < it->first ) { ++it; continue; }
+				limen::inventory::sound( self, *holder, it->second );
+				it = m.run.cues.erase( it );
+			}
+		}
 		::sway( self, m, view->as<limen::Object>() );
 		settle( self );
 		return;
@@ -294,6 +315,7 @@ const limen::property::Table& limen::ItemBehavior::State::properties() {
 		LIMEN_PROPERTY( view.muzzle.node, "item.view.muzzle.node", "where its shots leave its view: a node of its model (a bone)" ),
 		LIMEN_PROPERTY( view.muzzle.offset, "item.view.muzzle.offset", "where from that node, metres" ),
 		LIMEN_PROPERTY( view.animations, "item.view.animations", "its view's clips by what it does (idle, draw, fire, fire2, empty, reload, hit, miss), one picked" ),
+		LIMEN_PROPERTY( view.sounds, "item.view.sounds", "its view's clips' sounds by the clip's name: at seconds into it, a sound" ),
 	} );
 	return table;
 }

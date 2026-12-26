@@ -14,6 +14,7 @@
 #include <limen/utils/io/vfs.h>
 #include <limen/ext/json/json.h>
 #include <limen/engine/inventory/inventory.h>
+#include <limen/engine/inventory/behavior.h>
 #include <limen/utils/init/init.h>
 #include <limen/engine/property/entity.h>
 
@@ -81,7 +82,7 @@ namespace {
 	struct Trigger {
 		uint8_t kind = NONE;
 		float rate = 0.5f; const char* timed = "";
-		float tap = 0.0f, spread = 0.0f; uint32_t bullets = 1, uses = 1; bool automatic = false;
+		float tap = 0.0f, spread = 0.0f; uint32_t bullets = 1, uses = 1; bool automatic = true; // (held, each fires again as it may: CBaseCombatWeapon::ItemPostFrame's, a bludgeon's own)
 		float range = 0.0f; float damage = -1.0f; uint32_t hurts = D::BULLET; // (a strike's: its own damage; else its ammo's)
 		const char* projectile = ""; float speed = 0.0f;
 		const char* sound = "single_shot"; const char* hit = ""; const char* hitWorld = "";
@@ -98,13 +99,14 @@ namespace {
 	};
 	struct Weapon { const char* classname; Trigger primary, secondary; bool single = false; };
 	const Weapon WEAPONS[] = {
-		{ "weapon_crowbar", { .kind = MELEE, .rate = 0.4f, .range = 75 * UNIT, .damage = 10, .hurts = D::CLUB, .hit = "melee_hit", .hitWorld = "melee_hit_world", .up = { -2, -1 }, .right = { 1, 2 } } },
-		{ "weapon_stunstick", { .kind = MELEE, .rate = 0.8f, .range = 75 * UNIT, .damage = 10, .hurts = D::SHOCK | D::CLUB, .hit = "melee_hit", .hitWorld = "melee_hit_world" } },
-		{ "weapon_pistol", { .kind = HITSCAN, .rate = 0.5f, .tap = 0.1f, .spread = 1, .automatic = true, .up = { -0.5f, -0.25f }, .right = { -0.6f, 0.6f } } },
+		// (the player's melee hits as a bullet does, the surface's impact and its mark: melee_hit and melee_hit_world are the NPCs' (basebludgeonweapon.cpp))
+		{ "weapon_crowbar", { .kind = MELEE, .rate = 0.4f, .range = 75 * UNIT, .damage = 10, .hurts = D::CLUB, .up = { -2, -1 }, .right = { 1, 2 } } },
+		{ "weapon_stunstick", { .kind = MELEE, .rate = 0.8f, .range = 75 * UNIT, .damage = 10, .hurts = D::SHOCK | D::CLUB } },
+		{ "weapon_pistol", { .kind = HITSCAN, .rate = 0.5f, .tap = 0.1f, .spread = 1, .up = { -0.5f, -0.25f }, .right = { -0.6f, 0.6f } } },
 		{ "weapon_357", { .kind = HITSCAN, .rate = 0.75f, .up = { 8, 8 }, .right = { -2, 2 } } },
-		{ "weapon_smg1", { .kind = HITSCAN, .rate = 0.075f, .spread = 5, .automatic = true, .up = { 0.1f, 0.1f }, .right = { -0.033f, 0.033f }, .roll = { -0.05f, 0.05f }, .climb = 0.5f, .climbs = 2 },
+		{ "weapon_smg1", { .kind = HITSCAN, .rate = 0.075f, .spread = 5, .up = { 0.1f, 0.1f }, .right = { -0.033f, 0.033f }, .roll = { -0.05f, 0.05f }, .climb = 0.5f, .climbs = 2 },
 			{ .kind = PROJECTILE, .rate = 1.0f, .projectile = "ent://valve/grenade_ar2.json", .speed = 1000 * UNIT, .sound = "double_shot" } },
-		{ "weapon_ar2", { .kind = HITSCAN, .rate = 0.1f, .spread = 3, .automatic = true, .up = { 0.1f, 0.1f }, .right = { -0.033f, 0.033f }, .roll = { -0.05f, 0.05f }, .climb = 4, .climbs = 5 },
+		{ "weapon_ar2", { .kind = HITSCAN, .rate = 0.1f, .spread = 3, .up = { 0.1f, 0.1f }, .right = { -0.033f, 0.033f }, .roll = { -0.05f, 0.05f }, .climb = 4, .climbs = 5 },
 			{ .kind = PROJECTILE, .rate = 1.0f, .projectile = "ent://valve/prop_combine_ball.json", .speed = 1000 * UNIT, .sound = "double_shot", .up = { 8, 12 }, .right = { -2, -1 },
 				.charge = 0.5f, .chargeSound = "special1", .chargeAnimation = "charge" } },
 		{ "weapon_shotgun", { .kind = HITSCAN, .rate = 0.87f, .timed = "ACT_VM_PRIMARYATTACK+ACT_SHOTGUN_PUMP", .spread = 10, .bullets = 7, .up = { 1, 2 }, .right = { -2, 2 }, .after = "pump", .afterSound = "special1" },
@@ -113,8 +115,9 @@ namespace {
 		{ "weapon_crossbow", { .kind = PROJECTILE, .rate = 0.67f, .timed = "ACT_VM_PRIMARYATTACK", .projectile = "ent://valve/crossbow_bolt.json", .speed = 3500 * UNIT, .up = { 2, 2 } },
 			{ .kind = ZOOM, .rate = 0.0f, .sound = "", .fov = 15.06f } },
 		{ "weapon_rpg", { .kind = PROJECTILE, .rate = 2.8f, .timed = "ACT_VM_PRIMARYATTACK+ACT_VM_RELOAD", .projectile = "ent://valve/rpg_missile.json", .speed = 1500 * UNIT } },
-		{ "weapon_frag", { .kind = THROWN, .rate = 1.8f, .timed = "ACT_VM_THROW+ACT_VM_DRAW", .projectile = "ent://valve/npc_grenade_frag.json", .speed = 1200 * UNIT, .sound = "script:WeaponFrag.Throw", .animation = "throw" },
-			{ .kind = THROWN, .rate = 1.8f, .timed = "ACT_VM_HAULBACK+ACT_VM_DRAW", .projectile = "ent://valve/npc_grenade_frag.json", .speed = 350 * UNIT, .sound = "special1", .firstAmmo = true, .animation = "lob" } },
+		// (thrown and lobbed silently: its script's single_shot is common/null.wav, the roll's sound is a crouch's (weapon_frag.cpp))
+		{ "weapon_frag", { .kind = THROWN, .rate = 1.8f, .timed = "ACT_VM_THROW+ACT_VM_DRAW", .projectile = "ent://valve/npc_grenade_frag.json", .speed = 1200 * UNIT, .animation = "throw" },
+			{ .kind = THROWN, .rate = 1.8f, .timed = "ACT_VM_HAULBACK+ACT_VM_DRAW", .projectile = "ent://valve/npc_grenade_frag.json", .speed = 350 * UNIT, .firstAmmo = true, .animation = "lob" } },
 	};
 	// what the item's view plays, by the view model's activities
 	struct Act { const char* what; const char* activity; };
@@ -325,6 +328,10 @@ void ext::valve::describeItem( Builder& b, const limen::stl::string& classname )
 		limen::stl::unordered_map<limen::stl::string, limen::stl::vector<limen::stl::string>> animations;
 		for ( const auto& act : ::ACTIVITIES ) for ( const auto& sequence : sequences ) if ( sequence.activity == act.activity ) animations[act.what].emplace_back( sequence.name );
 		b.set( "item.view.animations", animations );
+		// the sounds its clips' events play as they play (the 357's reload, the AR2's, the crossbow's: c_baseanimating.cpp's AE_CL_PLAYSOUND)
+		limen::stl::unordered_map<limen::stl::string, limen::stl::vector<limen::ItemBehavior::Cue>> sounds;
+		for ( const auto& sequence : sequences ) for ( const auto& sound : sequence.sounds ) sounds[sequence.name].emplace_back( limen::ItemBehavior::Cue{ sound.seconds, "script:" + sound.name } );
+		if ( !sounds.empty() ) b.set( "item.view.sounds", sounds );
 		// where its shots leave it: its `muzzle` attachment, a place on a bone
 		limen::stl::vector<ext::valve::Attachment> attachments;
 		if ( ext::valve::mdlAttachments( view, attachments ) ) for ( const auto& a : attachments ) if ( limen::string::lowercase( a.name ) == "muzzle" && !a.bone.empty() ) {
@@ -366,6 +373,7 @@ void ext::valve::describeItem( Builder& b, const limen::stl::string& classname )
 			b.set( name + "kick.max", pod::Vector3f{ t.up[1], t.right[1], t.roll[1] } );
 		}
 		if ( t.climb > 0.0f ) { b.set( name + "kick.climb", t.climb ); b.set( name + "kick.climbs", t.climbs ); }
+		if ( t.kind == MELEE ) b.set( name + "decals", ::shotDecals() ); // (its mark where it hits, as a bullet's)
 		if ( t.kind == HITSCAN ) {
 			b.set( name + "flash", 4.0f ); // (a muzzle's light: every gun's, as Source's)
 			// its muzzle's flash: FX_MuzzleEffect's effects/muzzleflash1-4, the AR2's combinemuzzle1-2
@@ -375,8 +383,14 @@ void ext::valve::describeItem( Builder& b, const limen::stl::string& classname )
 			b.set( name + "muzzle.images", flashes );
 			b.set( name + "muzzle.size", 0.1f );
 			b.set( name + "decals", ::shotDecals() ); // (a bullet's hole by the surface's kind: decals/<kind>/shot1-5)
-			b.set( name + "tracer", limen::stl::string( "valve://materials/effects/spark.vmt" ) );
-			b.set( name + "tracers", 2u ); // (FireBulletsInfo's m_iTracerFreq)
+			// its tracer every other bullet (FireBulletsInfo's m_iTracerFreq), none from the 357 and the shotgun (their m_iTracerFreq 0); the AR2's its
+			// gunship tracer, a hand wide (fx_hl2_tracers.cpp)
+			if ( classname != "weapon_357" && classname != "weapon_shotgun" ) {
+				const bool ar2 = classname == "weapon_ar2";
+				b.set( name + "tracer", limen::stl::string( ar2 ? "valve://materials/effects/gunshiptracer.vmt" : "valve://materials/effects/spark.vmt" ) );
+				b.set( name + "tracers", 2u );
+				if ( ar2 ) b.set( name + "tracer width", 0.2f );
+			}
 		}
 		if ( *t.after ) {
 			b.set( name + "after.animation", limen::stl::string( t.after ) );
