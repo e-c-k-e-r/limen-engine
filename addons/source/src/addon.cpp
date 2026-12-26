@@ -7,6 +7,7 @@
 #include <limen/ext/json/json.h>
 #include <limen/utils/init/init.h>
 #include <limen/utils/io/vfs.h>
+#include <limen/utils/io/file.h>
 #include <limen/engine/addon/addon.h>
 #include <limen/utils/memory/vector.h>
 
@@ -17,7 +18,15 @@ namespace {
 void ext::valve::mountAll() {
 	const auto games = limen::config["engine"]["ext"]["valve"]["games"], vpks = limen::config["engine"]["ext"]["valve"]["vpks"];
 	for ( const auto& uri : games ) ::mounts.emplace_back( ext::valve::mountGame( uri.get<limen::stl::string>() ) );
-	for ( const auto& uri : vpks ) ::mounts.emplace_back( ext::valve::mountVpk( uri.get<limen::stl::string>() ) );
+	// a list is one VPK of several places (Garry's Mod's own or its dedicated server's): the first in Steam's libraries, else the first
+	for ( const auto& entry : vpks ) {
+		limen::stl::string uri;
+		if ( entry.is_array() ) {
+			for ( const auto& place : entry ) if ( !limen::io::inSteamLibraries( place.get<limen::stl::string>() ).empty() ) { uri = place.get<limen::stl::string>(); break; }
+			if ( uri.empty() && !entry.empty() ) uri = entry[0].get<limen::stl::string>();
+		} else uri = entry.get<limen::stl::string>();
+		if ( !uri.empty() ) ::mounts.emplace_back( ext::valve::mountVpk( uri ) );
+	}
 	::mounts.emplace_back( ext::valve::mountItems() ); // valve-item://<class>.json: Source's items as descriptions
 }
 void ext::valve::unmountAll() {

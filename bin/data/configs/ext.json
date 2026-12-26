@@ -36,7 +36,7 @@
 					"Half-Life 2/hl2/hl2_misc_dir.vpk", 
 					"Counter-Strike Source/cstrike/cstrike_pak_dir.vpk",
 					"Half-Life 2/ep2/ep2_pak_dir.vpk",
-					"GarrysModDS/garrysmod/garrysmod_dir.vpk"
+					[ "GarrysMod/garrysmod/garrysmod_dir.vpk", "GarrysModDS/garrysmod/garrysmod_dir.vpk" ] // a list: the first of them in Steam's libraries (Garry's Mod, else its dedicated server)
 				],
 				"games": [], // a Source game's own folder as game://, in Steam's libraries
 				"water": {
