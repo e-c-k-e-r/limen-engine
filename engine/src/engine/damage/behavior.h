@@ -25,7 +25,7 @@ namespace limen {
 			bool gone = true; // removed as it explodes
 			limen::stl::string sound; // its bang, a sound ref
 			float flash = 0.0f; // its light as it goes off (Source's dlight), its power; 0 none
-			struct { limen::stl::string image; float size = 0.0f, seconds = 1.0f; } sprite; // its fire, a picture (a Source sprite's frames) added to what is behind
+			struct { limen::stl::string image; float size = 0.0f, seconds = 1.0f; pod::Vector4f color = { 1, 1, 1, 1 }; } sprite; // its fire, a picture (a Source sprite's frames) added to what is behind, tinted
 			// its shock rings, each turned to the eye, spreading from its middle to `size` across as it fades over `seconds`, as bright as `alpha`
 			struct Ring { limen::stl::string image; float size = 0.0f, seconds = 0.5f, alpha = 1.0f; static const limen::property::Table& properties(); };
 			limen::stl::vector<Ring> rings;

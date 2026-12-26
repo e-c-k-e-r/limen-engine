@@ -162,8 +162,9 @@ void impl::bindWeapon( impl::DarkContext& ctx, int32_t objectID, ext::lgs::DarkO
 	::indexLinks( ctx );
 	const auto line = ::lineOf( ctx, objectID );
 	const auto& w = ctx.weaponLinks;
-	// what can be hurt: its hit points (an AI's: creatures, robots, turrets, cameras), what it takes of each kind (its vulnerability's "damage" receptrons)
-	if ( int32_t points = 0; !object.ai.empty() && ctx.findInheritedProperty( objectID, ctx.properties.hitPoints, points ) && points > 0 ) {
+	// what can be hurt: its hit points (an AI's: creatures, robots, turrets, cameras; or what leaves something as it dies: an annelid egg its gore, a
+	// barrel its blast), what it takes of each kind (its vulnerability's "damage" receptrons)
+	if ( int32_t points = 0; ( !object.ai.empty() || ::firstOf( line, w.corpses ) ) && ctx.findInheritedProperty( objectID, ctx.properties.hitPoints, points ) && points > 0 ) {
 		auto& vitals = object.vitals.emplace();
 		vitals.health = (float) points;
 		// along its whole line, the nearest's of each kind (its own, then its archetypes' and metaproperties': Stasis Vulnerability has none of damage)
@@ -410,6 +411,24 @@ limen::stl::string impl::corpseDescription( impl::DarkContext& ctx, int32_t id )
 	model = limen::string::lowercase( model );
 	limen::description::Builder b;
 	b.name( ::nameOf( ctx, id ) );
+	// a cloud of particles (an annelid egg's yellow gas, fx_particle): a puff of its picture, its colour, a second and a half, what its stimulus hurts
+	if ( ::Particles particles; model == "fx_particle" && ::particlesOf( ctx, id, particles ) ) {
+		float radius = 0.0f;
+		const float damage = ::intensityOf( ctx, id, &radius );
+		b.behavior( "ExplosiveBehavior" );
+		b.set( "explosive.damage", damage );
+		if ( const uint32_t kind = ::hurtsOf( ctx, id ) ) b.set( "explosive.kind", kind );
+		b.set( "explosive.radius", std::max( radius * impl::darkToMeters, 1.0f ) );
+		b.set( "explosive.fuse", std::max( 0.01f, delay ) );
+		b.set( "explosive.gone", true );
+		b.set( "explosive.flash", 0.0f );
+		b.set( "explosive.sprite.image", particles.image );
+		b.set( "explosive.sprite.size", std::max( particles.size * 8.0f, 1.0f ) );
+		b.set( "explosive.sprite.seconds", 1.5f );
+		b.set( "explosive.sprite.color", particles.color );
+		if ( limen::stl::string tags; ctx.findInheritedProperty( id, ctx.properties.classTag, tags ) && !tags.empty() ) b.set( "explosive.sound", "tags:" + tags + ", Event Create" );
+		return ext::json::encode( limen::description::toJson( b.build() ) );
+	}
 	// a bitmap animation (an explosion): it goes off as it is made, its frames over its seconds (16 texels a foot, as its scale tweq grows it: objshape.cpp),
 	// its sound, its stimulus' damage; then it is gone
 	size_t frames = 0;
