@@ -54,8 +54,9 @@ namespace {
 			float fov = lens.fov * (3.14159265358f / 180.0f);
 			pod::Vector2f range = lens.clip;
 			pod::Vector2ui size = lens.size;
-			if ( size.x == 0 || size.y == 0 ) size = limen::vector::decode( limen::settings::get( "window.size" ), pod::Vector2ui{} );
+			// the window's as it is: a fullscreen one's, not window.size (what it is windowed), whose shape the editor's eye and a resize take
 			if ( size.x == 0 || size.y == 0 ) size = pod::Vector2ui{limen::renderer::settings::width, limen::renderer::settings::height};
+			if ( size.x == 0 || size.y == 0 ) size = limen::vector::decode( limen::settings::get( "window.size" ), pod::Vector2ui{} );
 			float raidou = (float) size.x / (float) size.y;
 		#if LIMEN_ENV_DREAMCAST
 			range.y = 32;
@@ -119,13 +120,7 @@ void limen::PlayerCameraBehavior::tick( limen::Object& self ) {
 	auto axes = limen::transform::axes(transform);
 	auto cameraAxes = limen::transform::axes(cameraTransform);
 
-	if ( limen::renderer::states::resized && limen::renderer::settings::width > 0 && limen::renderer::settings::height > 0 ) {
-		float fov = metadata.lens.fov * (3.14159265358f / 180.0f);
-		float raidou = (float) limen::renderer::settings::width / (float) limen::renderer::settings::height;
-		pod::Vector2f range = metadata.lens.clip;
-
-		limen::camera::projection( camera, limen::matrix::perspective(fov, raidou, range.x, range.y) );
-	}
+	if ( limen::renderer::states::resized && limen::renderer::settings::width > 0 && limen::renderer::settings::height > 0 ) ::projected( self );
 	// dead: the eye is its death's (PlayerLifeBehavior), not the mouse's
 	if ( this->hasComponent<limen::HealthBehavior::State>() && this->getComponent<limen::HealthBehavior::State>().run.dead ) return;
 
