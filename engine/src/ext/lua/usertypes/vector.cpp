@@ -2,6 +2,8 @@
 #if LIMEN_USE_LUA
 #include <limen/utils/math/vector.h>
 #include <limen/utils/math/quaternion.h>
+#include <limen/utils/io/fmt.h>
+#include <cmath>
 
 namespace {
 	// I don't remember specifically why beyond having the name drop the <> despite it getting culled anyways in last_ns or whatever
@@ -9,6 +11,17 @@ namespace {
 }
 
 namespace binds {
+	// a pair (a look's turn, a stick): x and y, made from none, a copy or both, added, taken and scaled
+	namespace v2f {
+		pod::Vector2f zero() { return {}; }
+		pod::Vector2f copy( const pod::Vector2f& v ) { return v; }
+		pod::Vector2f xy( float x, float y ) { return { x, y }; }
+		pod::Vector2f add( const pod::Vector2f& a, const pod::Vector2f& b ) { return { a.x + b.x, a.y + b.y }; }
+		pod::Vector2f sub( const pod::Vector2f& a, const pod::Vector2f& b ) { return { a.x - b.x, a.y - b.y }; }
+		pod::Vector2f mulS( const pod::Vector2f& a, float s ) { return { a.x * s, a.y * s }; }
+		float norm( const pod::Vector2f& a ) { return std::sqrt( a.x * a.x + a.y * a.y ); }
+		limen::stl::string toString( const pod::Vector2f& a ) { return FMT_FORMAT( "Vector2f({}, {})", a.x, a.y ); }
+	}
 	namespace v3f {
 		pod::Vector3f zero() { return {}; }
 		pod::Vector3f copy( const pod::Vector3f& v ) { return v; }
@@ -167,6 +180,7 @@ namespace binds {
 }
 
 #include <limen/ext/lua/component.h>
+LIMEN_LUA_REGISTER_COMPONENT(pod::Vector2f)
 LIMEN_LUA_REGISTER_COMPONENT(pod::Vector3f)
 LIMEN_LUA_REGISTER_COMPONENT(pod::Vector4f)
 LIMEN_LUA_REGISTER_COMPONENT(::Quaternion)
@@ -177,6 +191,15 @@ namespace {
 	static limen::init::Registration nativeVectors( []{
 		ext::lua::onInitialization( []{
 			lua_State* L = ext::lua::state.lua_state();
+			Class<pod::Vector2f>( L, "Vector2f" )
+				.field<&pod::Vector2f::x>( "x" ).field<&pod::Vector2f::y>( "y" )
+				.method<&binds::v2f::norm>( "norm" )
+				.meta( "__add", &bind<&binds::v2f::add> )
+				.meta( "__sub", &bind<&binds::v2f::sub> )
+				.meta( "__mul", &bind<&binds::v2f::mulS> )
+				.meta( "__tostring", &bind<&binds::v2f::toString> )
+				.global( "Vector2f", &construct<&binds::v2f::zero, &binds::v2f::copy, &binds::v2f::xy> )
+				.done();
 			Class<pod::Vector3f>( L, "Vector3f" )
 				.field<&pod::Vector3f::x>( "x" ).field<&pod::Vector3f::y>( "y" ).field<&pod::Vector3f::z>( "z" )
 				.method<&binds::v3f::index>( "v" )
