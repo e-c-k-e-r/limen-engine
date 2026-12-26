@@ -1,0 +1,24 @@
+// Half-Life 2's Breen, standing in its idle_subtle (valve/character.json)
+{
+	"name": "Breen",
+	"import": "/valve/character.json",
+	"assets": [
+		"valve://models/breen.mdl"
+	],
+	"metadata": {
+		"health": {
+			"health": 40
+		},
+		"graph": {
+			"key": "valve://models/breen.mdl",
+			"valve": {
+				"sequences": [
+					"idle_subtle"
+				]
+			},
+			"animations": {
+				"animation": "idle_subtle"
+			}
+		}
+	}
+}

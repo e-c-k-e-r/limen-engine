@@ -16,7 +16,7 @@
 			]
 		},
 		"panel": { "name": "spawn", "visible": false, "size": [ "88%", "84%" ], "align": "center", "ground": true, "padding": 10, "children": [
-			{ "kind": "label", "name": "hint", "text": "Click to spawn it where you look. Hold Q to keep this open.", "dock": "bottom", "margin": [ 0, 8, 0, 0 ], "textColor": [ 0.55, 0.57, 0.62, 1 ] },
+			{ "kind": "label", "name": "hint", "text": "Click to spawn it where you look, right click a weapon to take it in hand. Hold Q to keep this open.", "dock": "bottom", "margin": [ 0, 8, 0, 0 ], "textColor": [ 0.55, 0.57, 0.62, 1 ] },
 			{ "kind": "tabs", "name": "tabs", "dock": "fill", "children": [
 				{ "name": "props", "title": "Props", "padding": 8, "children": [
 					{ "name": "browse", "dock": "left", "width": "26%", "margin": [ 0, 0, 8, 0 ], "children": [

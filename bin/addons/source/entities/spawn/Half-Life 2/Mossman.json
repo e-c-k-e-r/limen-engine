@@ -1,0 +1,24 @@
+// Half-Life 2's Mossman, standing in its idle_subtle (valve/character.json)
+{
+	"name": "Mossman",
+	"import": "/valve/character.json",
+	"assets": [
+		"valve://models/mossman.mdl"
+	],
+	"metadata": {
+		"health": {
+			"health": 40
+		},
+		"graph": {
+			"key": "valve://models/mossman.mdl",
+			"valve": {
+				"sequences": [
+					"idle_subtle"
+				]
+			},
+			"animations": {
+				"animation": "idle_subtle"
+			}
+		}
+	}
+}

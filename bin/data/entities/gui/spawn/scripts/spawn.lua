@@ -118,14 +118,34 @@ search:on( "change", function( self, e )
 	show( found, 200 )
 end )
 
--- the entities: a button each
+-- the entities: a button each; then the characters each game add-on that is on gives (its entities/spawn/<group>/<name>.json), by group, stood on
+-- what is under where the player looks
 for _, entity in ipairs( spec.entities or {} ) do
 	local button = list:add( { kind = "button", text = entity.name, tooltip = entity.file } )
 	button:on( "click", function() spawn( { import = entity.file }, entity.file, false ) end )
 end
+local function grounded( definition )
+	local at = lookedAt()
+	local _, depth = player:getComponent( "PhysicsBody" ):rayCast( Vector3f( at[1], at[2], at[3] ), Vector3f( 0, -8, 0 ) )
+	if depth and depth >= 0 then at[2] = at[2] - depth end
+	definition.transform = { position = at }
+	entities.currentScene():loadChild( definition )
+end
+local characters = vfs.list( "/entities/spawn/", "json", true )
+table.sort( characters )
+local group = nil
+for _, file in ipairs( characters ) do
+	local folder, name = string.match( file, "/spawn/(.-)/([^/]+)%.json$" )
+	if folder and folder ~= group then
+		group = folder
+		list:add( { kind = "label", text = folder, size = { "100%", 22 }, textColor = { 0.75, 0.77, 0.82, 1 } } )
+	end
+	local button = list:add( { kind = "button", text = name or file, tooltip = file } )
+	button:on( "click", function() if editor.editing() then editor.add( file, false ) else grounded( { import = file } ) end end )
+end
 
 -- the weapons: what can be given (inventory.offers: the engine's tools, each game add-on's that is on), by group, listed again as it opens; one clicked
--- is given to the player and taken in hand
+-- is put in the world where the player looks (a weapon, ammo, a kit to walk over or use), one right clicked given to the player and taken in hand
 local weapons = ent:panel( "weapons" )
 local function give( file )
 	local item = inventory.make( player, file )
@@ -142,7 +162,8 @@ local function listWeapons()
 			weapons:add( { kind = "label", text = group, size = { "100%", 22 }, textColor = { 0.75, 0.77, 0.82, 1 } } )
 		end
 		local button = weapons:add( { kind = "button", text = one.name, tooltip = one.file } )
-		button:on( "click", function() give( one.file ) end )
+		button:on( "click", function() spawn( { import = one.file }, one.file, false ) end )
+		button:on( "context", function() give( one.file ) end )
 	end
 end
 

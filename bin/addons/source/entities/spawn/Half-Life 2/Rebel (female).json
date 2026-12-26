@@ -1,0 +1,24 @@
+// Half-Life 2's Rebel (female), standing in its idle_subtle (valve/character.json)
+{
+	"name": "Rebel (female)",
+	"import": "/valve/character.json",
+	"assets": [
+		"valve://models/humans/group03/female_02.mdl"
+	],
+	"metadata": {
+		"health": {
+			"health": 40
+		},
+		"graph": {
+			"key": "valve://models/humans/group03/female_02.mdl",
+			"valve": {
+				"sequences": [
+					"idle_subtle"
+				]
+			},
+			"animations": {
+				"animation": "idle_subtle"
+			}
+		}
+	}
+}

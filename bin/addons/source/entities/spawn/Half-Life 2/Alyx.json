@@ -1,0 +1,24 @@
+// Half-Life 2's Alyx, standing in its Idle_subtle (valve/character.json)
+{
+	"name": "Alyx",
+	"import": "/valve/character.json",
+	"assets": [
+		"valve://models/alyx.mdl"
+	],
+	"metadata": {
+		"health": {
+			"health": 80
+		},
+		"graph": {
+			"key": "valve://models/alyx.mdl",
+			"valve": {
+				"sequences": [
+					"Idle_subtle"
+				]
+			},
+			"animations": {
+				"animation": "Idle_subtle"
+			}
+		}
+	}
+}

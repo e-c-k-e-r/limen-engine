@@ -1,0 +1,24 @@
+// Half-Life 2's Kleiner, standing in its idle_subtle (valve/character.json)
+{
+	"name": "Kleiner",
+	"import": "/valve/character.json",
+	"assets": [
+		"valve://models/kleiner.mdl"
+	],
+	"metadata": {
+		"health": {
+			"health": 40
+		},
+		"graph": {
+			"key": "valve://models/kleiner.mdl",
+			"valve": {
+				"sequences": [
+					"idle_subtle"
+				]
+			},
+			"animations": {
+				"animation": "idle_subtle"
+			}
+		}
+	}
+}

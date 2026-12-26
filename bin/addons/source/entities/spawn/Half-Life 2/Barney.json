@@ -1,0 +1,24 @@
+// Half-Life 2's Barney, standing in its idle_subtle (valve/character.json)
+{
+	"name": "Barney",
+	"import": "/valve/character.json",
+	"assets": [
+		"valve://models/barney.mdl"
+	],
+	"metadata": {
+		"health": {
+			"health": 35
+		},
+		"graph": {
+			"key": "valve://models/barney.mdl",
+			"valve": {
+				"sequences": [
+					"idle_subtle"
+				]
+			},
+			"animations": {
+				"animation": "idle_subtle"
+			}
+		}
+	}
+}
