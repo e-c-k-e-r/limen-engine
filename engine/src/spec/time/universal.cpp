@@ -27,9 +27,11 @@ spec::uni::time::time_t spec::uni::time::getTime() {
 #include <chrono>
 
 namespace {
-	typedef std::chrono::time_point<std::chrono::system_clock> chrono_time_t;
+	// the program's time: steady, as fine as the system has (Windows' system clock, the wall's, is as coarse as its tick there: frames a
+	// millisecond apart saw no time pass, and what moves by it stood still between its ticks), never set back
+	typedef std::chrono::time_point<std::chrono::steady_clock> chrono_time_t;
 	chrono_time_t getTimePoint() {
-		return std::chrono::system_clock::now();
+		return std::chrono::steady_clock::now();
 	}
 	inline chrono_time_t& startPoint() {
 		static chrono_time_t start = getTimePoint(); // constructed on 1st use
@@ -38,7 +40,7 @@ namespace {
 }
 
 spec::uni::time::time_t spec::uni::time::unixTime() {
-	return std::chrono::duration_cast<std::chrono::microseconds>(getTimePoint().time_since_epoch()).count();
+	return std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
 }
 spec::uni::time::time_t spec::uni::time::getTime() {
 	std::chrono::duration<double> elapsed = getTimePoint() - startPoint();
