@@ -217,6 +217,29 @@ void impl::bindWeapon( impl::DarkContext& ctx, int32_t objectID, ext::lgs::DarkO
 	}
 	if ( swung && !gunned ) {
 		weapon.melee = true;
+		// its arm in hand: its limb model (the wrench's wrench_h), else the melee arm's own (shkmelab.cpp's armsw2), at the eye as the game's arm is
+		limen::stl::string limb;
+		if ( !ctx.findInheritedProperty( objectID, ctx.properties.limbModel, limb ) || limb.empty() ) limb = "armsw2";
+		if ( weapon.hand.empty() ) weapon.hand = "OBJ://" + limen::string::lowercase( limb ) + ".bin";
+		// where the arm is from the eye and how it is turned: its ready schema's archetype's MotPlyrLimbOff (mschutil.cpp, plyrvmot.cpp BaseMotion: the eye's
+		// place and turn, then these in its axes). Turned in the game's axes, made ours: each of its turns about the axis ours swaps it to, the other way
+		const int32_t schema = ctx.motions.schema( impl::actorOfCreature( 1 ), "PlyrMelee 0" );
+		if ( schema >= 0 && schema < (int32_t) ctx.motions.archetypes.size() ) {
+			const int32_t named = ctx.motions.archetypes[schema];
+			const limen::stl::string archetype = named >= 0 && named < (int32_t) ctx.motions.named.size() ? ctx.motions.named[named] : "";
+			impl::PropertyLimbOffsets offsets{};
+			for ( const auto& [ id, name ] : ctx.archetypes ) {
+				if ( archetype.empty() || limen::string::lowercase( name ) != archetype || !ctx.findInheritedProperty( id, ctx.properties.limbOffsets, offsets ) ) continue;
+				weapon.offset = pod::Vector3f{ -offsets.position[1], offsets.position[2], offsets.position[0] } * impl::darkToMeters; // (forward, left, up)
+				const float rad = 3.14159265358979f / 180.0f;
+				weapon.turn = limen::quaternion::multiply( limen::quaternion::multiply(
+					limen::quaternion::axisAngle( pod::Vector3f{ 0, 1, 0 }, -offsets.degrees[2] * rad ),
+					limen::quaternion::axisAngle( pod::Vector3f{ 0, 0, 1 }, -offsets.degrees[1] * rad ) ),
+					limen::quaternion::axisAngle( pod::Vector3f{ 1, 0, 0 }, -offsets.degrees[0] * rad ) );
+				LIMEN_MSG_DEBUG_IN( Asset, "{}: its arm {} from the eye {} {} {}, turned {} {} {} (its schema's {})", objectID, weapon.hand, weapon.offset.x, weapon.offset.y, weapon.offset.z, offsets.degrees[0], offsets.degrees[1], offsets.degrees[2], archetype );
+				break;
+			}
+		}
 		weapon.damage = ::intensityOf( ctx, objectID );
 		object.weapon = std::move( weapon );
 		return;

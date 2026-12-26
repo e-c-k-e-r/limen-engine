@@ -189,7 +189,10 @@ bool ext::lgs::describeClass( limen::description::Builder& builder, const DarkOb
 		if ( !weapon.hand.empty() ) {
 			builder.set( "item.view.model", weapon.hand );
 			builder.set( "item.view.offset", weapon.offset );
-			builder.set( "item.view.orientation", limen::quaternion::axisAngle( pod::Vector3f{ 0, 1, 0 }, -1.5707963f ) );
+			builder.set( "item.view.orientation", limen::quaternion::multiply( limen::quaternion::axisAngle( pod::Vector3f{ 0, 1, 0 }, -1.5707963f ), weapon.turn ) );
+			// a melee one's arm, as its motions move it (mis.cpp's arm: its swing whether it hits or not)
+			if ( weapon.melee ) builder.set( "item.view.animations", limen::stl::unordered_map<limen::stl::string, limen::stl::vector<limen::stl::string>>{
+				{ "idle", { "idle" } }, { "draw", { "draw" } }, { "fire", { "fire" } }, { "hit", { "fire" } }, { "miss", { "fire" } } } );
 			// its muzzle: its flash's vhot on the hand model (the model's node is its file's name)
 			if ( weapon.muzzled ) { builder.set( "item.view.muzzle.node", limen::io::basename( weapon.hand ) ); builder.set( "item.view.muzzle.offset", weapon.muzzle ); }
 		}

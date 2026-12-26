@@ -63,6 +63,7 @@ namespace ext {
 				int32_t type = -1; // ShockWeapon: 0 conventional, 1 energy, 2 heavy, 3 annelid, 4 psi
 				limen::stl::string hand; // its hand model, an OBJ:// model
 				pod::Vector3f offset = {}; // where from the eye: right, up, forward, metres
+				pod::Quaternion<> turn = { 0, 0, 0, 1 }; // how it is turned, in its model's axes (a melee arm's: its schema's MotPlyrLimbOff)
 				// its muzzle: where on its hand model its flash is (its GunFlash's vhot), the engine's axes; its flash's picture (its model's texture), metres across
 				bool muzzled = false; pod::Vector3f muzzle = {};
 				limen::stl::string flash; float flashSize = 0;

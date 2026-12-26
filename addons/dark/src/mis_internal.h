@@ -241,6 +241,13 @@ namespace impl {
 		char flash[16];
 		float offset[3];
 	};
+	// P$MotPlyrLi (motprop.cpp's MotPlyrLimbOff, sMPlayerLimbOffsets): where the player's arm is from the eye (the game's axes and units: forward, left,
+	// up) and how it is turned (degrees about x, y and z: bank, pitch, heading), on a player arm motion schema's archetype
+	struct PropertyLimbOffsets {
+		float position[3];
+		float degrees[3];
+	};
+	static_assert( sizeof( PropertyLimbOffsets ) == 24, "MotPlyrLimbOff is two vectors" );
 	// P$GunKick (shkgnbas.h sGunKick), per setting: the gun model's kick (pitch, its most, heading, return rate; back, its most, return rate), and
 	// the jolt of the player's view (pitch, heading; angles of 65536 a turn) a shot gives
 	#pragma pack(push, 2)
@@ -520,10 +527,14 @@ namespace impl {
 		limen::stl::vector<Node> nodes;
 		limen::stl::vector<int32_t> roots;
 		limen::stl::vector<limen::stl::vector<uint32_t>> schemas; // the motions of each
+		limen::stl::vector<int32_t> archetypes; // each schema's archetype, an index into `named` (-1 none)
+		limen::stl::vector<limen::stl::string> named; // the archetypes' names, as the gamesys names them (lower case)
 
 		bool load( const limen::stl::string& filename = "game://Data/motiondb.bin" );
-		// motion for a list of tags ("stand, human") separated by commas
-		bool find( int32_t actor, const limen::stl::string& tags, limen::stl::string& motion );
+		// the schema for a list of tags ("stand, human") separated by commas, -1 none
+		int32_t schema( int32_t actor, const limen::stl::string& tags );
+		// its motion: the schema's `which`th, else its first (a player's arm's first is the camera's synch, camsynch: its arm's are the rest, mvrplyr.cpp)
+		bool find( int32_t actor, const limen::stl::string& tags, limen::stl::string& motion, size_t which = 0 );
 	};
 
 	struct DarkRoomPortal {
@@ -600,6 +611,8 @@ namespace impl {
 			limen::stl::unordered_map<int32_t, limen::stl::string> combineType; // P$CombineTy: what it stacks with (StdClip, nanite, MedicalKit)
 			limen::stl::unordered_map<int32_t, uint16_t> spray; // P$Projectil: a projectile's at once (a shotgun's pellets)
 			limen::stl::unordered_map<int32_t, int32_t> meleeType; // P$Melee Typ: a melee weapon
+			limen::stl::unordered_map<int32_t, limen::stl::string> limbModel; // P$InvLimbMo: a melee weapon's arm in hand, a creature model (wrench_h)
+			limen::stl::unordered_map<int32_t, PropertyLimbOffsets> limbOffsets; // P$MotPlyrLi: a player arm schema's arm from the eye
 			limen::stl::unordered_map<int32_t, int32_t> hitPoints; // P$HitPoints: its health
 			limen::stl::unordered_map<int32_t, int32_t> weaponType; // P$ShockWeap: 0 conventional, 1 energy, 2 heavy, 3 annelid, 4 psi
 			limen::stl::unordered_map<int32_t, pod::Vector3f> initialVelocity; // P$PhysInitV: what it is launched at, the game's units a second (forward first)
@@ -774,7 +787,7 @@ namespace impl {
 	bool readClip( const limen::stl::string& motion, MotionClip& clip );
 	void playCreature( limen::graph::ImportContext& import, int32_t nodeID, const ext::lgs::Skeleton& skeleton, const MotionClip& clip, const limen::stl::string& motion, float phase );
 	// a creature's clip of a motion, its root moved as the motion moves it where `moved`: its name, unkeyed
-	limen::stl::string clipCreature( limen::graph::ImportContext& import, int32_t nodeID, const ext::lgs::Skeleton& skeleton, const MotionClip& clip, const limen::stl::string& motion, bool moved );
+	limen::stl::string clipCreature( limen::graph::ImportContext& import, int32_t nodeID, const ext::lgs::Skeleton& skeleton, const MotionClip& clip, const limen::stl::string& motion, bool moved, const limen::stl::string& named = "" );
 	bool readPose( const limen::stl::string& motion, float fraction, limen::stl::unordered_map<int32_t, pod::Vector4f>& rotations );
 	void buildCreature( limen::graph::ImportContext& import, int32_t nodeID, const ext::lgs::Skeleton& skeleton, const limen::stl::unordered_map<int32_t, pod::Vector4f>& pose );
 	// a creature's body standing on its feet, the game's units and axes: from its lowest joint to its type's highest sphere, as wide as its widest
