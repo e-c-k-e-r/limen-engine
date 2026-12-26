@@ -132,8 +132,33 @@ namespace {
 	static limen::init::Registration itemProperties( []{ limen::property::bind<limen::ItemBehavior::State>( ::changed ); } );
 }
 
+namespace {
+	// its place in the scene's tree: under what holds it, carried with it (a player's weapons are the player's children); let go, under the scene again.
+	// Its place in the world kept as it moves, by its own transform alone (a reference to where it was would carry it with that)
+	void parented( limen::Object& self, const limen::ItemBehavior::State& m ) {
+		if ( !self.hasParent() ) return;
+		auto& parent = self.getParent();
+		limen::Entity* into = NULL;
+		if ( m.run.holder ) {
+			auto* holder = limen::Entity::find( m.run.holder );
+			if ( holder && &parent != holder ) into = holder;
+		} else if ( parent.hasComponent<limen::InventoryBehavior::State>() ) {
+			auto& root = self.getRootParent();
+			if ( &parent != &root ) into = &root;
+		}
+		if ( !into ) return;
+		auto& transform = self.getComponent<pod::Transform<>>();
+		if ( transform.reference ) {
+			const auto world = limen::transform::flatten( transform );
+			transform.position = world.position; transform.orientation = world.orientation; transform.scale = world.scale;
+			transform.reference = NULL;
+		}
+		into->moveChild( self );
+	}
+}
 bool limen::ItemBehavior::settle( limen::Object& self ) {
 	auto& m = this->getComponent<State>();
+	::parented( self, m );
 	const bool out = m.run.out;
 	const bool done = ::drawn( self, out ) & ::bodily( self, m, out );
 	// stowed and not in hand: nothing of it ticks until it is let out or taken in hand; while it waits on its instance or body it ticks
