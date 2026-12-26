@@ -144,15 +144,9 @@ void limen::ItemBehavior::view( limen::Object& self, limen::Object* holder ) {
 	if ( !holder || m.view.model.empty() || !holder->hasComponent<pod::Camera>() || limen::scene::scenes.empty() || &limen::scene::current().getPlayer() != holder ) return;
 	float fov = m.view.fov;
 	if ( fov <= 0.0f ) { fov = 90.0f; limen::property::get( *holder, "camera.settings.fov", fov ); }
-	limen::description::Builder made;
-	made.name( FMT_FORMAT( "{} (view)", self.name() ) );
-	if ( !m.view.prefab.empty() ) made.prefab( self.resolveURI( m.view.prefab ) );
-	made.asset( self.resolveURI( m.view.model ) );
-	made.set( "graph.renderer.view", fov );
-	for ( const auto& message : made.report().messages ) LIMEN_MSG_WARNING( "{}'s view: {}", self.name(), message );
 	auto& entity = limen::instantiator::instantiate( "Object" ).as<limen::Object>();
 	self.addChild( entity );
-	entity.load( std::make_shared<const limen::description::Description>( made.build() ), {} );
+	entity.load( limen::inventory::viewOf( self, fov ), {} );
 	auto& transform = entity.getComponent<pod::Transform<>>();
 	transform.reference = &holder->getComponent<pod::Camera>().transform; // (where the eye is, as it moves)
 	transform.position = m.view.offset;
@@ -160,6 +154,18 @@ void limen::ItemBehavior::view( limen::Object& self, limen::Object* holder ) {
 	entity.initialize();
 	m.run.view = entity.uid();
 	self.wake();
+}
+std::shared_ptr<const limen::description::Description> limen::inventory::viewOf( limen::Object& item, float fov ) {
+	if ( !item.hasComponent<limen::ItemBehavior::State>() ) return nullptr;
+	const auto& m = item.getComponent<limen::ItemBehavior::State>();
+	if ( m.view.model.empty() ) return nullptr;
+	limen::description::Builder made;
+	made.name( FMT_FORMAT( "{} (view)", item.name() ) );
+	if ( !m.view.prefab.empty() ) made.prefab( item.resolveURI( m.view.prefab ) );
+	made.asset( item.resolveURI( m.view.model ) );
+	made.set( "graph.renderer.view", fov > 0.0f ? fov : m.view.fov > 0.0f ? m.view.fov : 90.0f );
+	for ( const auto& message : made.report().messages ) LIMEN_MSG_WARNING( "{}'s view: {}", item.name(), message );
+	return std::make_shared<const limen::description::Description>( made.build() );
 }
 bool limen::inventory::muzzle( limen::Object& item, pod::Vector3f& at, float* scale ) {
 	if ( !item.hasComponent<limen::ItemBehavior::State>() ) return false;
@@ -272,7 +278,7 @@ const limen::property::Table& limen::ItemBehavior::State::properties() {
 		LIMEN_PROPERTY( use.heal, "item.use.heal", "a use of it: health given; none used at full health" ).min( 0 ),
 		LIMEN_PROPERTY( use.full, "item.use.full", "a use of it: all of its holder's health given" ),
 		LIMEN_PROPERTY( use.charge, "item.use.charge", "a use of it: the emptiest charged weapon's charge filled by so much of it (1 full)" ).min( 0 ),
-		LIMEN_PROPERTY( use.sound, "item.use.sound", "heard as it is used" ),
+		LIMEN_PROPERTY( use.sound, "item.use.sound", "heard as it is used" ).file(),
 		LIMEN_PROPERTY( view.model, "item.view.model", "what it is in hand, seen from the player's eye (a view model): a model; none: nothing" ).file(),
 		LIMEN_PROPERTY( view.prefab, "item.view.prefab", "what its view is made from under its model" ).file(),
 		LIMEN_PROPERTY( view.fov, "item.view.fov", "its view's field of view, degrees up and down as the camera's; 0 the eye's" ).min( 0 ),

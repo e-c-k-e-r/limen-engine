@@ -534,24 +534,24 @@ const limen::property::Table& limen::WeaponBehavior::State::properties() {
 		LIMEN_PROPERTY( TRIGGER.projectile, "weapon." NAME ".projectile", "what it launches, a description" ).file(), \
 		LIMEN_PROPERTY( TRIGGER.fov, "weapon." NAME ".fov", "zoom: its holder's eye's field of view while zoomed, degrees up and down" ).min( 0 ), \
 		LIMEN_PROPERTY( TRIGGER.speed, "weapon." NAME ".speed", "its projectile's speed, m/s" ).min( 0 ), \
-		LIMEN_PROPERTY( TRIGGER.sound, "weapon." NAME ".sound", "a shot's sound, a strike's that misses" ), \
-		LIMEN_PROPERTY( TRIGGER.hit, "weapon." NAME ".hit", "a strike's sound where it hits" ), \
-		LIMEN_PROPERTY( TRIGGER.hitWorld, "weapon." NAME ".hitWorld", "a strike's sound where it hits what has no health (a wall); none its hit" ), \
+		LIMEN_PROPERTY( TRIGGER.sound, "weapon." NAME ".sound", "a shot's sound, a strike's that misses" ).file(), \
+		LIMEN_PROPERTY( TRIGGER.hit, "weapon." NAME ".hit", "a strike's sound where it hits" ).file(), \
+		LIMEN_PROPERTY( TRIGGER.hitWorld, "weapon." NAME ".hitWorld", "a strike's sound where it hits what has no health (a wall); none its hit" ).file(), \
 		LIMEN_PROPERTY( TRIGGER.animation, "weapon." NAME ".animation", "its view model's animation; fire (fire2 the second's) when none" ), \
 		LIMEN_PROPERTY( TRIGGER.kick.min, "weapon." NAME ".kick.min", "its holder's view thrown a shot, degrees up, right, rolled: at least" ), \
 		LIMEN_PROPERTY( TRIGGER.kick.max, "weapon." NAME ".kick.max", "its holder's view thrown a shot: at most" ), \
 		LIMEN_PROPERTY( TRIGGER.kick.climb, "weapon." NAME ".kick.climb", "degrees more up as it is held (a third across, an eighth rolled)" ), \
 		LIMEN_PROPERTY( TRIGGER.kick.climbs, "weapon." NAME ".kick.climbs", "seconds held until it climbs all of that" ).min( 0 ), \
 		LIMEN_PROPERTY( TRIGGER.flash, "weapon." NAME ".flash", "its muzzle's light at a shot, its power; 0 none" ).min( 0 ), \
-		LIMEN_PROPERTY( TRIGGER.muzzle.images, "weapon." NAME ".muzzle.images", "its muzzle's flash at a shot, one of these pictures; none none" ), \
+		LIMEN_PROPERTY( TRIGGER.muzzle.images, "weapon." NAME ".muzzle.images", "its muzzle's flash at a shot, one of these pictures; none none" ).file(), \
 		LIMEN_PROPERTY( TRIGGER.muzzle.size, "weapon." NAME ".muzzle.size", "its muzzle's flash, metres across as its view is drawn" ).min( 0 ), \
 		LIMEN_PROPERTY( TRIGGER.after.animation, "weapon." NAME ".after.animation", "its view's animation once its shot's is done (a pump)" ), \
-		LIMEN_PROPERTY( TRIGGER.after.sound, "weapon." NAME ".after.sound", "a sound then" ), \
+		LIMEN_PROPERTY( TRIGGER.after.sound, "weapon." NAME ".after.sound", "a sound then" ).file(), \
 		LIMEN_PROPERTY( TRIGGER.after.delay, "weapon." NAME ".after.delay", "seconds after the shot" ).min( 0 ), \
 		LIMEN_PROPERTY( TRIGGER.charge.delay, "weapon." NAME ".charge.delay", "seconds from the pull to its shot (a charge); 0 none" ).min( 0 ), \
-		LIMEN_PROPERTY( TRIGGER.charge.sound, "weapon." NAME ".charge.sound", "a sound as it charges" ), \
+		LIMEN_PROPERTY( TRIGGER.charge.sound, "weapon." NAME ".charge.sound", "a sound as it charges" ).file(), \
 		LIMEN_PROPERTY( TRIGGER.charge.animation, "weapon." NAME ".charge.animation", "its view's animation as it charges" ), \
-		LIMEN_PROPERTY( TRIGGER.decals, "weapon." NAME ".decals", "a hit's mark on what does not move, pictures by surface (`default` any other's)" ), \
+		LIMEN_PROPERTY( TRIGGER.decals, "weapon." NAME ".decals", "a hit's mark on what does not move, pictures by surface (`default` any other's)" ).file(), \
 		LIMEN_PROPERTY( TRIGGER.decal, "weapon." NAME ".decal", "a mark's size, metres across" ).min( 0 ), \
 		LIMEN_PROPERTY( TRIGGER.tracer, "weapon." NAME ".tracer", "a bullet's streak from the muzzle, a picture; none: none" ).file(), \
 		LIMEN_PROPERTY( TRIGGER.tracers, "weapon." NAME ".tracers", "every how many bullets has a streak" ).min( 0 )
@@ -563,9 +563,9 @@ const limen::property::Table& limen::WeaponBehavior::State::properties() {
 		LIMEN_PROPERTY( reloadStart, "weapon.reloadStart", "one that loads a round at a time: seconds before its first round" ).min( 0 ),
 		LIMEN_PROPERTY( reloadEnd, "weapon.reloadEnd", "one that loads a round at a time: seconds after its last" ).min( 0 ),
 		LIMEN_PROPERTY( deploy, "weapon.deploy", "seconds from being taken in hand until it fires" ).min( 0 ),
-		LIMEN_PROPERTY( sounds.empty, "weapon.sounds.empty", "its trigger pulled with nothing to fire" ),
-		LIMEN_PROPERTY( sounds.reload, "weapon.sounds.reload", "reloading" ),
-		LIMEN_PROPERTY( sounds.deploy, "weapon.sounds.deploy", "taken in hand" ),
+		LIMEN_PROPERTY( sounds.empty, "weapon.sounds.empty", "its trigger pulled with nothing to fire" ).file(),
+		LIMEN_PROPERTY( sounds.reload, "weapon.sounds.reload", "reloading" ).file(),
+		LIMEN_PROPERTY( sounds.deploy, "weapon.sounds.deploy", "taken in hand" ).file(),
 	} );
 	#undef LIMEN_WEAPON_FIRE
 	return table;

@@ -38,12 +38,13 @@
 					"Half-Life 2/ep2/ep2_pak_dir.vpk",
 					"GarrysModDS/garrysmod/garrysmod_dir.vpk"
 				],
-				"games": [
-					"SS2/"
-				],
+				"games": [], // a Source game's own folder as game://, in Steam's libraries
 				"water": {
 					"shader": "/graph/water/frag.spv" // the fragment shader of the water of a map: copy graph/water/frag.slang to put a shader of your own here (it has the inputs a water has)
 				}
+			},
+			"dark": {
+				"games": [ "SS2/" ] // a Dark game's folder as game:// (its Data/, its archives), in Steam's libraries or as written; the Dark add-on mounts it
 			}
 		}
 	}

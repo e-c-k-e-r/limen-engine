@@ -144,7 +144,7 @@ const limen::property::Table& limen::ExplosiveBehavior::State::properties() {
 		LIMEN_PROPERTY( fuse, "explosive.fuse", "seconds from its start until it explodes; 0 none" ).min( 0 ),
 		LIMEN_PROPERTY( contact, "explosive.contact", "it explodes as it touches something" ),
 		LIMEN_PROPERTY( gone, "explosive.gone", "removed as it explodes" ),
-		LIMEN_PROPERTY( sound, "explosive.sound", "its bang, a sound ref" ),
+		LIMEN_PROPERTY( sound, "explosive.sound", "its bang, a sound ref" ).file(),
 		LIMEN_PROPERTY( flash, "explosive.flash", "its light as it goes off, its power; 0 none" ).min( 0 ),
 		LIMEN_PROPERTY( sprite.image, "explosive.sprite.image", "its fire, a picture (a sprite's frames), added to what is behind" ).file(),
 		LIMEN_PROPERTY( sprite.size, "explosive.sprite.size", "its fire's size, metres across; 0 from its radius" ).min( 0 ),
@@ -153,8 +153,8 @@ const limen::property::Table& limen::ExplosiveBehavior::State::properties() {
 		LIMEN_PROPERTY( speed, "explosive.speed", "its speed held as it bounces, m/s; 0 its own" ).min( 0 ),
 		LIMEN_PROPERTY( strike.damage, "explosive.strike.damage", "until it goes off: damage to each thing with health it touches, once; 0 none" ).min( 0 ),
 		LIMEN_PROPERTY( strike.kind, "explosive.strike.kind", "its strike's damage's kinds (limen::damage bits)" ),
-		LIMEN_PROPERTY( strike.sound, "explosive.strike.sound", "heard where it strikes something" ),
-		LIMEN_PROPERTY( strike.bounce, "explosive.strike.bounce", "heard as it touches anything it does not strike" ),
+		LIMEN_PROPERTY( strike.sound, "explosive.strike.sound", "heard where it strikes something" ).file(),
+		LIMEN_PROPERTY( strike.bounce, "explosive.strike.bounce", "heard as it touches anything it does not strike" ).file(),
 	} );
 	return table;
 }

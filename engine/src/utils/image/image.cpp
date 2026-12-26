@@ -4,6 +4,8 @@
 #include <limen/utils/string/hash.h>
 #include <limen/utils/io/vfs.h>
 #include <fstream>
+#include <cstring>
+#include <string>
 #include <limen/utils/memory/memcpy.h>
 #if LIMEN_ENV_DREAMCAST
 
@@ -150,6 +152,50 @@ namespace impl {
 }
 
 
+namespace {
+	// a PNG's count of the layers its rows are, one after another (a bitmap animation's frames): a tEXt chunk "limen.layers" after its header,
+	// which other programs keep and show
+	constexpr char LAYERS_KEY[] = "limen.layers";
+	uint32_t pngCrc( const uint8_t* data, size_t size, uint32_t crc = 0xFFFFFFFFu ) {
+		for ( size_t i = 0; i < size; ++i ) {
+			crc ^= data[i];
+			for ( int k = 0; k < 8; ++k ) crc = ( crc >> 1 ) ^ ( 0xEDB88320u & ( 0u - ( crc & 1u ) ) );
+		}
+		return crc;
+	}
+	bool isPng( const uint8_t* data, size_t size ) { return size >= 8 && !memcmp( data, "\x89PNG\r\n\x1a\n", 8 ); }
+	uint32_t bigEndian( const uint8_t* at ) { return ( (uint32_t) at[0] << 24 ) | ( (uint32_t) at[1] << 16 ) | ( (uint32_t) at[2] << 8 ) | (uint32_t) at[3]; }
+	void writeLayers( limen::stl::vector<uint8_t>& png, size_t layers ) {
+		constexpr size_t HEADER_END = 8 + 4 + 4 + 13 + 4; // (the signature, then IHDR: its length, type, fields and CRC)
+		if ( layers <= 1 || !::isPng( png.data(), png.size() ) || png.size() < HEADER_END ) return;
+		const std::string value = std::to_string( layers );
+		limen::stl::vector<uint8_t> chunk( 4 );
+		for ( const char c : std::string( "tEXt" ) ) chunk.push_back( (uint8_t) c );
+		chunk.insert( chunk.end(), LAYERS_KEY, LAYERS_KEY + sizeof( LAYERS_KEY ) ); // (its keyword, ended by a zero)
+		chunk.insert( chunk.end(), value.begin(), value.end() );
+		const uint32_t length = (uint32_t) ( chunk.size() - 8 ), crc = ~::pngCrc( chunk.data() + 4, chunk.size() - 4 );
+		for ( int i = 0; i < 4; ++i ) chunk[i] = (uint8_t) ( length >> ( 24 - 8 * i ) );
+		for ( int i = 0; i < 4; ++i ) chunk.push_back( (uint8_t) ( crc >> ( 24 - 8 * i ) ) );
+		png.insert( png.begin() + HEADER_END, chunk.begin(), chunk.end() );
+	}
+	size_t readLayers( const uint8_t* data, size_t size ) {
+		if ( !::isPng( data, size ) ) return 0;
+		for ( size_t at = 8; at + 12 <= size; ) {
+			const size_t length = ::bigEndian( data + at );
+			const char* type = (const char*) data + at + 4;
+			if ( !memcmp( type, "IDAT", 4 ) || !memcmp( type, "IEND", 4 ) || at + 12 + length > size ) break; // (text before the pixels only)
+			const char* text = type + 4;
+			if ( !memcmp( type, "tEXt", 4 ) && length > sizeof( LAYERS_KEY ) && !memcmp( text, LAYERS_KEY, sizeof( LAYERS_KEY ) ) ) {
+				size_t layers = 0;
+				for ( size_t i = sizeof( LAYERS_KEY ); i < length && text[i] >= '0' && text[i] <= '9'; ++i ) layers = layers * 10 + (size_t) ( text[i] - '0' );
+				return layers;
+			}
+			at += 12 + length;
+		}
+		return 0;
+	}
+}
+
 bool limen::image::open( pod::Image& image, const limen::stl::string& filename, bool flip ) {
 	limen::stl::vector<uint8_t> buffer;
 	if ( !limen::io::readAsBuffer( buffer, filename ) ) {
@@ -245,6 +291,7 @@ bool limen::image::open( pod::Image& image, const limen::stl::vector<uint8_t>& b
 			bpp = 8;
 			channels = 4;
 		}
+		if ( const size_t layers = ::readLayers( buffer.data(), buffer.size() ); layers > 1 && height % layers == 0 ) image.layers = layers;
 	}
 
 	image.size.x = width;
@@ -318,6 +365,7 @@ void limen::image::save( const pod::Image& image, limen::stl::vector<uint8_t>& b
 		}
 	} else if ( extension == "png" ) {
 		stbi_write_png_to_func(stbi_buffer_write_func, &buffer, w, h, image.channels, pixels, w * image.channels);
+		::writeLayers( buffer, image.layers );
 	} else if ( extension == "jpg" || extension == "jpeg" ) {
 		stbi_write_jpg_to_func(stbi_buffer_write_func, &buffer, w, h, image.channels, pixels, 90); // quality
 	} else {

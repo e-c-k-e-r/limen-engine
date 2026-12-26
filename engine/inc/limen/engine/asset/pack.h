@@ -170,8 +170,16 @@ namespace limen {
 		bool LIMEN_API update( const limen::stl::string& file, const limen::stl::unordered_map<limen::stl::string, Put>& entries ); // each in its own format
 		// a pack laid out as data/, mounted as limen::vfs::mountRoot mounts a folder
 		limen::stl::vector<limen::vfs::Mount> LIMEN_API mountRoot( const std::shared_ptr<Reader>& reader, int priority, bool temp = false );
-		// each folder and pack in addons/ beside data/, laid out as data/ and over it, later names over earlier; once; what was mounted
+		// each folder and pack in addons/ beside data/, laid out as data/ and over it, later names over earlier, a folder's common pack with it;
+		// once; what was mounted
 		limen::stl::vector<limen::stl::string> LIMEN_API mountAddons();
+		// an add-on's common pack: what its game's files are as the engine reads them (models, pictures, sounds, descriptions), laid out as data/,
+		// that the scenes exported with exporter.addons `common` read; where neither the add-on's library nor the game is (the Dreamcast)
+		limen::stl::string LIMEN_API commonOf( const limen::stl::string& addon ); // addons://<addon>/common.pack
+		// mounted over data/ as its folder is, as the engine starts and as an export first writes it; false: there is none
+		bool LIMEN_API mountCommon( const limen::stl::string& addon );
+		bool LIMEN_API unmountCommon( const limen::stl::string& addon );
+		bool LIMEN_API commonMounted( const limen::stl::string& addon );
 
 		// a pack read as a folder of its name: `scene://dev/world.pack/graph.json` is world.pack's graph.json, opened on first use and again when
 		// the file changes; its reader, NULL if the uri is not in a pack
@@ -190,6 +198,7 @@ namespace limen {
 			pod::Vector2f size = { 1, 1 }; // a material's repeat, metres
 			limen::stl::vector<limen::stl::string> dtex; // a material's slots' Dreamcast formats: <slot>:<format>
 			limen::stl::vector<limen::stl::string> addons; // the add-ons it is read through (their readers, what they serve): loading it needs them on
+			limen::stl::vector<limen::stl::string> commons; // the add-ons whose common packs it reads (limen::pack::commonOf): loading it needs them there
 			static const limen::property::Table& properties();
 		};
 		// a pack's, or a folder's; false: it has none

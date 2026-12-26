@@ -62,10 +62,20 @@ namespace limen {
 		limen::stl::string LIMEN_API exportBase( const limen::stl::string& source );
 		// a file, or its export where this build can't read it or where what has its export is over what has it (a game's archives)
 		limen::stl::string LIMEN_API readable( const limen::stl::string& uri );
+		// an image only an add-on reads, exported as a picture the engine reads (limen::editor's export): <its file's export>.png, a part of a file
+		// <its file's export>.<selector>.png (x.pcx#frames: x.frames.png); `layout`: as data/ lays it out
+		limen::stl::string LIMEN_API pictureExportOf( const limen::stl::string& uri, bool layout = false );
+		// what is written there: a PNG of it, its layers said, its rows as the engine's PNG reading turns them back (read, it is as the add-on read it)
+		limen::stl::vector<uint8_t> LIMEN_API pictureOf( const pod::Image& );
+		// `file#selector`: the file's payload, the part its selector; where nothing here reads the file (its add-on off), the part's exported picture
+		limen::asset::Payload LIMEN_API resolvePart( const limen::stl::string& uri );
 		// converts an image or sound to the Dreamcast's .dtex or .adp in cache://, which a disc is staged from, unless a newer one is there,
 		// as its loader would on read; false when it is neither or nothing could be converted, this build converts none
 		// convertAll does every one under a folder, covering what no pc load converted like sounds a script names or menu-only images; how many there are
 		bool LIMEN_API convert( const limen::stl::string& filename );
+		// a picture or a sound as the Dreamcast reads it, a .dtex or a .adp: what the disc's cache and an export's packs hold (empty: this build converts none)
+		limen::stl::vector<uint8_t> LIMEN_API dreamcastOf( const pod::Image&, const limen::stl::string& name );
+		limen::stl::vector<uint8_t> LIMEN_API dreamcastOf( const limen::stl::string& sound );
 		// a generated image, a model's own named as a file `name` beside it, converted into the cache like a file's; redone when `source` is newer
 		bool LIMEN_API convert( const pod::Image& image, const limen::stl::string& name, const limen::stl::string& source );
 		size_t LIMEN_API convertAll( const limen::stl::string& folder );
@@ -155,9 +165,7 @@ namespace limen {
 		// `file#selector` is a part of a file its importer reads alone (a Source material's albedo, a model's image...)
 		template<typename T>
 		T* load( const limen::stl::string& uri ) {
-			const size_t hash = uri.find( '#' );
-			auto payload = limen::asset::resolveToPayload( hash == limen::stl::string::npos ? uri : uri.substr( 0, hash ) );
-			if ( hash != limen::stl::string::npos ) payload.selector = uri.substr( hash + 1 );
+			auto payload = limen::asset::resolvePart( uri );
 			const auto* loader = limen::asset::loaderOf( payload.filename, TYPE_HASH(T) );
 			if ( !loader ) return NULL;
 			const limen::stl::string key = payload.selector.empty() ? payload.filename : payload.filename + "#" + payload.selector;

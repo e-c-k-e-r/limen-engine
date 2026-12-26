@@ -71,7 +71,7 @@ namespace {
 		}
 		limen::stl::vector<uint8_t> bytes;
 		if ( limen::vfs::exists( path ) && limen::vfs::read( path, bytes ) ) { text.assign( bytes.begin(), bytes.end() ); where = path; return true; }
-		for ( const auto& library : ext::valve::steamLibraries() ) {
+		for ( const auto& library : limen::io::steamLibraries() ) {
 			// the game folder as written, the rest lowercased
 			const auto slash = path.find( '/' );
 			for ( const auto& tried : { path, slash == limen::stl::string::npos ? path : path.substr( 0, slash + 1 ) + limen::string::lowercase( path.substr( slash + 1 ) ) } ) {

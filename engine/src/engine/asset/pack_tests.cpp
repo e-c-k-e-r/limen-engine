@@ -284,6 +284,7 @@ TEST_WHEN(Pack_AManifestIsBytesInAPackAndJsonInAFolder, limen::unit_test::writab
 	manifest.name = "office"; manifest.scene = "scene.json"; manifest.root = "graph.json"; manifest.size = { 2, 3 };
 	manifest.dtex = { "albedo:RGB565" };
 	manifest.addons = { "dark", "source" }; // (an export read through add-ons: loading it needs them on)
+	manifest.commons = { "dark" }; // (and one reading an add-on's common pack: it needs that)
 	const limen::stl::string file = "user://tmp/manifest_test.pack";
 	limen::pack::Writer writer;
 	writer.add( "pack.json", limen::pack::bytesOf( manifest ), limen::pack::Format::NATIVE );
@@ -293,6 +294,7 @@ TEST_WHEN(Pack_AManifestIsBytesInAPackAndJsonInAFolder, limen::unit_test::writab
 	EXPECT_TRUE( read.name == "office" && read.scene == "scene.json" && read.root == "graph.json" );
 	EXPECT_TRUE( read.size.x == 2 && read.size.y == 3 && read.dtex.size() == 1 && read.dtex[0] == "albedo:RGB565" );
 	EXPECT_TRUE( read.addons.size() == 2 && read.addons[0] == "dark" && read.addons[1] == "source" );
+	EXPECT_TRUE( read.commons.size() == 1 && read.commons[0] == "dark" );
 	std::filesystem::remove( limen::vfs::resolveBase( file ).c_str() );
 	const limen::stl::string folder = "user://tmp/manifest_test";
 	limen::io::mkdir( folder );
@@ -302,6 +304,39 @@ TEST_WHEN(Pack_AManifestIsBytesInAPackAndJsonInAFolder, limen::unit_test::writab
 	EXPECT_TRUE( limen::pack::manifestOf( folder, unpacked ) && unpacked.scene == "scene.json" && unpacked.size.y == 3 );
 	EXPECT_TRUE( unpacked.addons.size() == 2 && unpacked.addons[1] == "source" );
 	std::filesystem::remove_all( limen::vfs::resolveBase( folder ).c_str() );
+})
+// an add-on's common pack (what its game's files are as the engine reads them, laid out as data/) mounts over data/ and comes off again
+TEST_WHEN(Pack_AnAddonsCommonPackIsReadAsData, limen::unit_test::writable(), {
+	const limen::stl::string addon = "zz_common_test", file = limen::pack::commonOf( addon );
+	EXPECT_EQ( file, limen::stl::string( "addons://zz_common_test/common.pack" ) );
+	EXPECT_FALSE( limen::pack::mountCommon( addon ) ); // (none yet)
+	EXPECT_TRUE( limen::io::mkdir( "addons://" + addon ) );
+	limen::pack::Writer writer;
+	const limen::stl::string text = "from the game";
+	writer.add( "scenes/zz_common_test/thing.txt", text.data(), text.size() );
+	EXPECT_TRUE( limen::pack::replace( file, writer ) );
+	EXPECT_TRUE( limen::pack::mountCommon( addon ) );
+	EXPECT_TRUE( limen::pack::commonMounted( addon ) );
+	limen::stl::string read;
+	EXPECT_TRUE( limen::io::readAsString( read, "scene://zz_common_test/thing.txt" ) && read == text );
+	// written again with more in it, it is read anew
+	const limen::stl::string more = "and more";
+	writer.add( "scenes/zz_common_test/more.txt", more.data(), more.size() );
+	EXPECT_TRUE( limen::pack::replace( file, writer ) );
+	EXPECT_TRUE( limen::io::readAsString( read, "scene://zz_common_test/more.txt" ) && read == more );
+	// a game mounted (a VPK's priority) is read over it: the pack stands in where the game is not
+	EXPECT_TRUE( limen::io::mkdir( "user://tmp/zz_common_game/zz_common_test" ) );
+	const limen::stl::string own = "the game's own";
+	limen::io::write( "user://tmp/zz_common_game/zz_common_test/thing.txt", own.data(), own.size() );
+	const auto game = limen::vfs::mount( limen::vfs::createDiskMount( "scene://" + limen::vfs::resolveBase( "user://tmp/zz_common_game" ), 10 ) );
+	EXPECT_TRUE( limen::io::readAsString( read, "scene://zz_common_test/thing.txt" ) && read == own );
+	limen::vfs::unmount( game );
+	EXPECT_TRUE( limen::io::readAsString( read, "scene://zz_common_test/thing.txt" ) && read == text );
+	std::filesystem::remove_all( limen::vfs::resolveBase( "user://tmp/zz_common_game" ).c_str() );
+	EXPECT_TRUE( limen::pack::unmountCommon( addon ) );
+	EXPECT_FALSE( limen::pack::commonMounted( addon ) );
+	EXPECT_FALSE( limen::vfs::exists( "scene://zz_common_test/thing.txt" ) );
+	std::filesystem::remove_all( limen::vfs::resolveBase( "addons://" + addon ).c_str() );
 })
 // a pack unpacks into its folder, descriptions and manifest as JSON with sibling paths relative to them, and the folder packs back
 // into the same bytes

@@ -4,75 +4,16 @@
 #include <limen/ext/valve/vtf.h>
 #include <limen/ext/valve/vpk.h>
 #include <limen/ext/valve/common.h>
-#include <limen/ext/valve/keyvalues.h>
 
 #include <limen/utils/io/vfs.h>
+#include <limen/utils/io/file.h>
 #include <limen/utils/userdata/userdata.h>
 #include <limen/engine/asset/asset.h>
 #include <limen/utils/memory/memcpy.h>
 
-#if defined(_WIN32)
-	#include <windows.h>
-#else
-	#include <cstdlib>
-#endif
+#include <cstdlib>
 #include <fstream>
 
-namespace impl {
-	limen::stl::vector<limen::stl::string> getSteamLibraries() {
-		limen::stl::vector<limen::stl::string> libraries;
-		limen::stl::string steamPath = "";
-
-	#if defined(_WIN32)
-		HKEY hKey;
-		if ( RegOpenKeyExA(HKEY_CURRENT_USER, "Software\\Valve\\Steam", 0, KEY_READ, &hKey) == ERROR_SUCCESS ) {
-			char pathBuf[MAX_PATH];
-			DWORD bufferSize = sizeof(pathBuf);
-			if ( RegQueryValueExA(hKey, "SteamPath", nullptr, nullptr, (LPBYTE)pathBuf, &bufferSize) == ERROR_SUCCESS ) {
-				steamPath = pathBuf;
-			}
-			RegCloseKey(hKey);
-		}
-	#else
-		const char* home = std::getenv("HOME");
-		if (home) {
-		#if defined(__APPLE__)
-			steamPath = limen::stl::string(home) + "/Library/Application Support/Steam";
-		#else
-			steamPath = limen::stl::string(home) + "/.steam/steam"; // or ~/.local/share/Steam
-		#endif
-		}
-	#endif
-
-		if ( steamPath.empty() ) {
-			LIMEN_MSG_WARNING("Could not locate base Steam installation.");
-			return libraries;
-		}
-
-		libraries.emplace_back(steamPath + "/steamapps/common");
-
-		limen::stl::string vdfPath = steamPath + "/steamapps/libraryfolders.vdf";
-		std::ifstream file(vdfPath);
-		if ( !file.is_open() ) return libraries;
-
-		ext::valve::KeyValuesOptions options;
-		options.escapes = true;
-		ext::valve::KeyValues vdf;
-		ext::valve::parseKeyValues( vdf, limen::stl::string( std::istreambuf_iterator<char>( file ), std::istreambuf_iterator<char>() ), options );
-		if ( auto* folders = vdf.find( "libraryfolders" ) ) for ( auto& folder : folders->children ) {
-			if ( !folder.block ) continue;
-			limen::stl::string value = folder.get( "path" );
-			if ( value.empty() ) continue;
-
-			std::replace( value.begin(), value.end(), '\\', '/' );
-			value = limen::string::replace(value, "//", "/");
-
-			libraries.emplace_back(value + "/steamapps/common");
-		}
-
-		return libraries;
-	}
-}
 
 namespace {
 	struct VpkMountState {
@@ -276,15 +217,7 @@ pod::Mount ext::valve::createVpkMount( const limen::stl::string& uri, int priori
 	mount.readRange = ::readRange;
 	
 	auto& state = limen::userdata::get<VpkMountState>( mount.userdata );
-	auto libraries = impl::getSteamLibraries();
-	for ( const auto& lib : libraries ) {
-		limen::stl::string fullPath = lib + "/" + path;
-		if ( !limen::io::exists(fullPath) ) {
-			continue;
-		}
-		state.path = fullPath;
-		break;
-	}
+	state.path = limen::io::inSteamLibraries( path );
 
 	if ( state.path.empty() ) {
 		LIMEN_MSG_WARNING("Could not resolve VPK path: {}", path);
@@ -413,18 +346,8 @@ bool ext::valve::readVpk( const pod::VpkArchive& vpk, const limen::stl::string& 
 limen::vfs::Mount ext::valve::mountVpk( const limen::stl::string& uri, bool temp ) {
 	return limen::vfs::mount( ext::valve::createVpkMount( FMT_FORMAT( "valve://{}", uri ), 10 ), temp );
 }
-limen::stl::vector<limen::stl::string> ext::valve::steamLibraries() { return impl::getSteamLibraries(); }
 limen::vfs::Mount ext::valve::mountGame( const limen::stl::string& uri, bool temp ) {
-	limen::stl::string path = "";
-	auto libraries = impl::getSteamLibraries();
-	for ( const auto& lib : libraries ) {
-		limen::stl::string fullPath = lib + "/" + uri;
-		if ( !limen::io::exists(fullPath) ) {
-			continue;
-		}
-		path = fullPath;
-		break;
-	}
+	const limen::stl::string path = limen::io::inSteamLibraries( uri );
 	if ( path.empty() ) {
 		LIMEN_MSG_ERROR("Failed to mount game: {}", uri);
 		return { 0 };
