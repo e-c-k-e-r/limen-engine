@@ -14,6 +14,7 @@
 #include <limen/utils/io/vfs.h>
 #include <limen/ext/json/json.h>
 #include <limen/engine/inventory/inventory.h>
+#include <limen/utils/init/init.h>
 #include <limen/engine/property/entity.h>
 
 #include <algorithm>
@@ -43,7 +44,7 @@ namespace {
 		{ "Grenade", "Grenades", "sk_plr_dmg_grenade", "sk_max_grenade", 150, 5, 0, 0, D::BLAST },
 	};
 	// items.cpp's ammo boxes (SIZE_AMMO_*), their models
-	struct Box { const char* classname; const char* kind; uint32_t count; const char* model; };
+	struct Box { const char* classname; const char* kind; uint32_t count; const char* model; bool alias = false; };
 	const Box BOXES[] = {
 		{ "item_ammo_pistol", "Pistol", 20, "models/items/boxsrounds.mdl" },
 		{ "item_ammo_pistol_large", "Pistol", 100, "models/items/boxsrounds.mdl" }, // (the large boxes are the small ones' models: there are no others)
@@ -58,14 +59,14 @@ namespace {
 		{ "item_rpg_round", "RPG_Round", 1, "models/weapons/w_missile_closed.mdl" },
 		{ "item_ammo_smg1_grenade", "SMG1_Grenade", 1, "models/items/ar2_grenade.mdl" },
 		{ "item_ammo_ar2_altfire", "AR2AltFire", 1, "models/items/combine_rifle_ammo01.mdl" },
-		// (the same, by their other names)
-		{ "item_box_srounds", "Pistol", 20, "models/items/boxsrounds.mdl" },
-		{ "item_large_box_srounds", "Pistol", 100, "models/items/boxsrounds.mdl" },
-		{ "item_box_mrounds", "SMG1", 45, "models/items/boxmrounds.mdl" },
-		{ "item_large_box_mrounds", "SMG1", 225, "models/items/boxmrounds.mdl" },
-		{ "item_box_lrounds", "AR2", 20, "models/items/combine_rifle_cartridge01.mdl" },
-		{ "item_large_box_lrounds", "AR2", 100, "models/items/combine_rifle_cartridge01.mdl" },
-		{ "item_ar2_grenade", "SMG1_Grenade", 1, "models/items/ar2_grenade.mdl" },
+		// (the same, by their other names: not offered twice)
+		{ "item_box_srounds", "Pistol", 20, "models/items/boxsrounds.mdl", true },
+		{ "item_large_box_srounds", "Pistol", 100, "models/items/boxsrounds.mdl", true },
+		{ "item_box_mrounds", "SMG1", 45, "models/items/boxmrounds.mdl", true },
+		{ "item_large_box_mrounds", "SMG1", 225, "models/items/boxmrounds.mdl", true },
+		{ "item_box_lrounds", "AR2", 20, "models/items/combine_rifle_cartridge01.mdl", true },
+		{ "item_large_box_lrounds", "AR2", 100, "models/items/combine_rifle_cartridge01.mdl", true },
+		{ "item_ar2_grenade", "SMG1_Grenade", 1, "models/items/ar2_grenade.mdl", true },
 	};
 	// healthkit.cpp's (sk_healthkit, sk_healthvial) and item_battery.cpp's (sk_battery, the suit's armour)
 	struct Kit { const char* classname; const char* name; const char* var; float amount; bool armor; const char* model; };
@@ -491,6 +492,25 @@ namespace {
 	size_t itemSize( pod::Mount&, const limen::stl::string& path ) { return ext::valve::itemDescription( ::classOf( path ) ).size(); }
 	size_t itemTime( pod::Mount&, const limen::stl::string& ) { return 0; }
 }
+// Half-Life 2's weapons, ammo and kits in the spawn menu's Weapons (limen::inventory::offer), as valve-item://<class>.json makes them; listed as asked, so
+// the weapons' names are their scripts' (where a game mounts them)
+static limen::init::Registration valveOffers( []{
+	limen::inventory::offer( "Half-Life 2", []{
+		limen::stl::vector<limen::inventory::Offer> out;
+		const auto as = []( const limen::stl::string& classname ) { return FMT_FORMAT( "valve-item://{}.json", classname ); };
+		for ( const auto& weapon : ::WEAPONS ) {
+			const auto* script = ::scriptOf( weapon.classname );
+			const auto printed = script ? ext::valve::localized( script->get( "printname" ) ) : limen::stl::string();
+			out.push_back( { "Half-Life 2", printed.empty() ? ::nameOf( weapon.classname ) : printed, as( weapon.classname ) } );
+		}
+		for ( const auto& box : ::BOXES ) if ( !box.alias ) {
+			const auto* ammo = ::ammoOf( box.kind );
+			out.push_back( { "Half-Life 2", FMT_FORMAT( "{} ({})", ammo ? ammo->name : box.kind, box.count ), as( box.classname ) } );
+		}
+		for ( const auto& kit : ::KITS ) out.push_back( { "Half-Life 2", kit.name, as( kit.classname ) } );
+		return out;
+	} );
+}, []{ limen::inventory::unoffer( "Half-Life 2" ); } );
 limen::vfs::Mount ext::valve::mountItems() {
 	pod::Mount mount;
 	mount.prefix = "valve-item://";

@@ -23,6 +23,7 @@
 #include <limen/engine/sound/sound.h>
 
 #include <algorithm>
+#include <mutex>
 #include <cctype>
 #include <cmath>
 
@@ -599,3 +600,36 @@ namespace {
 		} );
 	} );
 }
+
+// what can be given, by group
+namespace {
+	std::mutex offersMutex;
+	limen::stl::vector<std::pair<limen::stl::string, limen::inventory::Offers>>& offered() { static limen::stl::vector<std::pair<limen::stl::string, limen::inventory::Offers>> list; return list; }
+}
+void limen::inventory::offer( const limen::stl::string& group, const Offers& list ) {
+	std::lock_guard<std::mutex> lock( ::offersMutex );
+	auto& all = ::offered();
+	const auto at = std::find_if( all.begin(), all.end(), [&]( const auto& entry ) { return entry.first == group; } );
+	if ( at != all.end() ) at->second = list;
+	else all.emplace_back( group, list );
+}
+bool limen::inventory::unoffer( const limen::stl::string& group ) {
+	std::lock_guard<std::mutex> lock( ::offersMutex );
+	auto& all = ::offered();
+	const size_t before = all.size();
+	all.erase( std::remove_if( all.begin(), all.end(), [&]( const auto& entry ) { return entry.first == group; } ), all.end() );
+	return all.size() != before;
+}
+limen::stl::vector<limen::inventory::Offer> limen::inventory::offers() {
+	limen::stl::vector<std::pair<limen::stl::string, Offers>> groups;
+	{ std::lock_guard<std::mutex> lock( ::offersMutex ); groups = ::offered(); } // (listed outside the lock: a list may read files)
+	limen::stl::vector<Offer> out;
+	for ( const auto& [ group, list ] : groups ) if ( list ) for ( auto& one : list() ) { if ( one.group.empty() ) one.group = group; out.emplace_back( std::move( one ) ); }
+	return out;
+}
+// the engine's own tools
+static limen::init::Registration engineOffers( []{
+	limen::inventory::offer( "Tools", []{
+		return limen::stl::vector<limen::inventory::Offer>{ { "Tools", "Gravity Gun", "/items/gravgun.json" }, { "Tools", "Physics Gun", "/items/physgun.json" }, { "Tools", "Tool Gun", "/items/toolgun.json" } };
+	} );
+}, []{ limen::inventory::unoffer( "Tools" ); } );

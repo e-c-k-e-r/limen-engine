@@ -124,6 +124,28 @@ for _, entity in ipairs( spec.entities or {} ) do
 	button:on( "click", function() spawn( { import = entity.file }, entity.file, false ) end )
 end
 
+-- the weapons: what can be given (inventory.offers: the engine's tools, each game add-on's that is on), by group, listed again as it opens; one clicked
+-- is given to the player and taken in hand
+local weapons = ent:panel( "weapons" )
+local function give( file )
+	local item = inventory.make( player, file )
+	if not item then return end
+	local items = inventory.items( player )
+	for i = 1, #items do if items[i] == item then inventory.select( player, i ) break end end
+end
+local function listWeapons()
+	for _, child in ipairs( weapons:children() ) do child:remove() end
+	local group = nil
+	for _, one in ipairs( inventory.offers() ) do
+		if one.group ~= group then
+			group = one.group
+			weapons:add( { kind = "label", text = group, size = { "100%", 22 }, textColor = { 0.75, 0.77, 0.82, 1 } } )
+		end
+		local button = weapons:add( { kind = "button", text = one.name, tooltip = one.file } )
+		button:on( "click", function() give( one.file ) end )
+	end
+end
+
 -- shown while Q is held, when the player has control (not over another menu); once its search is typed into it stays, until Q is pressed again or Escape;
 -- while editing, a Q opens it and the next closes it
 local shown, locked, was, quiet = false, false, false, 0
@@ -132,7 +154,7 @@ local function open( on )
 	shown, locked = on, false
 	menu:set( "visible", on )
 	ent:panel( "hint" ):set( "visible", not editor.editing() ) -- (play's: where you look, Q held)
-	if on then menu:set( "alpha", 0 ); menu:animate( { alpha = 1 }, 0.12 ) end
+	if on then menu:set( "alpha", 0 ); menu:animate( { alpha = 1 }, 0.12 ); listWeapons() end
 end
 menu:on( "back", function() open( false ) end )
 ent:bind( "tick", function()

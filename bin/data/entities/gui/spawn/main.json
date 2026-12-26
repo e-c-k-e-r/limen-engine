@@ -25,7 +25,8 @@
 					] },
 					{ "name": "models", "dock": "fill", "flow": true, "spacing": 6, "scroll": true, "padding": 6, "ground": [ 0, 0, 0, 0.2 ] }
 				] },
-				{ "name": "entities", "title": "Entities", "padding": 8, "flow": true, "spacing": 6, "scroll": true }
+				{ "name": "entities", "title": "Entities", "padding": 8, "flow": true, "spacing": 6, "scroll": true },
+				{ "name": "weapons", "title": "Weapons", "padding": 8, "flow": true, "spacing": 6, "scroll": true }
 			] }
 		] }
 	},

@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 
+#include <functional>
 #include <memory>
 
 namespace limen { class Entity; typedef limen::Entity Object; namespace property { struct Table; } namespace description { struct Description; } }
@@ -32,6 +33,14 @@ namespace limen {
 		bool LIMEN_API give( limen::Object& holder, limen::Object& item );
 		// a new item from a description, given to it; NULL if it made none
 		limen::Object* LIMEN_API make( limen::Object& holder, const limen::stl::string& description );
+
+		// what can be given (the spawn menu's Weapons): items by group (a game's, the engine's tools), each a description to make one of; a group
+		// lists them as it is asked (an add-on's from its game's data), registered as its library opens, taken out as it closes
+		struct LIMEN_API Offer { limen::stl::string group, name, file; };
+		using Offers = std::function<limen::stl::vector<Offer>()>;
+		void LIMEN_API offer( const limen::stl::string& group, const Offers& );
+		bool LIMEN_API unoffer( const limen::stl::string& group );
+		limen::stl::vector<Offer> LIMEN_API offers(); // every group's, in the order they were registered
 		// the item at `index` let out into the world in front of the holder, NULL none; one that `keeps` is not let go
 		limen::Object* LIMEN_API drop( limen::Object& holder, int32_t index );
 		// all but what it keeps, scattered where it is (its death): how many

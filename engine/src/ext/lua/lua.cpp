@@ -235,6 +235,16 @@ namespace binds {
 	namespace inventory {
 		bool give( limen::Object& holder, limen::Object& item ) { return limen::inventory::give( holder, item ); }
 		limen::Object* make( limen::Object& holder, const limen::stl::string& description ) { return limen::inventory::make( holder, description ); }
+		// what can be given (limen::inventory::offers): { group, name, file } each
+		sol::table offers() {
+			sol::table out = ext::lua::createTable();
+			for ( const auto& one : limen::inventory::offers() ) {
+				sol::table row = ext::lua::createTable();
+				row["group"] = one.group; row["name"] = one.name; row["file"] = one.file;
+				out.add( row );
+			}
+			return out;
+		}
 		limen::Object* drop( limen::Object& holder, sol::optional<int32_t> index ) { return limen::inventory::drop( holder, index ? *index - 1 : limen::inventory::heldIndex( holder ) ); }
 		size_t dropAll( limen::Object& holder ) { return limen::inventory::dropAll( holder ); }
 		size_t transfer( limen::Object& from, limen::Object& to ) { return limen::inventory::transfer( from, to ); }
@@ -709,6 +719,7 @@ void ext::lua::initialize() {
 		ext::lua::native::set<&::binds::inventory::animate>( inventory, "animate" );
 		ext::lua::native::set<&::binds::inventory::use>( inventory, "use" );
 		ext::lua::native::set<&::binds::inventory::muzzle>( inventory, "muzzle" );
+		ext::lua::native::set<&::binds::inventory::offers>( inventory, "offers" );
 	}
 	// `effect` table: pictures in the world (limen::effect)
 	{
