@@ -23,6 +23,8 @@ namespace limen {
 			// a script holding the look (the physics gun turning what it holds): the frame's look goes to `taken`, which it reads and clears, not to the camera
 			bool lookTaken = false;
 			pod::Vector2f taken = {};
+			// a script holding the wheel (the physics gun pushing and pulling what it holds): the wheel's binds (the next and last weapon) do not run
+			bool wheelTaken = false;
 
 			bool control = true;
 			limen::stl::string menu = "";

@@ -480,6 +480,7 @@ namespace {
 }
 void limen::inputs::look( const analog2_t& delta ) { limen::inputs::kbm::states::Mouse = delta; ::looked = true; }
 namespace { bool wheeled = false; }
+bool limen::inputs::wheelTaken = false;
 void limen::inputs::wheel( float notches ) { limen::inputs::kbm::states::MouseWheel = notches * 120.0f; ::wheeled = true; } // (a notch is 120)
 void limen::inputs::endFrame() {
 	if ( ::looked ) { limen::inputs::kbm::states::Mouse = {}; ::looked = false; }
@@ -503,6 +504,8 @@ namespace {
 		uint8_t kind = limen::controller::KINDS; // a controller's
 		const pod::Control* control = NULL;
 	};
+	// the wheel's turns as keys, down for the frame it turns (Source's MWHEELUP, MWHEELDOWN: the next and last weapon)
+	limen::inputs::state_t wheelUp = false, wheelDown = false;
 	limen::stl::vector<Source> made() {
 		using namespace limen::inputs;
 		#define LIMEN_KBM(N) Source{ #N, &kbm::states::N }
@@ -517,6 +520,7 @@ namespace {
 			LIMEN_KBM(T), LIMEN_KBM(Y), LIMEN_KBM(U), LIMEN_KBM(I), LIMEN_KBM(O), LIMEN_KBM(P), LIMEN_KBM(A), LIMEN_KBM(S), LIMEN_KBM(D), LIMEN_KBM(F), LIMEN_KBM(G), LIMEN_KBM(H), LIMEN_KBM(J),
 			LIMEN_KBM(K), LIMEN_KBM(L), LIMEN_KBM(Z), LIMEN_KBM(X), LIMEN_KBM(C), LIMEN_KBM(V), LIMEN_KBM(B), LIMEN_KBM(N), LIMEN_KBM(M), LIMEN_KBM(Num1), LIMEN_KBM(Num2), LIMEN_KBM(Num3),
 			LIMEN_KBM(Num4), LIMEN_KBM(Num5), LIMEN_KBM(Num6), LIMEN_KBM(Num7), LIMEN_KBM(Num8), LIMEN_KBM(Num9), LIMEN_KBM(Num0), LIMEN_KBM(Mouse1), LIMEN_KBM(Mouse2), LIMEN_KBM(Mouse3),
+			Source{ "MWheelUp", &::wheelUp }, Source{ "MWheelDown", &::wheelDown },
 		};
 		#undef LIMEN_KBM
 		for ( uint8_t kind = 0; kind < limen::controller::KINDS; ++kind ) for ( const auto& control : limen::controller::controls( (limen::controller::Kind) kind ) ) {
@@ -581,6 +585,8 @@ namespace {
 	}
 	// pressed: its commands run (an action's held while it is)
 	void runBinds() {
+		const float turned = limen::inputs::wheelTaken ? 0.0f : limen::inputs::kbm::states::MouseWheel;
+		::wheelUp = turned > 0.0f; ::wheelDown = turned < 0.0f;
 		limen::stl::vector<limen::stl::string> run;
 		{
 			std::lock_guard<std::mutex> lock( ::bindsMutex );

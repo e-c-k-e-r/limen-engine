@@ -70,7 +70,7 @@ local function letGo( holder, freeze )
 	if holder then
 		holder:stopSound( sounds.hold )
 		local input = holder:getComponent( "PlayerInputBehavior::State" )
-		if input then input.lookTaken = false end
+		if input then input.lookTaken = false input.wheelTaken = false end
 	end
 	if not prop then return end
 	local physics = prop:getComponent( "PhysicsBody" )
@@ -116,6 +116,7 @@ ent:bind( "tick", function( self )
 		grab.offset = transform.orientation:inverse():rotate( at - transform.position ) -- (the point it met, in its own axes)
 		grab.turn = eye.orientation:inverse():multiply( transform.orientation )
 		spec.holding = true
+		control.wheelTaken = true -- (the wheel pushes and pulls what it holds, not the next weapon)
 		physics:enableGravity( false )
 		play( holder, sounds.grab[math.random( 1, #sounds.grab )], false, 0.5 )
 		play( holder, sounds.hold, true, 0.25 )

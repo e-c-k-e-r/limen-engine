@@ -64,6 +64,7 @@ void limen::PlayerInputBehavior::initialize(limen::Object& self) {
 
 void limen::PlayerInputBehavior::tick(limen::Object& self) {
 	auto& state = this->getComponent<limen::PlayerInputBehavior::State>();
+	limen::inputs::wheelTaken = state.wheelTaken; // (the binds the next frame runs read it)
 
 	// reset state
 	state.movement = {};
@@ -182,6 +183,7 @@ namespace {
 				.field<&limen::PlayerInputBehavior::State::movement>( "movement" )
 				.field<&limen::PlayerInputBehavior::State::look>( "look" )
 				.field<&limen::PlayerInputBehavior::State::lookTaken>( "lookTaken" )
+				.field<&limen::PlayerInputBehavior::State::wheelTaken>( "wheelTaken" )
 				.field<&limen::PlayerInputBehavior::State::taken>( "taken" )
 				.field<&limen::PlayerInputBehavior::State::jump>( "jump" )
 				.field<&limen::PlayerInputBehavior::State::crouch>( "crouch" )
