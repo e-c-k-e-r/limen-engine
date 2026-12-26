@@ -276,6 +276,19 @@ namespace binds {
 			limen::effect::add( sprite );
 		}
 		void streak( const pod::Vector3f& from, const pod::Vector3f& to, const limen::stl::string& image, float width, float seconds, sol::optional<pod::Vector4f> color ) { limen::effect::streak( from, to, image, width, color.value_or( pod::Vector4f{ 1, 1, 1, 1 } ), seconds ); }
+		// one at an item's muzzle, as its view model is drawn (`size` metres across in its view's lens, on it as it moves, hidden by it where it is in
+		// front, over the world: a gun's glow); false: it has no view to be on
+		bool view( const limen::stl::string& image, limen::Object& item, float size, float seconds, sol::optional<limen::stl::string> blend ) {
+			limen::effect::Sprite sprite;
+			float scale = 1.0f;
+			if ( !limen::inventory::muzzle( item, sprite.at, &scale ) ) return false;
+			sprite.image = image; sprite.size = size * scale; sprite.seconds = seconds; sprite.view = true;
+			const auto way = blend.value_or( "alpha" );
+			sprite.blend = way == "additive" ? 1 : way == "modulate" ? 2 : 0;
+			sprite.follow = [uid = item.uid()]( pod::Vector3f& at ) { auto* gun = limen::Entity::find( uid ); return gun && limen::inventory::muzzle( gun->as<limen::Object>(), at ); };
+			limen::effect::add( sprite );
+			return true;
+		}
 	}
 	// a weapon's triggers, 1 and 2 as Lua counts; its clip (-1 none) and its holder's ammo for it
 	namespace weapon {
@@ -733,6 +746,7 @@ void ext::lua::initialize() {
 	{
 		auto effect = state["effect"].get_or_create<sol::table>();
 		ext::lua::native::set<&::binds::effect::add>( effect, "add" );
+		ext::lua::native::set<&::binds::effect::view>( effect, "view" );
 		ext::lua::native::set<&::binds::effect::streak>( effect, "streak" );
 	}
 	// `weapon` table: what shoots (limen::weapon)

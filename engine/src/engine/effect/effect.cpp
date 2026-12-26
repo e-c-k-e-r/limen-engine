@@ -171,6 +171,7 @@ void limen::effect::draw( float dt ) {
 		sprite.color.w *= t > 0.75f ? ( 1.0f - t ) / 0.25f : 1.0f; // (its last quarter fades)
 		sprite.blend = (limen::renderer::WorldSprite::Blend) s.sprite.blend;
 		sprite.depth = s.sprite.depth;
+		sprite.view = s.sprite.view;
 		pod::Vector3f right, up;
 		if ( s.streak ) {
 			// along it, as wide as it is, its face to the eye

@@ -212,7 +212,7 @@ namespace {
 			limen::effect::Sprite flash;
 			flash.image = fire.muzzle.images[(size_t) ( ::uniform() * fire.muzzle.images.size() ) % fire.muzzle.images.size()];
 			flash.at = muzzle; flash.size = fire.muzzle.size * scale; flash.roll = ::uniform() * 6.28318530718f; flash.seconds = 0.05f;
-			flash.blend = limen::renderer::WorldSprite::ADDITIVE; flash.depth = false;
+			flash.blend = limen::renderer::WorldSprite::ADDITIVE; flash.view = true; // (where its gun is before it, hidden by it: the AR2's barrel)
 			flash.color = { 3, 3, 3, 1 }; // (Source's FX_MuzzleEffect stacks eight along the barrel: seen down it, about three over one another)
 			flash.follow = [item = self.uid()]( pod::Vector3f& at ) { auto* gun = limen::Entity::find( item ); return gun && limen::inventory::muzzle( gun->as<limen::Object>(), at ); }; // (on its gun as it kicks)
 			limen::effect::add( flash );

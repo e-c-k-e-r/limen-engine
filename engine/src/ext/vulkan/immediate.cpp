@@ -385,11 +385,11 @@ void ext::vulkan::worldSprites( const limen::renderer::WorldSprites& frame ) {
 	if ( frame.sprites.empty() && ::spriteBatches.empty() ) return;
 	if ( limen::scene::scenes.empty() ) return;
 	// each texture's and way's, theirs in the order given
-	struct Group { limen::renderer::TextureId texture; bool depth; uint32_t blend; limen::stl::vector<SpriteVertex> vertices; limen::stl::vector<uint32_t> indices; };
+	struct Group { limen::renderer::TextureId texture; bool depth; uint32_t blend; bool view = false; limen::stl::vector<SpriteVertex> vertices; limen::stl::vector<uint32_t> indices; };
 	limen::stl::unordered_map<limen::stl::string, Group> groups;
 	for ( const auto& sprite : frame.sprites ) {
-		auto& group = groups[FMT_FORMAT( "world:sprites:{}:{}:{}", sprite.texture, sprite.depth ? 1 : 0, (int) sprite.blend )];
-		group.texture = sprite.texture; group.depth = sprite.depth; group.blend = sprite.blend;
+		auto& group = groups[FMT_FORMAT( "world:sprites:{}:{}:{}:{}", sprite.texture, sprite.depth ? 1 : 0, (int) sprite.blend, sprite.view ? 1 : 0 )];
+		group.texture = sprite.texture; group.depth = sprite.depth; group.blend = sprite.blend; group.view = sprite.view;
 		const pod::Vector4f color = sprite.color;
 		const uint32_t at = (uint32_t) group.vertices.size();
 		const pod::Vector2f uvs[4] = { { sprite.uv.x, sprite.uv.w }, { sprite.uv.x, sprite.uv.y }, { sprite.uv.z, sprite.uv.y }, { sprite.uv.z, sprite.uv.w } };
@@ -425,6 +425,7 @@ void ext::vulkan::worldSprites( const limen::renderer::WorldSprites& frame ) {
 		graphic.descriptor.depth.test = group.depth;
 		graphic.descriptor.depth.write = false;
 		graphic.descriptor.renderTarget = 1; // "forward"
+		if ( group.view ) graphic.descriptor.aux = 2; // (in the view models' band of depth: the forward pass draws it there)
 		graphic.descriptor.blend.enabled = true;
 		// one that multiplies what is behind twice by its texel (Source's DecalModulate: grey leaves it, darker darkens, lighter lightens: a
 		// window's cracks), which the forward pass's premultiplied blend cannot: what is drawn times what is behind, twice over

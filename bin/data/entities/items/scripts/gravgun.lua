@@ -48,12 +48,16 @@ local function muzzle( eye )
 	local axes = eye:axes()
 	return eye.position + axes.forward * 0.45 + axes.right * 0.14 - axes.up * 0.12
 end
+-- a glow at its muzzle: on its view as it is drawn (its size as the view's lens shows it), else where `at` is
+local function glow( image, at, size, seconds )
+	if not effect.view( image, ent, size, seconds, "additive" ) then effect.add( image, at, size, seconds, "additive" ) end
+end
 local function centreOf( physics ) local b = physics:bounds() return ( b.min + b.max ) * 0.5, ( b.max - b.min ) * 0.5 end
 -- the launch's look: a beam from what went to the gun, its core flaring
 local function blast( eye, at )
 	local from = muzzle( eye )
 	if at then effect.streak( from, at, looks.beam, 0.25, 0.1 ) end
-	effect.add( looks.blast, from, 0.12, 0.1, "additive" )
+	glow( looks.blast, from, 0.12, 0.1 )
 end
 
 -- let go of what it holds: its mass back, gravity on; `launch` a speed along the eye (and a spin), else its speed kept as it was but no more than 7.24 m/s
@@ -179,8 +183,8 @@ ent:bind( "tick", function( self )
 			held.error = ( 1 - dt ) * held.error + dt * ( target - centre ):norm()
 			if held.error > 12 * UNIT then release( holder, nil, false ) play( holder, sounds.drop, 0.22 ) inventory.animate( ent, "fire" ) return end
 		end
-		effect.add( looks.core, muzzle( eye ), 0.05 + math.random() * 0.01, 0.04, "additive" )
-		effect.add( looks.flare, muzzle( eye ), 0.03 + math.random() * 0.01, 0.04, "additive" )
+		glow( looks.core, muzzle( eye ), 0.05 + math.random() * 0.01, 0.04 )
+		glow( looks.flare, muzzle( eye ), 0.03 + math.random() * 0.01, 0.04 )
 		return
 	end
 
@@ -221,7 +225,7 @@ ent:bind( "tick", function( self )
 			if mass < 50 then push = push * ( mass + 0.5 ) / 50 end
 			local centre = centreOf( physics )
 			physics:applyImpulse( ( eye.position - centre ):normalize() * push )
-			effect.add( looks.core, muzzle( eye ), 0.045, 0.1, "additive" )
+			glow( looks.core, muzzle( eye ), 0.045, 0.1 )
 		elseif not heavyLatch then
 			heavyLatch = true
 			play( holder, sounds.heavy, 0.4 )
@@ -229,5 +233,5 @@ ent:bind( "tick", function( self )
 	end
 	-- ready: something it may take hold of is before it, its core glows
 	local prop, depth = aimed( holder, eye, reach.hold )
-	if prop and carriable( prop ) then effect.add( looks.core, muzzle( eye ), 0.03 + math.random() * 0.008, 0.04, "additive" ) end
+	if prop and carriable( prop ) then glow( looks.core, muzzle( eye ), 0.03 + math.random() * 0.008, 0.04 ) end
 end )

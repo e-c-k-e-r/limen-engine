@@ -58,7 +58,7 @@ local function beam( eye, to, distance )
 		effect.streak( last, point, looks.beam, 0.05, 0.04, colour )
 		last = point
 	end
-	effect.add( looks.glow, from, 0.12, 0.04, "additive" )
+	if not effect.view( looks.glow, ent, 0.12, 0.04, "additive" ) then effect.add( looks.glow, from, 0.12, 0.04, "additive" ) end -- (on its gun as its view is drawn)
 	effect.add( looks.glow, to, 0.3, 0.04, "additive" )
 end
 -- what it holds let go of, falling again (frozen: where it is)

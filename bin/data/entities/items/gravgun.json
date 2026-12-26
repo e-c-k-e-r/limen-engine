@@ -8,6 +8,6 @@
 	"metadata": {
 		// its view in hand: Half-Life 2's (where it is mounted), Source's view model field of view (54 degrees across 4:3)
 		"item": { "name": "Gravity Gun", "slot": 1, "keep": true, "unique": true,
-			"view": { "model": "valve://models/weapons/v_physcannon.mdl", "fov": 41.9, "muzzle": { "node": "muzzle" }, "animations": { "idle": [ "idle" ], "draw": [ "draw" ], "fire": [ "fire" ], "fire2": [ "altfire" ], "hold": [ "hold_idle" ] } } }
+			"view": { "model": "valve://models/weapons/v_physcannon.mdl", "fov": 41.9, "muzzle": { "node": "Muzzle", "offset": [ -0.00635, -0.0508, 0 ] }, "animations": { "idle": [ "idle" ], "draw": [ "draw" ], "fire": [ "fire" ], "fire2": [ "altfire" ], "hold": [ "hold_idle" ] } } }
 	}
 }
