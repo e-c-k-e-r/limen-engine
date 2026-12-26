@@ -260,6 +260,9 @@ namespace limen {
 			// the registry share key, empty: not shared; taken: reused as built, taking a reference to its names as it enters
 			limen::stl::string sharedAs = "";
 			bool taken = false;
+			// its meshes the scene had already as it entered, kept as the scene has them (their primitives in its places, their buffers as uploaded): not
+			// placed again
+			limen::stl::vector<limen::stl::string> kept;
 			limen::stl::string exported = ""; // where the import wrote its export, empty none
 			// the entity's description layers at load, lowest first, over the import's own; limen::graph::layersOf, the root reads its current ones
 			limen::stl::vector<std::shared_ptr<const limen::description::Description>> layers;
@@ -634,7 +637,7 @@ namespace limen {
 		size_t LIMEN_API unwrap( limen::graph::ImportContext& );
 		// merges the import's store into the current scene's and frees it; or one holder's graph components into another's, under the other's lock
 		void LIMEN_API import( limen::graph::ImportContext& );
-		void LIMEN_API import( limen::Component& to, limen::Component& from );
+		void LIMEN_API import( limen::Component& to, limen::Component& from, limen::stl::vector<limen::stl::string>* kept = NULL ); // (`kept`: the meshes `to` had)
 		size_t LIMEN_API releaseReplacedImages( limen::graph::Resources& to, limen::graph::Resources& from, size_t* shared = NULL );
 		// writes the import at `filename` per `exporter`; returns where it was written
 		limen::stl::string LIMEN_API save( const limen::graph::ImportContext&, const limen::graph::Exporter& exporter, const limen::stl::string& filename );

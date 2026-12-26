@@ -35,7 +35,9 @@ namespace limen {
 			limen::stl::vector<T> flatten() const;
 			limen::stl::vector<T> flattenByIndex() const;
 			void clear();
-			void merge( KeyMap<T, Key>&& other );
+			// what `other` holds added, a key both hold shared; `keep`: the one this holds stays (another read of it in its own order: a model's mesh
+			// another graph uploaded already), else it is `other`'s; the keys it kept into `kept` if given
+			void merge( KeyMap<T, Key>&& other, bool keep = false, limen::stl::vector<Key>* kept = NULL );
 			void import( const KeyMap<T, Key>& other );
 
 			// takes a key out leaving `placeholder` at its place, false if no such key
@@ -123,7 +125,7 @@ limen::stl::vector<T> limen::stl::KeyMap<T,Key>::flattenByIndex() const {
 }
 
 template<typename T, typename Key>
-void limen::stl::KeyMap<T,Key>::merge( KeyMap<T, Key>&& other ) {
+void limen::stl::KeyMap<T,Key>::merge( KeyMap<T, Key>&& other, bool keep, limen::stl::vector<Key>* kept ) {
 	++revision;
 	this->reserve( this->keys.size() + other.live() );
 
@@ -135,7 +137,8 @@ void limen::stl::KeyMap<T,Key>::merge( KeyMap<T, Key>&& other ) {
 		const bool had = this->map.count(key) != 0;
 		if ( !had ) this->place( this->reuse ? this->claim() : this->keys.size(), key );
 
-		this->map[key] = std::move(value);
+		if ( had && keep ) { if ( kept ) kept->emplace_back( key ); }
+		else this->map[key] = std::move(value);
 		if ( had ) this->share( key );
 	}
 

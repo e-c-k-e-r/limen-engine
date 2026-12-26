@@ -399,10 +399,10 @@ size_t limen::graph::releaseReplacedImages( limen::graph::Resources& target, lim
 void limen::graph::import( limen::graph::ImportContext& import ) {
 	if ( !import.store ) return;
 	auto store = std::move( import.store );
-	limen::graph::import( limen::graph::currentHolder(), *store );
+	limen::graph::import( limen::graph::currentHolder(), *store, &import.kept );
 }
 // each kind into its own: light layers, probes and surfaces along with the resources
-void limen::graph::import( limen::Component& to, limen::Component& from ) {
+void limen::graph::import( limen::Component& to, limen::Component& from, limen::stl::vector<limen::stl::string>* kept ) {
 	auto& target = to.getComponent<limen::graph::Resources>();
 	auto& source = from.getComponent<limen::graph::Resources>();
 	std::lock_guard<std::mutex> lock( *target.mutex );
@@ -422,9 +422,11 @@ void limen::graph::import( limen::Component& to, limen::Component& from ) {
 	auto& surfaces = to.getComponent<limen::sound::Surfaces>().byMaterial;
 	for ( const auto& [ material, surface ] : from.getComponent<limen::sound::Surfaces>().byMaterial ) surfaces[material] = surface;
 
-	target.primitives.merge(std::move(source.primitives));
-	target.meshes.merge(std::move(source.meshes));
-	target.bvhs.merge(std::move(source.bvhs));
+	// a mesh the scene has already (another graph's read of the same file: a mission's placed assault rifle and one spawned) is the scene's: its
+	// parts may be in another order, and what is drawn of it was uploaded as the scene has it
+	target.primitives.merge(std::move(source.primitives), true, kept);
+	target.meshes.merge(std::move(source.meshes), true);
+	target.bvhs.merge(std::move(source.bvhs), true);
 	target.images.merge(std::move(source.images));
 	target.materials.merge(std::move(source.materials));
 	target.textures.merge(std::move(source.textures));

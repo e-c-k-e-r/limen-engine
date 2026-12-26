@@ -94,6 +94,9 @@ namespace {
 			flatten.position.y += 1;
 			auto& player = scene.loadChild( playerFilename, false );
 			player.getComponent<limen::description::Origin>().fromFile = true; // its file is its ID: the editor saves it into the scene's own player.json
+			// where it is and which way it faces, not its size: a marker's scale is the marker's (System Shock 2's HYDRO1 and 2 Starting Points are
+			// twice as tall, HYDRO3's a quarter the size)
+			flatten.scale = player.getComponent<pod::Transform<>>().scale;
 			player.getComponent<pod::Transform<>>() = flatten;
 			player.initialize();
 		}

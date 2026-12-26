@@ -535,6 +535,7 @@ void graphdetail::placeModel( limen::graph::ImportContext& import, limen::Compon
 	// remap instance variables
 	LIMEN_DEBUG_TIMER_MULTITRACE("Remapping instance -> material IDs");
 	for ( auto& name : model.meshes ) {
+		if ( std::find( import.kept.begin(), import.kept.end(), name ) != import.kept.end() ) continue; // (the scene's, in its places already)
 		for ( auto& primitive : resources.primitives[name] ) {
 			auto& instance = primitive.instance;
 			
