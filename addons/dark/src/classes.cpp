@@ -133,6 +133,7 @@ bool ext::lgs::describeClass( limen::description::Builder& builder, const DarkOb
 		builder.set( "item.take", true );
 		builder.set( "item.stowed", contained );
 		if ( !dark.name.empty() || dark.archetype != "Unknown" ) builder.set( "item.name", dark.name.empty() ? dark.archetype : dark.name );
+		builder.set( "item.sound", limen::stl::string( "schema:pickup_item" ) ); // (shkfsys.cpp's, as the player picks it up)
 		builder.behavior( "ItemBehavior" );
 		wrote = true;
 	}

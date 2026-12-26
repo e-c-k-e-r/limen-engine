@@ -326,6 +326,7 @@ const limen::property::Table& limen::ItemBehavior::State::properties() {
 		LIMEN_PROPERTY( unique, "item.unique", "one of its kind is all one holds: another is not taken" ),
 		LIMEN_PROPERTY( heal, "item.heal", "health given to who takes it, and it is gone; none taken at full health" ).min( 0 ),
 		LIMEN_PROPERTY( armor, "item.armor", "armour given to who takes it, up to its most, and it is gone" ).min( 0 ),
+		LIMEN_PROPERTY( sound, "item.sound", "heard by who takes it as it is taken" ).file(),
 		LIMEN_PROPERTY( keep, "item.keep", "never let go: not dropped, not given on" ),
 		LIMEN_PROPERTY( stowed, "item.stowed", "in something from its start: out of the world until taken in" ),
 		LIMEN_PROPERTY( use.heal, "item.use.heal", "a use of it: health given; none used at full health" ).min( 0 ),

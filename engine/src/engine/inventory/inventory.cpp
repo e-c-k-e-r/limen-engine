@@ -85,6 +85,11 @@ namespace {
 		item.callHook( taken ? "item:Equip.%UID%" : "item:Holster.%UID%", payload );
 		item.wake();
 	}
+	// its sound, heard by one that takes (not one filled with what it starts with, nor a container)
+	void heard( limen::Object& holder, const State& m, limen::Object& item ) {
+		const auto& sound = item.getComponent<Item>().sound;
+		if ( !sound.empty() && m.takes && m.run.started ) limen::inventory::sound( item, holder, sound );
+	}
 	// how far its body reaches from its middle, 0 none
 	float reachOf( limen::Object& item ) { return item.getComponent<Item>().run.reach; }
 	// where the holder lets an item go: before its eye, clear of it by the item's size; or about it with a scatter (`spread` > 0)
@@ -150,6 +155,7 @@ bool limen::inventory::give( limen::Object& holder, limen::Object& item ) {
 		if ( health.run.dead || ( !heals && !arms ) ) return false;
 		if ( heals ) limen::damage::apply( holder, -it->heal, limen::damage::GENERIC, item.uid(), item.uid() );
 		if ( arms ) health.armor = std::min( health.armorMax, health.armor + it->armor );
+		::heard( holder, *m, item );
 		limen::io::fire( item, "OnTaken", {}, holder.uid() );
 		item.queueDeletion();
 		return true;
@@ -175,6 +181,7 @@ bool limen::inventory::give( limen::Object& holder, limen::Object& item ) {
 	// a weapon of a kind it has: its rounds given as ammo, and it is gone; none taken, it is let out where it is
 	if ( const int weapon = limen::WeaponBehavior::taken( holder, item ); weapon != 0 ) {
 		if ( weapon < 0 && it->run.out ) { it->run.out = false; limen::ItemBehavior::settle( item ); item.wake(); }
+		if ( weapon > 0 ) ::heard( holder, *m, item );
 		return weapon > 0;
 	}
 	// added to a stack of its kind with room
@@ -186,6 +193,7 @@ bool limen::inventory::give( limen::Object& holder, limen::Object& item ) {
 		it->count -= moved;
 		if ( it->count == 0 ) {
 			it->run.holder = 0;
+			::heard( holder, *m, item );
 			limen::io::fire( item, "OnTaken", {}, holder.uid() );
 			item.queueDeletion();
 			::changed( holder, *m, other->uid() );
@@ -198,6 +206,7 @@ bool limen::inventory::give( limen::Object& holder, limen::Object& item ) {
 	it->run.hand = false;
 	limen::ItemBehavior::settle( item );
 	item.wake();
+	::heard( holder, *m, item );
 	limen::io::fire( item, "OnTaken", {}, holder.uid() );
 	// nothing in hand: one to hold is taken in hand
 	if ( m->run.held < 0 && it->slot > 0 && m->run.started ) limen::inventory::select( holder, (int32_t) m->run.items.size() - 1 );

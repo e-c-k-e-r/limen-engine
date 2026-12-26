@@ -70,11 +70,11 @@ namespace {
 		{ "item_ar2_grenade", "SMG1_Grenade", 1, "models/items/ar2_grenade.mdl", true },
 	};
 	// healthkit.cpp's (sk_healthkit, sk_healthvial) and item_battery.cpp's (sk_battery, the suit's armour)
-	struct Kit { const char* classname; const char* name; const char* var; float amount; bool armor; const char* model; };
+	struct Kit { const char* classname; const char* name; const char* var; float amount; bool armor; const char* model; const char* sound; };
 	const Kit KITS[] = {
-		{ "item_healthkit", "Health Kit", "sk_healthkit", 25, false, "models/items/healthkit.mdl" },
-		{ "item_healthvial", "Health Vial", "sk_healthvial", 10, false, "models/healthvial.mdl" },
-		{ "item_battery", "Battery", "sk_battery", 15, true, "models/items/battery.mdl" },
+		{ "item_healthkit", "Health Kit", "sk_healthkit", 25, false, "models/items/healthkit.mdl", "script:HealthKit.Touch" },
+		{ "item_healthvial", "Health Vial", "sk_healthvial", 10, false, "models/healthvial.mdl", "script:HealthVial.Touch" },
+		{ "item_battery", "Battery", "sk_battery", 15, true, "models/items/battery.mdl", "script:ItemBattery.Touch" },
 	};
 
 	// a trigger as its weapon's code has it: `timed` the view model's activities whose sequences' lengths are its rate where it has them (Source's
@@ -301,12 +301,14 @@ void ext::valve::describeItem( Builder& b, const limen::stl::string& classname )
 		const uint32_t most = ammo ? (uint32_t) ::cvar( ammo->mostVar, ammo->most ) : 0;
 		b.set( "item.stack", std::max( most, box->count ) );
 		b.set( "item.most", most );
+		b.set( "item.sound", limen::stl::string( "script:BaseCombatCharacter.AmmoPickup" ) ); // (CBasePlayer::GiveAmmo's)
 		return;
 	}
 	// health: given to who takes it
 	if ( const auto* kit = ::kitOf( classname ) ) {
 		b.set( "item.name", limen::stl::string( kit->name ) );
 		b.set( kit->armor ? "item.armor" : "item.heal", ::cvar( kit->var, kit->amount ) );
+		b.set( "item.sound", limen::stl::string( kit->sound ) ); // (its MyTouch's)
 		return;
 	}
 	const auto* weapon = ::weaponOf( classname );
@@ -318,6 +320,7 @@ void ext::valve::describeItem( Builder& b, const limen::stl::string& classname )
 	b.set( "item.name", printed.empty() ? ::nameOf( classname ) : printed );
 	b.set( "item.kind", classname );
 	b.set( "item.slot", (uint32_t) std::clamp<int32_t>( ::number( script, "bucket", 0 ) + 1, 1, 9 ) );
+	b.set( "item.sound", limen::stl::string( "script:Player.PickupWeapon" ) ); // (CBasePlayer::BumpWeapon's)
 
 	// its view model, and what it plays by its sequences' activities, how long they take
 	const auto view = ::viewOf( script );

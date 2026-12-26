@@ -31,6 +31,7 @@ namespace limen {
 			bool unique = false; // one of its kind is all one holds: another is not taken (a tool)
 			float heal = 0.0f; // health given to who takes it, and it is gone (a health kit): none taken at full health
 			float armor = 0.0f; // armour given likewise, up to the most the taker holds (a battery)
+			limen::stl::string sound; // heard by who takes it as it is taken (a weapon's pick up, ammo's, a battery's)
 			// what a use of it does (in its holder's hand, the attack; inventory::use): health given, or all of it (`full`); a charged weapon's charge filled by
 			// `charge` of it (1 full: the one emptiest); used, it is one less, and none of it to do, not used (System Shock 2's hypos, kits, batteries)
 			struct { float heal = 0.0f; bool full = false; float charge = 0.0f; limen::stl::string sound; } use;
