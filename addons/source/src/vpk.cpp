@@ -286,16 +286,17 @@ bool ext::valve::loadVpk( pod::VpkArchive& vpk, const limen::stl::string& path )
 				std::replace( fullPath.begin(), fullPath.end(), '\\', '/' );
 				std::transform( fullPath.begin(), fullPath.end(), fullPath.begin(), ::tolower );
 
-				// read data
-				auto& entry = vpk.files[fullPath];
-				//LIMEN_MSG_DEBUG("path={}, entry={}", path, fullPath);
-				if ( !readBytes(&entry.metadata, sizeof(pod::VpkData)) ) return false;
-
-				if ( entry.metadata.preloadBytes > 0 ) {
-					entry.preloadData.resize(entry.metadata.preloadBytes);
-					if ( !readBytes(entry.preloadData.data(), entry.metadata.preloadBytes) ) return false;
+				// read data (the entry made once it is whole: one cut short would be there, and read as nothing)
+				pod::VpkData metadata;
+				limen::stl::vector<uint8_t> preload;
+				if ( !readBytes(&metadata, sizeof(pod::VpkData)) ) { LIMEN_MSG_ERROR("{}: its directory ends inside {}", path, fullPath); return false; }
+				if ( metadata.preloadBytes > 0 ) {
+					preload.resize(metadata.preloadBytes);
+					if ( !readBytes(preload.data(), metadata.preloadBytes) ) { LIMEN_MSG_ERROR("{}: its directory ends inside {}", path, fullPath); return false; }
 				}
-
+				auto& entry = vpk.files[fullPath];
+				entry.metadata = metadata;
+				entry.preloadData = std::move( preload );
 				entry.dirFileOffset = headerSize + treeSize;
 			}
 		}

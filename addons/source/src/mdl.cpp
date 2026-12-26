@@ -11,6 +11,7 @@
 #include <limen/utils/mesh/algorithms.h>
 #include <limen/ext/valve/keyvalues.h>
 #include <limen/utils/memory/memcpy.h>
+#include <limen/utils/io/vfs.h>
 #include <cmath>
 #include <unordered_set>
 
@@ -292,9 +293,10 @@ namespace impl {
 		return false;
 	}
 
+	// (a file too short for its header is none: read as one, an empty one's nothing was its header)
 	const impl::studiohdr_t* mdlHdr = (const impl::studiohdr_t*)mdlBuffer.data();
-	if ( mdlHdr->magic != 0x54534449 ) { // "IDST"
-		LIMEN_MSG_ERROR("Invalid MDL magic: {}", filename);
+	if ( mdlBuffer.size() < sizeof( impl::studiohdr_t ) || mdlHdr->magic != 0x54534449 ) { // "IDST"
+		LIMEN_MSG_ERROR("Not a model ({} bytes, from {}): {}", mdlBuffer.size(), limen::vfs::resolveBase( filename ), filename);
 		return false;
 	}
 
@@ -356,7 +358,7 @@ namespace impl {
 	}
 
 	const impl::vertexFileHeader_t* vvdHdr = (const impl::vertexFileHeader_t*)vvdBuffer.data();
-	if ( vvdHdr->magic != 0x56534449 || vvdHdr->checksum != mdlHdr->checksum ) {
+	if ( vvdBuffer.size() < sizeof( impl::vertexFileHeader_t ) || vvdHdr->magic != 0x56534449 || vvdHdr->checksum != mdlHdr->checksum ) {
 		LIMEN_MSG_ERROR("VVD magic/checksum mismatch for: {}", vvdPath);
 		return false;
 	}
@@ -428,7 +430,7 @@ namespace impl {
 	if ( !limen::io::readAsBuffer(vtxBuffer, vtxPath)) return false;
 
 	const impl::vtxHeader_t* vtxHdr = (const impl::vtxHeader_t*)vtxBuffer.data();
-	if ( vtxHdr->checksum != mdlHdr->checksum ) {
+	if ( vtxBuffer.size() < sizeof( impl::vtxHeader_t ) || vtxHdr->checksum != mdlHdr->checksum ) {
 		LIMEN_MSG_ERROR("VTX checksum mismatch for: {}", vtxPath);
 		return false;
 	}
