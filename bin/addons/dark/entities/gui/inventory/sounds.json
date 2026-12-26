@@ -1,0 +1,6 @@
+// the inventory as System Shock 2's MFD is heard where the Dark add-on is on (over the engine's own file of this name): its main panel's schemas,
+// mainpanel_op and mainpanel_cl (shkovrly.cpp), their waves
+{
+	"behaviors": [ "LuaBehavior" ], // (what it says is its script's: scripts/inventory.lua declares it)
+	"metadata": { "inventory": { "open": "SND://devices/panmaino.wav", "close": "SND://devices/panmainc.wav" } }
+}

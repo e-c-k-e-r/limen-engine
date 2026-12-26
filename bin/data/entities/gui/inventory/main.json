@@ -1,0 +1,23 @@
+// the inventory, loaded with the player and opened by Tab (scripts/inventory.lua): what the player holds, and what a container the eye meets holds
+{
+	"name": "Gui: Inventory",
+	"type": "Panel",
+	"import": "./sounds.json", // (what it is heard as: none here, a game add-on's where it has its own)
+	"metadata": {
+		"modal": true,
+		"layer": 1,
+		"inventory": {
+			"reach": 2.5 // how far from the eye a container's contents are shown, metres
+		},
+		"panel": { "name": "inventory", "visible": false, "size": [ "70%", "70%" ], "align": "center", "ground": true, "padding": 10, "children": [
+			{ "name": "loot", "dock": "right", "width": "40%", "margin": [ 8, 0, 0, 0 ], "visible": false, "children": [
+				{ "kind": "label", "name": "lootTitle", "text": "", "dock": "top", "margin": [ 0, 0, 0, 6 ] },
+				{ "kind": "button", "name": "takeAll", "text": "Take all", "dock": "bottom", "margin": [ 0, 6, 0, 0 ] },
+				{ "name": "lootItems", "dock": "fill", "flow": true, "spacing": 6, "scroll": true, "padding": 6, "ground": [ 0, 0, 0, 0.2 ] }
+			] },
+			{ "kind": "label", "name": "title", "text": "Inventory", "dock": "top", "margin": [ 0, 0, 0, 6 ] },
+			{ "name": "carried", "dock": "fill", "flow": true, "spacing": 6, "scroll": true, "padding": 6, "ground": [ 0, 0, 0, 0.2 ] }
+		] }
+	},
+	"assets": [ "./scripts/inventory.lua" ]
+}

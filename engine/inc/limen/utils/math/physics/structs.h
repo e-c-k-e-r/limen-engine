@@ -335,6 +335,7 @@ namespace pod {
 			CATEGORY_PROJECTILE		= 1 << 5,
 			CATEGORY_INTERACTABLE	= 1 << 6,
 			CATEGORY_RAGDOLL		= 1 << 7,
+			CATEGORY_LOOT			= 1 << 8, // what is searched but in no one's way (a dead body that holds things): no mask collides with it, a ray meets it
 			CATEGORY_CHARACTER		= CATEGORY_PLAYER | CATEGORY_NPC,
 			CATEGORY_ALL			= 0xFFFFFFFF
 		};

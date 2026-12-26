@@ -12,6 +12,7 @@
 		// (no playerLight.json here: scripts/player.lua makes the flashlight, and keeps it off and where it should be. One loaded here as well was a second lamp, at its default power, at the world's origin)
 		"./gui/hud/hud.json",
 		"./gui/spawn/main.json", // (held open with Q)
+		"./gui/inventory/main.json", // (opened by Tab)
 		"lua://player.lua"
 	],
 	"system": {

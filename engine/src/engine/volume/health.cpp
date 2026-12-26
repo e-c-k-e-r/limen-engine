@@ -1,3 +1,4 @@
+#include <limen/engine/inventory/inventory.h>
 #include "behavior.h"
 #include <limen/engine/description/description.h>
 
@@ -30,7 +31,8 @@ namespace {
 		if ( !m.death.solid && self.hasComponent<pod::PhysicsBody>() ) {
 			auto& body = self.getComponent<pod::PhysicsBody>();
 			if ( !body.world ) return false;
-			limen::physics::setColliderCategory( body, (uint32_t) pod::Collider::CATEGORY_NONE );
+			// out of the way; one that holds things still met by the eye's ray, to be searched (System Shock 2's bodies)
+			limen::physics::setColliderCategory( body, (uint32_t) ( limen::inventory::items( self ).empty() ? pod::Collider::CATEGORY_NONE : pod::Collider::CATEGORY_LOOT ) );
 			if ( body.inverseMass > 0.0f ) limen::physics::freeze( body );
 		}
 		if ( m.death.animation.empty() ) return true;
