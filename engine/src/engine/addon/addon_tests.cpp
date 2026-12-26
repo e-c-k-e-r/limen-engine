@@ -1,5 +1,6 @@
 // add-ons and the manager's metadata, `test Addons`
 #include <limen/engine/addon/addon.h>
+#include <limen/engine/asset/asset.h>
 #include <limen/engine/settings/settings.h>
 #include <limen/ext/monocypher/monocypher.h>
 #include <limen/ext/json/json.h>
@@ -301,6 +302,7 @@ TEST_WHEN(Addon_ANativeAddonLoadsAndUnloadsByItsMetadata, !limen::module::extens
 	EXPECT_TRUE( item.enabled );
 	EXPECT_EQ( item.status, limen::stl::string( "loaded" ) );
 	EXPECT_TRUE( limen::console::commands.count( "test_addon_cmd" ) > 0 );
+	EXPECT_TRUE( limen::asset::loaderOf( "x.zz_test_addon" ) != NULL ); // (its statics')
 	// loaded after the engine started, it was initialized as it loaded (once: its image's own count)
 	const limen::stl::string file = limen::vfs::resolveBase( item.library );
 	const auto initializes = [&]{
@@ -332,6 +334,7 @@ TEST_WHEN(Addon_ANativeAddonLoadsAndUnloadsByItsMetadata, !limen::module::extens
 	EXPECT_TRUE( item.enabled );
 	EXPECT_TRUE( limen::console::commands.count( "test_addon_cmd" ) > 0 );
 	EXPECT_EQ( initializes(), 1 ); // a new image: unloading closed the old one for good
+	EXPECT_TRUE( limen::asset::loaderOf( "x.zz_test_addon" ) != NULL ); // its statics made again
 
 	EXPECT_TRUE( limen::addon::unload( "zz_native_addon" ) );
 	item = ::findAddon( limen::addon::list(), "zz_native_addon" );
@@ -340,6 +343,7 @@ TEST_WHEN(Addon_ANativeAddonLoadsAndUnloadsByItsMetadata, !limen::module::extens
 	EXPECT_EQ( item.status, limen::stl::string( "not loaded" ) );
 	EXPECT_FALSE( limen::console::commands.count( "test_addon_cmd" ) > 0 );
 	EXPECT_TRUE( limen::instantiator::behaviorOf( "TestAddonBehavior" ) == NULL );
+	EXPECT_TRUE( limen::asset::loaderOf( "x.zz_test_addon" ) == NULL ); // what its statics registered, undone as it closed
 #if LIMEN_ENV_LINUX
 	EXPECT_TRUE( dlopen( file.c_str(), RTLD_NOW | RTLD_NOLOAD ) == NULL ); // out of the process
 #endif

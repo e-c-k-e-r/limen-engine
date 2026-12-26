@@ -47,7 +47,7 @@ namespace {
 			return table;
 		}
 	} valveSettings;
-	static limen::init::Registration valveBlock( []{ limen::settings::add( "engine.ext.valve", ::valveSettings ); } );
+	static limen::init::Registration valveBlock( []{ limen::settings::add( "engine.ext.valve", ::valveSettings ); }, []{ limen::settings::remove( &::valveSettings ); } );
 }
 
 namespace ext {
@@ -2789,5 +2789,5 @@ void ext::valve::loadBsp( limen::graph::ImportContext& import, const limen::stl:
 	limen::graph::postprocess( import );
 }
 // the reader for limen::graph::load and the asset system
-static limen::init::Registration bspGraphReader( []{ limen::graph::registerReader( { "bsp" }, ext::valve::loadBsp ); } );
+static limen::init::Registration bspGraphReader( []{ limen::graph::registerReader( { "bsp" }, ext::valve::loadBsp ); }, []{ limen::graph::unregisterReader( { "bsp" } ); } );
 #endif

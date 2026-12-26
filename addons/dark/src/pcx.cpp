@@ -153,5 +153,5 @@ static limen::init::Registration lgsImageLoaders( []{
 		if ( !payload.selector.empty() && payload.selector != "frames" ) ext::lgs::loadPalette( payload.selector, palette );
 		return ext::lgs::loadPcx( image, buffer, palette.empty() ? NULL : palette.data() );
 	} );
-} );
+}, []{ limen::asset::unregisterLoader( { "pcx" }, TYPE_HASH( pod::Image ) ); } );
 #endif

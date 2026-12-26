@@ -17,6 +17,9 @@ namespace {
 void limen::unit_test::add( const limen::stl::string& name, void (*function)(), std::function<bool()> when ) {
 	::tests[name] = Test{ true, 0, {}, function, std::move( when ) };
 }
+void limen::unit_test::remove( const limen::stl::string& name ) {
+	::tests.erase( name );
+}
 void limen::unit_test::expect( bool ok ) {
 	if ( ::current.empty() ) return;
 	++::tests[::current].expectations;
@@ -31,7 +34,10 @@ void limen::unit_test::fail( const limen::stl::string& message ) {
 limen::stl::string limen::unit_test::execute( const limen::stl::string& filter, size_t* failed, bool trace ) {
 	limen::stl::string report;
 	size_t run = 0, failures = 0, skipped = 0;
-	for ( auto& name : ::tests.keys ) {
+	// by place, those there as it starts: a test can open or close a module, which adds or takes out its own
+	for ( size_t at = 0, count = ::tests.keys.size(); at < count && at < ::tests.keys.size(); ++at ) {
+		if ( ::tests.isHole( at ) ) continue;
+		const limen::stl::string name = ::tests.keys[at];
 		if ( !filter.empty() && name.find( filter ) == limen::stl::string::npos ) continue;
 		auto& test = ::tests[name];
 		if ( test.when && !test.when() ) { ++skipped; continue; }

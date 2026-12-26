@@ -503,6 +503,7 @@ namespace {
 	limen::stl::unordered_map<limen::stl::string, limen::nav::Reader>& readers() { static limen::stl::unordered_map<limen::stl::string, limen::nav::Reader> map; return map; }
 }
 void limen::nav::registerReader( const limen::stl::string& extension, Reader reader ) { ::readers()[limen::string::lowercase( extension )] = reader; }
+bool limen::nav::unregisterReader( const limen::stl::string& extension ) { return ::readers().erase( limen::string::lowercase( extension ) ) > 0; }
 bool limen::nav::read( const limen::stl::string& filename, Mesh& out, limen::stl::string& error ) {
 	const auto found = ::readers().find( limen::string::lowercase( limen::io::extension( filename ) ) );
 	if ( found == ::readers().end() ) { error = "no reader for the file's format"; return false; }

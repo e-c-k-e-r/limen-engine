@@ -32,16 +32,16 @@ namespace {
 		limen::stl::vector<Path> paths; // sorted by hash
 		limen::stl::unordered_map<limen::stl::string, limen::stl::vector<const Path*>> names;
 		limen::stl::unordered_set<limen::stl::string> known;
-		size_t bound = 0;
+		size_t revision = 0; // the bindings' it was worked out of
 	};
 	std::mutex registryMutex;
 	const Registry& registry() {
 		static Registry cached;
 		std::lock_guard<std::mutex> lock( registryMutex );
 		const auto& bindings = limen::property::bindings();
-		if ( cached.bound == bindings.size() && !cached.paths.empty() ) return cached;
+		if ( cached.revision == limen::property::bindingsRevision() && !cached.paths.empty() ) return cached;
 		Registry r;
-		r.bound = bindings.size();
+		r.revision = limen::property::bindingsRevision();
 		// tables sorted by name then first property: the same order on every build that has them
 		limen::stl::vector<const limen::property::Binding*> sorted;
 		for ( const auto& binding : bindings ) {

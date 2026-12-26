@@ -619,6 +619,7 @@ namespace limen {
 		// without reading the model: a spawn of it is a ragdoll (`graph.physics.ragdoll`), else a prop; false for a format that registered none
 		typedef std::function<bool( const limen::stl::string& filename )> ragdoll_t;
 		bool LIMEN_API registerRagdoll( const limen::stl::vector<limen::stl::string>& extensions, const ragdoll_t& );
+		bool LIMEN_API unregisterRagdoll( const limen::stl::vector<limen::stl::string>& extensions );
 		bool LIMEN_API ragdoll( const limen::stl::string& model );
 
 		// adds what an entity and its descendants draw to the registry as an instance of a model built from them, rooted on it

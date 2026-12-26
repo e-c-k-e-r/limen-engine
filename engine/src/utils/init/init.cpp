@@ -2,6 +2,7 @@
 #include <limen/utils/io/fmt.h>
 
 #include <algorithm>
+#include <cstdlib>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -24,6 +25,7 @@ namespace {
 		uint64_t nextOrder = 1;
 		uint64_t claimed = 0;
 		bool ran = false;
+		bool exiting = false; // the process is ending: what static registrations undo is being destroyed with them
 		std::map<uint64_t, CoreEntry> core;
 		std::map<uint64_t, std::unique_ptr<limen::init::Service>> services;
 	};
@@ -40,20 +42,24 @@ namespace {
 		~Running() { running = previous; }
 	};
 
-	// drops a core registration; after run it calls its undo (if one was given), outside the lock
+	// drops a core registration; after run it calls its undo (if one was given), outside the lock, as its owner (a module's closing: its
+	// registries take out its own). not as the process ends: the registries go with the statics, in no order
 	void dropCore( uint64_t id ) {
 		if ( !id ) return;
 		std::function<void()> undo;
+		uint64_t owner = 0;
 		{
 			State& st = state();
 			std::lock_guard<std::mutex> lock( st.mutex );
 			auto it = st.core.find( id );
 			if ( it != st.core.end() ) {
-				if ( it->second.installed ) undo = std::move( it->second.undo );
+				if ( it->second.installed && !st.exiting ) undo = std::move( it->second.undo ), owner = it->second.owner;
 				st.core.erase( it );
 			}
 		}
-		if ( undo ) undo();
+		if ( !undo ) return;
+		::Running scope( owner );
+		undo();
 	}
 
 	uint64_t addCore( limen::init::Phase phase, std::function<void()> install, std::function<void()> undo ) {
@@ -246,6 +252,13 @@ void limen::init::run() {
 		std::lock_guard<std::mutex> lock( st.mutex );
 		if ( st.ran ) return;
 		st.ran = true;
+		// set before the statics made until now are destroyed (atexit runs in reverse), after those made later: a module opened since
+		// closes with the registries it undoes from still there
+		std::atexit( []{
+			State& ending = ::state();
+			std::lock_guard<std::mutex> lock( ending.mutex );
+			ending.exiting = true;
+		} );
 		for ( const auto& [ id, entry ] : st.core ) {
 			if ( entry.installed || !entry.install ) continue;
 			jobs.push_back( Job{ entry.phase, entry.order, 0, true, id, 0, entry.install } );

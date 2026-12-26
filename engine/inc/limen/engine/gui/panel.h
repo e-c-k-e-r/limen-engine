@@ -59,6 +59,7 @@ namespace limen {
 		// skin's JSON its values are read over the file's; null when none can
 		using SchemeReader = ext::json::Value (*)( const limen::stl::string& path );
 		LIMEN_API void registerScheme( const limen::stl::string& extension, SchemeReader reader );
+		LIMEN_API bool unregisterScheme( const limen::stl::string& extension );
 		LIMEN_API ext::json::Value readScheme( const limen::stl::string& path );
 		LIMEN_API limen::stl::vector<limen::stl::string> skins(); // those read
 

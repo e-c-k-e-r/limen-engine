@@ -12,6 +12,6 @@ const limen::property::Table& ext::lgs::Import::properties() {
 	return table;
 }
 namespace {
-	static limen::init::Registration importSettings( []{ limen::graph::registerImporterSettings<ext::lgs::Import>(); } );
+	static limen::init::Registration importSettings( []{ limen::graph::registerImporterSettings<ext::lgs::Import>(); }, []{ limen::graph::unregisterImporterSettings<ext::lgs::Import>(); } );
 }
 #endif

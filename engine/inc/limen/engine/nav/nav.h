@@ -74,6 +74,7 @@ namespace limen {
 		// a file of another format, read by the reader an importer registered for its extension (Source's .nav); false and why when none can
 		using Reader = bool (*)( const limen::stl::vector<uint8_t>& bytes, Mesh& out, limen::stl::string& error );
 		void LIMEN_API registerReader( const limen::stl::string& extension, Reader reader );
+		bool LIMEN_API unregisterReader( const limen::stl::string& extension );
 		bool LIMEN_API read( const limen::stl::string& filename, Mesh& out, limen::stl::string& error );
 
 		struct LIMEN_API Step {

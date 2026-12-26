@@ -193,6 +193,19 @@ bool limen::module::Module::contains( const void* address ) const {
 #endif
 }
 
+bool limen::module::mapped( const void* address ) {
+	if ( !address ) return false;
+#if LIMEN_ENV_WINDOWS
+	HMODULE owner = NULL;
+	return GetModuleHandleExW( GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCWSTR) address, &owner ) && owner;
+#elif LIMEN_ENV_LINUX && defined(__GLIBC__)
+	Dl_info info;
+	return dladdr( address, &info ) != 0;
+#else
+	return false;
+#endif
+}
+
 bool limen::module::Module::unload() {
 	this->m_error.clear();
 	if ( !this->m_handle ) {

@@ -568,5 +568,5 @@ static limen::init::Registration valveImageLoaders( []{
 		const limen::stl::string root = at == limen::stl::string::npos ? "" : payload.filename.substr( 0, at );
 		return ext::valve::loadVtf( image, FMT_FORMAT( "{}materials/{}.vtf", root, vmt.text( "$basetexture" ) ) );
 	} );
-} );
+}, []{ limen::asset::unregisterLoader( { "vtf", "vmt" }, TYPE_HASH( pod::Image ) ); } );
 #endif

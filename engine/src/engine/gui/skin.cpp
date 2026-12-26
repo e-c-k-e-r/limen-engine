@@ -218,6 +218,7 @@ namespace {
 	limen::stl::unordered_map<limen::stl::string, limen::gui::SchemeReader>& schemeReaders() { static limen::stl::unordered_map<limen::stl::string, limen::gui::SchemeReader> map; return map; }
 }
 void limen::gui::registerScheme( const limen::stl::string& extension, SchemeReader reader ) { ::schemeReaders()[limen::string::lowercase( extension )] = reader; }
+bool limen::gui::unregisterScheme( const limen::stl::string& extension ) { return ::schemeReaders().erase( limen::string::lowercase( extension ) ) > 0; }
 ext::json::Value limen::gui::readScheme( const limen::stl::string& path ) {
 	const auto found = ::schemeReaders().find( limen::string::lowercase( limen::io::extension( path ) ) );
 	return found != ::schemeReaders().end() ? found->second( path ) : ext::json::Value();

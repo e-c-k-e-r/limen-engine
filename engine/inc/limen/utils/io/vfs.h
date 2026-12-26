@@ -63,6 +63,8 @@ namespace limen {
 		bool LIMEN_API unmount( size_t );
 		bool LIMEN_API unmount( const limen::vfs::Mount& );
 		bool LIMEN_API unmount( const limen::stl::string& prefix, const limen::stl::string& base );
+		// takes out the mounts read by code `in` holds (a closing module's): how many
+		size_t LIMEN_API forget( const std::function<bool( const void* )>& in );
 
 		bool LIMEN_API exists( const limen::stl::string& path );
 		size_t LIMEN_API size( const limen::stl::string& path );
