@@ -5,8 +5,11 @@
 	"assets": [
 		"valve://models/humans/group01/male_02.mdl"
 	],
-	"behaviors": [ "NavAgentBehavior", "AudioEmitterBehavior" ],
+	"behaviors": [ "NavAgentBehavior", "AudioEmitterBehavior", "HealthBehavior" ],
 	"metadata": {
+		// hit as Source's human hull is (72 units tall, 13 about its middle); its health (sk_citizen_health), and as it dies its model a ragdoll where it stood
+		"physics": { "type": "capsule", "radius": 0.33, "height": 1.17, "offset": [ 0, 0.915, 0 ], "mass": 0, "category": "npc" },
+		"health": { "health": 40, "death": { "ragdoll": true, "solid": false } },
 		"graph": {
 			"key": "Citizen",
 			"exporter": { "unwrap": false },

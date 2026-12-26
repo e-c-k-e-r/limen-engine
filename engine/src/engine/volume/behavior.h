@@ -95,6 +95,7 @@ namespace limen {
 			struct {
 				limen::stl::string animation;
 				bool solid = true;
+				bool ragdoll = false; // its model falls as a ragdoll of its bones' bodies from where it stood (Half-Life 2's characters)
 			} death;
 
 			struct {

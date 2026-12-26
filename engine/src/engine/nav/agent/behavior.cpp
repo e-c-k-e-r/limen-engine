@@ -8,6 +8,7 @@
 #include <limen/engine/gui/gui.h>
 #include "../behavior.h"
 #include "../../mover/behavior.h"
+#include "../../volume/behavior.h"
 
 #include <limen/engine/graph/graph.h>
 #include <limen/engine/animation/animator.h>
@@ -372,6 +373,8 @@ void limen::NavAgentBehavior::initialize( limen::Object& self ) {
 }
 void limen::NavAgentBehavior::tick( limen::Object& self ) {
 	const uint32_t token = this->wakeToken();
+	// dead: it goes nowhere, its body where it fell
+	if ( this->hasComponent<limen::HealthBehavior::State>() && this->getComponent<limen::HealthBehavior::State>().run.dead ) { this->sleepAt( limen::scene::SLEEP_NAV, token ); return; }
 	auto& metadata = this->getComponent<limen::NavAgentBehavior::State>();
 	auto& transform = this->getComponent<pod::Transform<>>();
 	const float dt = std::min( (float) limen::physics::time::delta, 0.1f );

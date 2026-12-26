@@ -2,8 +2,11 @@
 	"name": "Hostage",
 	// a hostage of a Source map (the importer says which of the game's four characters: its model is an asset of the node): HL2's rig, standing in its idle and walking where the navigation mesh says (see ext::NavAgentBehavior)
 	"import": "/model.json",
-	"behaviors": [ "NavAgentBehavior" ],
+	"behaviors": [ "NavAgentBehavior", "HealthBehavior" ],
 	"metadata": {
+		// hit as Source's human hull is (72 units tall, 13 about its middle); its health a hostage's, and as it dies its model a ragdoll where it stood
+		"physics": { "type": "capsule", "radius": 0.33, "height": 1.17, "offset": [ 0, 0.915, 0 ], "mass": 0, "category": "npc" },
+		"health": { "health": 100, "death": { "ragdoll": true, "solid": false } },
 		"graph": {
 			"key": "Hostage",
 			"exporter": { "unwrap": false },

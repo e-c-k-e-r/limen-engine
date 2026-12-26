@@ -39,6 +39,14 @@ namespace {
 			limen::physics::setColliderCategory( body, (uint32_t) ( limen::inventory::items( self ).empty() ? pod::Collider::CATEGORY_NONE : pod::Collider::CATEGORY_LOOT ) );
 			if ( body.inverseMass > 0.0f ) { limen::physics::freeze( body ); m.run.froze = true; }
 		}
+		// a ragdoll of its model, from its pose, moving as it moved
+		if ( m.death.ragdoll ) {
+			if ( !limen::animator::of( self ) || !limen::graph::instanceOf( std::as_const( self ) ) ) return false;
+			const pod::Vector3f velocity = self.hasComponent<pod::PhysicsBody>() ? self.getComponent<pod::PhysicsBody>().velocity : pod::Vector3f{};
+			limen::animator::ragdoll( self, true );
+			self.process( [&]( limen::Entity* e ) { if ( e != &self && e->hasComponent<pod::PhysicsBody>() && e->getComponent<pod::PhysicsBody>().world ) limen::physics::setVelocity( e->getComponent<pod::PhysicsBody>(), velocity ); } );
+			return true;
+		}
 		if ( m.death.animation.empty() ) return true;
 		limen::Object* root = NULL;
 		const auto* node = limen::graph::nodeOf( self, &root );
@@ -70,6 +78,7 @@ void limen::HealthBehavior::revive( limen::Object& self, float health ) {
 	auto& m = this->getComponent<State>();
 	if ( !m.run.dead ) return;
 	m.run.dead = m.run.laid = false;
+	if ( m.death.ragdoll && limen::animator::of( self ) ) limen::animator::ragdoll( self, false );
 	m.health = health > 0.0f ? health : m.max > 0.0f ? m.max : 100.0f;
 	if ( self.hasComponent<pod::PhysicsBody>() ) {
 		auto& body = self.getComponent<pod::PhysicsBody>();
@@ -141,6 +150,7 @@ const limen::property::Table& limen::HealthBehavior::State::properties() {
 		LIMEN_PROPERTY( takes, "health.takes", "how much of each kind of damage it takes, by kind (bullet, blast, emp, pierce...); unlisted whole" ),
 		LIMEN_PROPERTY( death.animation, "health.death.animation", "a clip played once on its skin as it dies, held at its end" ),
 		LIMEN_PROPERTY( death.solid, "health.death.solid", "its body stays in the way once it is dead; not: nothing hits it and it stays where it fell" ),
+		LIMEN_PROPERTY( death.ragdoll, "health.death.ragdoll", "its model falls as a ragdoll from where it stood as it dies" ),
 	} );
 	return table;
 }
