@@ -102,6 +102,7 @@ namespace ext {
 #include <limen/utils/math/quaternion.h>
 #include <limen/utils/math/matrix.h>
 #include <limen/utils/math/transform.h>
+LIMEN_LUA_NATIVE( pod, Vector2f )
 LIMEN_LUA_NATIVE( pod, Vector3f )
 LIMEN_LUA_NATIVE( pod, Vector4f ) // (pod::Quaternion<> is this type too)
 LIMEN_LUA_NATIVE( pod, Matrix4f )

@@ -27,7 +27,10 @@ namespace ext {
 			};
 			// a userdata starts with the pointer to its object: a value lives after it (aligned by hand: Lua aligns a userdata
 			// to 8 only, a Transform wants 16), a reference is only the pointer
-			template<typename T> inline constexpr size_t valueSize = sizeof(void*) + sizeof(T) + ( alignof(T) > alignof(void*) ? alignof(T) - alignof(void*) : 0 );
+			// (never an owned reference's size, by which ownerAt tells one: an 8-byte value, a Vector2f, would read as one)
+			inline constexpr size_t ownedSize = sizeof(void*) + sizeof(size_t);
+			template<typename T> inline constexpr size_t valueBase = sizeof(void*) + sizeof(T) + ( alignof(T) > alignof(void*) ? alignof(T) - alignof(void*) : 0 );
+			template<typename T> inline constexpr size_t valueSize = valueBase<T> == ownedSize ? valueBase<T> + sizeof(void*) : valueBase<T>;
 			inline void* valuePlace( void* block, size_t align ) { return reinterpret_cast<void*>( ( reinterpret_cast<uintptr_t>( block ) + sizeof(void*) + align - 1 ) & ~uintptr_t( align - 1 ) ); }
 
 			// a reference into an entity (the entity, one of its components, a member of one) holds the entity's uid after the pointer: it stops
@@ -36,7 +39,6 @@ namespace ext {
 			size_t LIMEN_API uidOf( const limen::Entity* );
 			void LIMEN_API markNative( const void* meta ); // a metatable of ours
 			bool LIMEN_API isNative( const void* meta );
-			inline constexpr size_t ownedSize = sizeof(void*) + sizeof(size_t);
 			// the owner uid a userdata of ours holds, 0 if none (a value, an unchecked reference, not ours)
 			inline size_t ownerAt( lua_State* L, int i ) {
 				void* block = lua_touserdata( L, i );
