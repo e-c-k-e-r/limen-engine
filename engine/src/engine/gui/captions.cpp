@@ -156,6 +156,12 @@ void limen::gui::hint( const limen::stl::string& text, float seconds ) {
 		::shownHint.until = text.empty() || seconds <= 0.0f ? -1.0 : limen::time::current + seconds;
 	}
 }
+void limen::gui::clearShown() {
+	std::lock_guard<std::mutex> lock( ::captioning );
+	::captions.clear();
+	::shownHint = {};
+	std::erase_if( ::fades, []( const Fade& f ) { return !f.stays; } );
+}
 void limen::gui::fade( const pod::Vector4f& color, float seconds, float hold, bool in, bool stays ) {
 	std::lock_guard<std::mutex> lock( ::captioning );
 	if ( in ) std::erase_if( ::fades, []( const Fade& f ) { return f.stays; } ); // (what fades in ends what was kept faded out)

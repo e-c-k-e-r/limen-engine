@@ -387,6 +387,7 @@ limen::Scene& limen::scene::load( const limen::stl::string& name, const ext::jso
 void limen::scene::unload() {
 	limen::Scene* current = limen::scene::scenes.back();
 	current->queueDeletion();
+	limen::gui::clearShown(); // (its captions and hint are not the next one's)
 	limen::io::forget( current->uid() ); // drops its entities' pending sends
 	// its view stops drawing now and the renderer destroys it a frame later; the next scene creates its own
 	if ( current->hasComponent<pod::SceneView>() ) {

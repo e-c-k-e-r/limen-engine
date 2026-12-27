@@ -57,6 +57,8 @@ namespace limen {
 		// the screen faded with a colour over the scene: to it over `seconds`, held `hold` seconds then gone (or kept: `stays`); `in`: from it, held
 		// first, then to nothing over `seconds` (Source's env_fade)
 		void LIMEN_API fade( const pod::Vector4f& color, float seconds, float hold, bool in, bool stays = false );
+		// what a scene put on the screen goes with it: its captions, its hint (and a fade, but one kept faded out: a level change's, until the next fades in)
+		void LIMEN_API clearShown();
 
 		// the drop-down console (the backquote key): it has the keyboard while it is open
 		namespace console {
