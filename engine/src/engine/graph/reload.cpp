@@ -65,39 +65,50 @@ void limen::graph::reload( limen::Object& root, const pod::Node& node ) {
 	auto* drawn = limen::graph::entityOf( root, (int32_t) ( &node - model.nodes.data() ) );
 	// none if gone, released or not set up yet: draws and bodies are set up as its instance enters, limen::graph::enter
 	if ( !limen::graph::objectOf( drawn ) ) return;
-	auto& resources = limen::graph::ofHolder<limen::graph::Resources>( root );
 	auto& entity = *drawn;
 
 	auto meshName = model.meshes[node.mesh];
 	// a mesh evicted since it was requested has no data
 	if ( limen::graph::ofHolder<limen::graph::Residency>( root ).meshes.count( meshName ) > 0 ) return;
-	auto& mesh = resources.meshes.map[meshName];
 
 	graphdetail::drawNode( root, node, entity );
 
 	// its body from its mesh or collision model, per its entity's physics, limen::ObjectBehavior; the entity builds shape bodies itself
-	if ( const auto& physics = limen::ObjectBehavior::physicsOf( entity ); limen::ObjectBehavior::ofItsMesh( physics ) ) {
-		const auto collider = limen::graph::colliderOf( model, meshName );
-		auto& bvh = resources.bvhs[collider.empty() ? meshName : collider];
-		const limen::Mesh& shape = collider.empty() ? mesh : resources.meshes.map[collider];
-		auto created = entity.hasComponent<pod::PhysicsBody>();
-		auto& body = entity.getComponent<pod::PhysicsBody>();
-		if ( !created ) limen::physics::create( entity, physics.mass, limen::vector::isValid( physics.center ) ? physics.center : pod::Vector3f{} );
-		bool initialized = false;
-		// to-do: find a better initialization marker
-		switch ( body.collider.type ) {
-			case pod::ShapeType::MESH:
-			case pod::ShapeType::CONVEX_HULL:
-				initialized = true;
-			break;
-		}
-		if ( !initialized ) {
-			limen::physics::initialize( body, shape, bvh, physics.type != limen::ObjectBehavior::MESH );
-			limen::ObjectBehavior::configure( body, physics );
-		} else {
-			limen::physics::update( body );
-		}
+	if ( limen::ObjectBehavior::ofItsMesh( limen::ObjectBehavior::physicsOf( entity ) ) ) limen::graph::meshBody( root, entity, meshName );
+}
+void limen::graph::meshBody( limen::Object& root, limen::Object& entity, const limen::stl::string& meshName ) {
+	const auto& physics = limen::ObjectBehavior::physicsOf( entity );
+	auto& resources = limen::graph::ofHolder<limen::graph::Resources>( root );
+	const auto collider = limen::graph::colliderOf( limen::graph::modelOf( root ), meshName );
+	auto& bvh = resources.bvhs[collider.empty() ? meshName : collider];
+	const limen::Mesh& shape = resources.meshes.map[collider.empty() ? meshName : collider];
+	auto created = entity.hasComponent<pod::PhysicsBody>();
+	auto& body = entity.getComponent<pod::PhysicsBody>();
+	if ( !created ) limen::physics::create( entity, physics.mass, limen::vector::isValid( physics.center ) ? physics.center : pod::Vector3f{} );
+	bool initialized = false;
+	// to-do: find a better initialization marker
+	switch ( body.collider.type ) {
+		case pod::ShapeType::MESH:
+		case pod::ShapeType::CONVEX_HULL:
+			initialized = true;
+		break;
 	}
+	if ( !initialized ) {
+		limen::physics::initialize( body, shape, bvh, physics.type != limen::ObjectBehavior::MESH );
+		limen::ObjectBehavior::configure( body, physics );
+	} else {
+		limen::physics::update( body );
+	}
+}
+limen::stl::string limen::graph::bodyMeshOf( const limen::graph::Model& model ) {
+	limen::stl::string first;
+	for ( const auto& node : model.nodes ) {
+		if ( node.mesh < 0 || node.mesh >= (int32_t) model.meshes.size() ) continue;
+		const auto& name = model.meshes[node.mesh];
+		if ( !limen::graph::colliderOf( model, name ).empty() ) return name;
+		if ( first.empty() ) first = name;
+	}
+	return first;
 }
 void limen::graph::reload( limen::Object& root ) {
 	auto& resources = limen::graph::ofHolder<limen::graph::Resources>( root );

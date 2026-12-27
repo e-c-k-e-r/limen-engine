@@ -98,21 +98,27 @@ namespace {
 		for ( int i = 0; i < 4; ++i ) if ( a.orientation[i] != b.orientation[i] ) return false;
 		return true;
 	}
-	// each skin joint with an entity; none while ragdolled, the bodies own them
-	template<typename F> void eachJointEntity( limen::Object& root, limen::Animator* animator, F&& f ) {
+	// a body on a bone that the bone moves, of no mass (limen::animator::rigFollowers), rather than one moving it
+	bool follows( const limen::Entity& entity ) {
+		if ( !entity.hasComponent<pod::PhysicsBody>() ) return false;
+		const auto& body = entity.getComponent<pod::PhysicsBody>();
+		return body.inverseMass == 0.0f && !body.activity.frozen;
+	}
+	// each skin joint with an entity; none while ragdolled, the bodies own them; `followed`: with a body that follows it too
+	template<typename F> void eachJointEntity( limen::Object& root, limen::Animator* animator, bool followed, F&& f ) {
 		const auto* instance = limen::graph::instanceOf( std::as_const( root ) );
 		if ( !animator || animator->ragdolled || !instance ) return;
 		auto& resources = limen::graph::ofHolder<limen::graph::Resources>( root );
 		for ( const auto& name : limen::graph::modelOf( root ).skins ) for ( auto index : resources.skins[name].joints ) {
 			auto* joint = limen::animator::jointOf( animator, index );
 			auto* entity = joint ? instance->entityOf( index ) : NULL;
-			if ( entity && !entity->hasComponent<pod::PhysicsBody>() ) f( *joint, entity->getComponent<pod::Transform<>>() );
+			if ( entity && ( !entity->hasComponent<pod::PhysicsBody>() || ( followed && ::follows( *entity ) ) ) ) f( *joint, entity->getComponent<pod::Transform<>>() );
 		}
 	}
 	// a joint entity moved by the editor or a script holds its bone there; read before the rig, which starts from it; whether any is held
 	bool takeHolds( limen::Object& root, limen::Animator* animator ) {
 		bool holding = false;
-		::eachJointEntity( root, animator, [&]( limen::Animator::Joint& joint, pod::Transform<>& transform ) {
+		::eachJointEntity( root, animator, false, [&]( limen::Animator::Joint& joint, pod::Transform<>& transform ) {
 			if ( joint.giving && !::same( transform, joint.given ) ) { joint.holding = true; joint.held = transform; }
 			if ( !joint.holding ) return;
 			joint.pose.position = joint.held.position; joint.pose.orientation = joint.held.orientation; joint.pose.scale = joint.held.scale;
@@ -120,10 +126,14 @@ namespace {
 		} );
 		return holding;
 	}
-	// skin joint entities get the bone poses the rig left, so children follow; a held pose redraws the skin even when nothing else moved
+	// skin joint entities get the bone poses the rig left, so children and bodies that follow follow; a held pose redraws the skin even when nothing
+	// else moved. A follower's entity the physics writes back between (never a hold) is given only a pose that moved: its body moves only then
 	void givePoses( limen::Object& root, limen::Animator* animator, bool holding ) {
-		::eachJointEntity( root, animator, [&]( limen::Animator::Joint& joint, pod::Transform<>& transform ) {
-			transform.position = joint.pose.position; transform.orientation = joint.pose.orientation; transform.scale = joint.pose.scale;
+		::eachJointEntity( root, animator, true, [&]( limen::Animator::Joint& joint, pod::Transform<>& transform ) {
+			pod::Transform<> given = transform;
+			given.position = joint.pose.position; given.orientation = joint.pose.orientation; given.scale = joint.pose.scale;
+			if ( joint.giving && ::same( given, joint.given ) ) return;
+			transform = given;
 			joint.given = transform;
 			joint.giving = true;
 		} );
@@ -410,7 +420,7 @@ void limen::animator::animate( limen::Object& root, const limen::stl::string& _n
 	}
 }
 
-bool limen::animator::play( limen::Object& root, const limen::stl::string& clip, const limen::stl::string& then, float speed, bool blended ) {
+bool limen::animator::play( limen::Object& root, const limen::stl::string& clip, const limen::stl::string& then, float speed, bool blended, bool hold ) {
 	auto& resources = limen::graph::ofHolder<limen::graph::Resources>( root );
 	if ( !limen::graph::skinned( root ) ) return false;
 	auto* animator = limen::animator::of( root );
@@ -433,10 +443,31 @@ bool limen::animator::play( limen::Object& root, const limen::stl::string& clip,
 	}
 	animator->then = loops || resources.animations.map.count( after ) ? after : limen::stl::string();
 	animator->loop = loops;
+	animator->hold = hold && animator->then.empty();
 	animator->timed.clear(); // (its clock starts again)
 	animator->speed = speed;
 	if ( blended ) limen::animator::override( root );
 	else { animator->blend.a = -std::numeric_limits<float>::max(); animator->blend.map.clear(); }
+	return true;
+}
+bool limen::animator::follow( limen::Object& root, const limen::stl::string& then, bool hold ) {
+	auto& resources = limen::graph::ofHolder<limen::graph::Resources>( root );
+	auto* animator = limen::animator::of( root );
+	if ( !animator || animator->sequence.empty() ) return false;
+	limen::stl::string key = limen::graph::modelOf( root ).key;
+	if ( key != "" ) key += ":";
+	const limen::stl::string after = then.empty() ? limen::stl::string() : key + then;
+	auto& sequence = animator->sequence;
+	const auto now = sequence.front();
+	if ( animator->loop ) return false; // (what loops is no clip played once)
+	while ( !sequence.empty() ) sequence.pop();
+	sequence.emplace( now );
+	if ( !after.empty() && after != now && resources.animations.map.count( after ) ) {
+		::readClip( root, after, resources.animations.map[after] );
+		sequence.emplace( after );
+	}
+	animator->then = resources.animations.map.count( after ) ? after : limen::stl::string();
+	animator->hold = hold && animator->then.empty();
 	return true;
 }
 bool limen::animator::playOn( limen::Object& root, int32_t skin, const limen::stl::string& clip, bool loop, float time ) {
@@ -483,7 +514,9 @@ void limen::animator::update( limen::Object& root, float delta ) {
 		auto& time = animator->time;
 		if ( animator->timed != name ) { animator->timed = name; time = 0.0f; }
 		time += delta * animator->speed;
-		if ( animation->end < time ) {
+		// the last, held at its end
+		if ( animation->end < time && !animator->loop && animator->hold && sequence.size() == 1 ) time = animation->end;
+		else if ( animation->end < time ) {
 			time = animator->loop ? time - animation->end : 0;
 			// go-to next animation
 			if ( !animator->loop ) {
@@ -1068,14 +1101,38 @@ void limen::animator::rigRagdoll( limen::Object& root, const pod::Node& node, bo
 	animator->ragdolled = true;
 }
 
+void limen::animator::rigFollowers( limen::Object& root ) {
+	auto* animator = limen::animator::of( root );
+	const auto* instance = limen::graph::instanceOf( std::as_const( root ) );
+	if ( !animator || !instance || animator->rigging.followers.empty() ) return;
+	auto& resources = limen::graph::ofHolder<limen::graph::Resources>( root );
+	const auto& bodies = animator->rigging.ragdoll.bodies;
+	size_t made = 0;
+	for ( const auto& name : limen::graph::modelOf( root ).skins ) for ( auto nodeID : resources.skins[name].joints ) {
+		const auto& jointName = ::nameOf( *animator, nodeID );
+		if ( std::find( animator->rigging.followers.begin(), animator->rigging.followers.end(), jointName ) == animator->rigging.followers.end() ) continue;
+		// (a bone listed with no solid of its own has none: Source's Root)
+		const auto described = std::find_if( bodies.begin(), bodies.end(), [&]( const pod::rig::Body& body ) { return body.name == jointName; } );
+		if ( described == bodies.end() ) continue;
+		auto* hull = ::hullMesh( root, jointName, described->hull, described->hull.center );
+		auto* entity = hull ? limen::animator::attach( root, nodeID, limen::animator::BODY ) : NULL;
+		if ( !entity || entity->hasComponent<pod::PhysicsBody>() ) continue;
+		auto& body = limen::physics::create( *entity, 0.0f, described->hull.center, limen::quaternion::identity() );
+		limen::physics::setColliderCategory( body, pod::Collider::CATEGORY_STATIC );
+		limen::physics::setColliderMask( body, pod::Collider::MASK_STATIC );
+		limen::physics::initialize( body, *hull, true );
+		++made;
+	}
+	LIMEN_MSG_DEBUG_IN( Asset, "{} bodies follow {} of its bones", made, animator->rigging.followers.size() );
+}
+
 void limen::animator::ragdoll( limen::Object& root, bool on ) {
 	auto* animator = limen::animator::of( root );
 	const auto* instance = limen::graph::instanceOf( std::as_const( root ) );
 	if ( !animator || !instance || animator->ragdolled == on ) return;
-	if ( on ) {
-		for ( const auto& node : limen::graph::modelOf( root ).nodes ) if ( node.skin >= 0 && node.mesh >= 0 ) limen::animator::rigRagdoll( root, node, false );
-		return;
-	}
+	const auto& nodes = limen::graph::modelOf( root ).nodes;
+	if ( on && std::none_of( nodes.begin(), nodes.end(), []( const pod::Node& node ) { return node.skin >= 0 && node.mesh >= 0; } ) ) return; // (nothing to ragdoll)
+	// the bodies on its bones go: followers for a ragdoll's, a ragdoll's for followers again
 	auto& resources = limen::graph::ofHolder<limen::graph::Resources>( root );
 	for ( const auto& name : limen::graph::modelOf( root ).skins ) for ( auto index : resources.skins[name].joints ) {
 		auto* entity = instance->entityOf( index );
@@ -1083,9 +1140,14 @@ void limen::animator::ragdoll( limen::Object& root, bool on ) {
 		limen::physics::destroy( *entity );
 		entity->deleteComponent<pod::PhysicsBody>();
 	}
+	if ( on ) {
+		for ( const auto& node : limen::graph::modelOf( root ).nodes ) if ( node.skin >= 0 && node.mesh >= 0 ) limen::animator::rigRagdoll( root, node, false );
+		return;
+	}
 	for ( auto& joint : animator->joints ) joint.giving = joint.holding = false; // where the bodies left the entities is not a hold
 	animator->ragdolled = false;
 	for ( auto& skinned : animator->skinned ) skinned.sent = 0;
 	// the bones the bodies were on go back to being posed without entities, unless something else is on them
 	for ( const auto& name : limen::graph::modelOf( root ).skins ) for ( auto index : resources.skins[name].joints ) limen::animator::detach( root, index, limen::animator::BODY );
+	limen::animator::rigFollowers( root );
 }

@@ -62,6 +62,28 @@ namespace {
 	};
 }
 
+// a prop's clip played by I/O moves its bones (Portal's bed cover closing: SetAnimation from its rest, closed, through open), and held at its end
+// stays there, not returned to rest
+TEST(Mdl_APropsClipPlayedOnceMovesItsBonesAndHolds, {
+	if ( !limen::vfs::exists( "valve://models/props/bed_cover_reference.mdl" ) ) return;
+	Model model( "closing", "valve://models/props/bed_cover_reference.mdl" );
+	auto& root = model.root;
+	root.getComponent<limen::graph::DrawDefaults>().skinned = true;
+	const auto& nodes = limen::graph::modelOf( root ).nodes;
+	const auto places = [&]() { limen::stl::vector<pod::Vector3f> out; for ( int32_t i = 0; i < (int32_t) nodes.size(); ++i ) out.emplace_back( limen::matrix::multiply<float>( limen::animator::world( limen::animator::of( root ), i ), pod::Vector3f{ 0.1f, 0.1f, 0.1f }, 1.0f ) ); return out; }; // (off every axis a bone turns about)
+	const auto farthest = []( const auto& a, const auto& b ) { float most = 0.0f; for ( size_t i = 0; i < a.size(); ++i ) most = std::max( most, limen::vector::norm( a[i] - b[i] ) ); return most; };
+	limen::animator::update( root, 1.0f / 60.0f );
+	const auto rest = places();
+	EXPECT_TRUE( limen::animator::play( root, "closing", "", 1.0f, false, true ) );
+	const float length = limen::animator::length( root, "closing" );
+	EXPECT_GT( length, 0.0f );
+	for ( int i = 0; i < (int) ( length * 30.0f ); ++i ) limen::animator::update( root, 1.0f / 60.0f );
+	EXPECT_GT( farthest( places(), rest ), 0.01f ); // (halfway)
+	for ( int i = 0; i < (int) ( length * 60.0f ); ++i ) limen::animator::update( root, 1.0f / 60.0f );
+	EXPECT_EQ( model.animator().sequence.size(), (size_t) 1 ); // (held at its end)
+	EXPECT_NEAR( model.animator().time, length, 1.0e-4f );
+})
+
 // the bones are nodes posed as Source poses a model nothing plays (its first sequence's first frame: the citizen's `ragdoll`), the skin's inverse binds
 // undo the bind pose the file's vertices are in
 TEST(Mdl_ASkeletonIsNodesAndASkinWhoseInverseBindMatricesUndoTheBindPose, {
@@ -1295,6 +1317,18 @@ TEST(SourceClass_TheRestOfAnEntitysDescriptionIsWrittenAtImport, {
 	EXPECT_EQ( descriptionOf( stand )["physics"]["type"].as<limen::stl::string>( "" ), limen::stl::string( "mesh" ) );
 	EXPECT_FALSE( descriptionOf( stand )["holdable"].as<bool>( true ) ); // (what does not move is not held)
 	EXPECT_FALSE( descriptionOf( sky )["holdable"].as<bool>( true ) );
+	// a dynamic prop the map neither plays nor reskins: its one solid, still, where its model has one; none without (Portal's doors are their brushes')
+	// or where it is not solid
+	limen::graph::ownModel( import ).colliders = { limen::graph::colliderNameOf( "models/table.mdl" ) };
+	const auto bed = add( R"({ "classname": "prop_dynamic", "model": "models/table.mdl" })" ); limen::graph::ownModel( import ).nodes[bed].mesh = 1;
+	const auto leaf = add( R"({ "classname": "prop_dynamic", "model": "models/crate.mdl" })" ); limen::graph::ownModel( import ).nodes[leaf].mesh = 0;
+	const auto ghost = add( R"({ "classname": "prop_dynamic", "model": "models/table.mdl", "solid": 0 })" ); limen::graph::ownModel( import ).nodes[ghost].mesh = 1;
+	for ( auto i : { bed, leaf, ghost } ) describe( i );
+	EXPECT_EQ( descriptionOf( bed )["physics"]["type"].as<limen::stl::string>( "" ), limen::stl::string( "hull" ) );
+	EXPECT_NEAR( descriptionOf( bed )["physics"]["mass"].as<float>( 1.0f ), 0.0f, 0.0f );
+	EXPECT_FALSE( descriptionOf( bed )["holdable"].as<bool>( true ) );
+	EXPECT_EQ( descriptionOf( leaf )["physics"]["type"].as<limen::stl::string>( "" ), limen::stl::string( "none" ) );
+	EXPECT_EQ( descriptionOf( ghost )["physics"]["type"].as<limen::stl::string>( "" ), limen::stl::string( "none" ) );
 	// models of their own: a dynamic prop's sequence, body and skin; a hostage, one of four by its index
 	const auto anim = add( R"({ "classname": "prop_dynamic", "model": "models/fan.mdl", "DefaultAnim": "spin", "body": 1, "skin": 2 })" );
 	const auto hostage = add( R"({ "classname": "hostage_entity" })" );
@@ -1346,6 +1380,43 @@ TEST(SourceClass_TheRestOfAnEntitysDescriptionIsWrittenAtImport, {
 	EXPECT_NEAR( spread, 5.0f, 0.0f );
 	EXPECT_TRUE( lit( second, "light.power", power ) );
 	EXPECT_NEAR( power, 0.0f, 0.0f ); // (not the first: dark)
+})
+// a dynamic prop the map plays clips on or shows other skins of (what its I/O sends it): the engine's AnimatedBehavior; one with clips its model of its own
+// with all of them and the skins it shows, one with only skins the world's meshes (`test SourceClass_AProp`)
+TEST(SourceClass_APropTheMapPlaysOrReskinsIsAnimated, {
+	limen::graph::ImportContext import;
+	limen::stl::vector<ext::valve::Entity> keyed;
+	limen::stl::unordered_map<int32_t, ext::json::Value> views;
+	const auto add = [&]( const char* keys ) -> int32_t { auto& node = limen::graph::ownModel( import ).nodes.emplace_back(); keyed.emplace_back( ::keysOf( keys ) ); limen::graph::builderOf( import, node ).name( keyed.back().text( "classname" ) ); return (int32_t) import.model->nodes.size() - 1; };
+	const auto descriptionOf = [&]( int32_t i ) -> ext::json::Value& { auto fresh = ::viewOf( limen::graph::builderOf( import, import.model->nodes[i] ).draft() ); auto& view = views[i]; if ( view != fresh ) view = fresh; return view; };
+	const auto door = add( R"({ "classname": "prop_dynamic", "targetname": "Door", "model": "models/door.mdl" })" );
+	const auto sign = add( R"({ "classname": "prop_dynamic", "targetname": "sign_00", "model": "models/sign.mdl", "skin": 1 })" );
+	const auto still = add( R"({ "classname": "prop_dynamic", "targetname": "still", "model": "models/sign.mdl" })" );
+	add( R"({ "classname": "logic_relay", "connections": [
+		{ "output": "OnTrigger", "target": "door", "input": "SetAnimation", "parameter": "open", "delay": 0, "times": -1 },
+		{ "output": "OnTrigger", "target": "door", "input": "SetDefaultAnimation", "parameter": "", "delay": 0, "times": -1 },
+		{ "output": "OnTrigger", "target": "door", "input": "SetDefaultAnimation", "parameter": "idle_closed", "delay": 1, "times": -1 },
+		{ "output": "OnTrigger", "target": "sign_*", "input": "Skin", "parameter": "3", "delay": 0, "times": -1 },
+		{ "output": "OnTrigger", "target": "sign_*", "input": "Skin", "parameter": "4", "delay": 0.2, "times": -1 } ] })" );
+	ext::valve::gatherInputs( keyed );
+	for ( auto i : { door, sign, still } ) ext::valve::describeEntity( import, i, keyed[i] );
+	EXPECT_TRUE( ext::valve::clipsOf( keyed[door] ) == ( limen::stl::vector<limen::stl::string>{ "open", "idle_closed" } ) );
+	EXPECT_TRUE( ext::valve::skinsOf( keyed[sign] ) == ( limen::stl::vector<int32_t>{ 1, 3, 4 } ) );
+	// the door: its model of its own with its clips, played by I/O
+	EXPECT_TRUE( descriptionOf( door )["imports"][0].as<limen::stl::string>( "" ).ends_with( "animated.json" ) );
+	EXPECT_EQ( descriptionOf( door )["graph"]["key"].as<limen::stl::string>( "" ), limen::stl::string( "models/door.mdl#open#idle_closed" ) );
+	EXPECT_EQ( descriptionOf( door )["graph"]["valve"]["sequences"].size(), (size_t) 2 );
+	EXPECT_TRUE( lists( descriptionOf( door ), "AnimatedBehavior" ) );
+	// the sign: the world's meshes, its skins by index, its own drawn first
+	EXPECT_FALSE( descriptionOf( sign ).contains( "imports" ) );
+	EXPECT_TRUE( lists( descriptionOf( sign ), "AnimatedBehavior" ) );
+	const auto& skins = descriptionOf( sign )["animated"]["skins"];
+	EXPECT_EQ( skins.size(), (size_t) 5 );
+	EXPECT_EQ( skins[3].as<limen::stl::string>( "" ), limen::stl::string( "models/sign.mdl#body0skin3" ) );
+	EXPECT_EQ( skins[0].as<limen::stl::string>( "x" ), limen::stl::string( "" ) );
+	EXPECT_EQ( descriptionOf( sign )["animated"]["skin"].as<int>( 0 ), 1 );
+	// what the map does nothing to: as it was
+	EXPECT_FALSE( lists( descriptionOf( still ), "AnimatedBehavior" ) );
 })
 
 // an entity under itself by its parentname, directly or through a loop, stays under the map with the rest of the loop below it; each is reached from

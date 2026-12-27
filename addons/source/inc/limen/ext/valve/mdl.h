@@ -27,5 +27,9 @@ namespace ext {
 		struct Attachment { limen::stl::string name, bone; pod::Vector3f position = {}; };
 		// a model's own attachments, in order; false: none read
 		bool mdlAttachments( const limen::stl::string& filename, limen::stl::vector<Attachment>& out );
+		// the bones its keyvalues' bone_followers name, whose solids its animation moves (a prop_dynamic's moving parts), in order; none: empty
+		limen::stl::vector<limen::stl::string> mdlFollowers( const limen::stl::string& filename );
+		// how many solids its .phy has (a prop's one, a ragdoll's or a follower's by bone); 0 none
+		int32_t phySolids( const limen::stl::string& filename );
 	}
 }

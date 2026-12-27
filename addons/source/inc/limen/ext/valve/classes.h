@@ -17,6 +17,10 @@ namespace ext {
 			// already described: its body, whether it can be held, its links, the classes' first then its outputs
 			bool bodied = false, holdable = false;
 			limen::stl::vector<limen::io::Link> links;
+			// what the map's outputs send it: each input (lowercase) and its parameter (its importer's, before it is described)
+			limen::stl::vector<std::pair<limen::stl::string, limen::stl::string>> inputs;
+			// the parameters of what is sent it as `input` (any case), each once, in the order sent
+			limen::stl::vector<limen::stl::string> parametersOf( const limen::stl::string& input ) const;
 
 			const limen::stl::string* key( const limen::stl::string& name ) const; // any case, NULL if none
 			bool has( const limen::stl::string& name ) const { return key( name ) != NULL; }
@@ -34,6 +38,13 @@ namespace ext {
 		void describeEntity( limen::graph::ImportContext& import, int32_t index, Entity& entity );
 		// a brush material that makes it a Trigger where it is no other class
 		constexpr const char* TRIGGER_MATERIAL = "tools/toolstrigger";
+
+		// each entity's inputs (Entity::inputs) from all of their outputs: a target by its name, any case, or a name's start before a '*'
+		void gatherInputs( limen::stl::vector<Entity>& entities );
+		// a dynamic prop's clips the map plays (its DefaultAnim, what SetAnimation and SetDefaultAnimation ask) and its skins it shows (its own first,
+		// what Skin asks); a prop with clips imports its model on its own (describeEntity)
+		limen::stl::vector<limen::stl::string> clipsOf( const Entity& keys );
+		limen::stl::vector<int32_t> skinsOf( const Entity& keys );
 
 		// what a game's classes share (Portal's, portal.h): a body of its brush model's box (in source units about its origin), metres
 		void boxed( limen::description::Builder&, const pod::AABB& bounds );

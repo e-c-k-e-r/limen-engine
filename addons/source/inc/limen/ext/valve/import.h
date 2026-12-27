@@ -14,6 +14,7 @@ namespace ext {
 			int32_t lod = 0;
 			float scale = NAN;
 			int32_t body = 0, skin = 0;
+			limen::stl::vector<int32_t> skins; // more of its skins, each a mesh of its own beside its skin's (`<model>#body<b>skin<s>`): what is shown by turns
 			bool animations = false;
 			limen::stl::vector<limen::stl::string> sequences;
 			uint32_t chunkTriangles = 4096;

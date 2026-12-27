@@ -67,6 +67,14 @@ void limen::GraphBehavior::initialize( limen::Object& self ) {
 			}
 			limen::ObjectBehavior::body( self );
 		}
+		// a mesh or hull body of its own model's, as a map's node has of its mesh: about the model's mass centre where it says none
+		else if ( auto& physics = this->getComponent<limen::ObjectBehavior::State>().physics; limen::ObjectBehavior::ofItsMesh( physics ) ) {
+			if ( const auto& imported = limen::graph::modelOf( self ).imported; imported && !limen::vector::isValid( physics.center ) ) {
+				pod::Vector3f center;
+				if ( limen::description::read( { imported.get() }, "physics.center", center ) && limen::vector::isValid( center ) ) physics.center = physics.offset = center;
+			}
+			limen::ObjectBehavior::rebody( self );
+		}
 
 		// its Animator's animation on load
 		if ( const auto* animator = limen::animator::of( self ); animator && limen::graph::skinned( self ) && !animator->rigging.animations.animation.empty() ) {

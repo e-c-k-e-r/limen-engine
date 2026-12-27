@@ -140,7 +140,15 @@ void limen::ObjectBehavior::rebody( limen::Object& self ) {
 		return;
 	}
 	if ( limen::ObjectBehavior::ofItsMesh( metadata.physics ) ) {
-		if ( !node || !root ) return;
+		// of its own model's: its shapeless body, then its shape (limen::graph::meshBody)
+		if ( limen::graph::instanceOf( self ) ) {
+			limen::physics::destroy( self );
+			this->deleteComponent<pod::PhysicsBody>();
+			limen::ObjectBehavior::body( self );
+			if ( const auto mesh = limen::graph::bodyMeshOf( limen::graph::modelOf( self ) ); !mesh.empty() ) limen::graph::meshBody( self, self, mesh );
+			return;
+		}
+		if ( !node || !root || node->mesh < 0 ) return;
 		limen::physics::destroy( self );
 		this->deleteComponent<pod::PhysicsBody>(); // the graph builds one where there is none
 		limen::graph::reload( *root, *node );

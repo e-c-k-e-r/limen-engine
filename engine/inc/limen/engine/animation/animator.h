@@ -33,6 +33,7 @@ namespace limen {
 		// players: clips on one skin each, each at its own time
 		limen::stl::queue<limen::stl::string> sequence;
 		bool loop = true;
+		bool hold = false; // the last clip queued, done, stays at its end (a door left open), see play
 		limen::stl::string then; // the clip it loops once the queue comes to it (what a one-shot returns to), see play
 		float speed = 1, time = 0;
 		limen::stl::string timed;
@@ -55,6 +56,7 @@ namespace limen {
 			pod::rig::Ground ground;
 			pod::rig::Ragdoll ragdoll;
 			struct { bool ragdoll = false; } physics; // skinned meshed nodes get ragdoll bodies
+			limen::stl::vector<limen::stl::string> followers; // bones with a body of their ragdoll solid that only the animation moves
 			enum Changes : uint32_t { ANIMATE = 1, RAGDOLL = 2 }; // other changes rebuild the rig
 			static const limen::property::Table& properties();
 		} rigging;
@@ -114,9 +116,12 @@ namespace limen {
 		void LIMEN_API override( limen::Object& root );
 		// queues a clip by name, the model's key put before it; `immediate` drops what was queued
 		void LIMEN_API animate( limen::Object& root, const limen::stl::string&, float = 1, bool = true );
-		// a clip from its start now, even one playing (a gun's shot again): once, then `then` looping (none: to rest; itself: it loops); `blended` from the pose
-		// before, else at once; false when it has no such clip
-		bool LIMEN_API play( limen::Object& root, const limen::stl::string& clip, const limen::stl::string& then = "", float speed = 1, bool blended = false );
+		// a clip from its start now, even one playing (a gun's shot again): once, then `then` looping (none: to rest, or held at its end where `hold`;
+		// itself: it loops); `blended` from the pose before, else at once; false when it has no such clip
+		bool LIMEN_API play( limen::Object& root, const limen::stl::string& clip, const limen::stl::string& then = "", float speed = 1, bool blended = false, bool hold = false );
+		// what comes after the clip played once that plays now, in place of what `play` was told: `then` looping (none: held at its end where `hold`,
+		// else to rest); false when nothing plays once
+		bool LIMEN_API follow( limen::Object& root, const limen::stl::string& then, bool hold = true );
 		// a clip on one skin, in place of what plays there: from `time` (seconds, past its end its end), once held at its end or looping; false when it has no such clip
 		bool LIMEN_API playOn( limen::Object& root, int32_t skin, const limen::stl::string& clip, bool loop = false, float time = 0 );
 		// seconds a clip of it lasts, 0 none such
@@ -141,6 +146,9 @@ namespace limen {
 		limen::stl::vector<pod::OBB> LIMEN_API obbFromSkin( limen::Object& root, const pod::Node& node );
 		// gives a skinned meshed node's joints bodies; `start`: posed first in the ragdoll's start animation, on load
 		void LIMEN_API rigRagdoll( limen::Object& root, const pod::Node& node, bool start = true );
+		// the bones `graph.followers` names each a body of no mass of its ragdoll solid (graph.ragdoll.bodies' hull), moved as the animation moves
+		// the bone, pushing what it meets (Source's bone followers: a prop's animated parts solid); as its instance enters
+		void LIMEN_API rigFollowers( limen::Object& root );
 		// on: ragdolls the skinned meshed nodes from their current pose; off: removes the bodies and returns the joints to the animation
 		// no change when already so; set through `graph.physics.ragdoll`
 		void LIMEN_API ragdoll( limen::Object& root, bool on );

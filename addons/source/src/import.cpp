@@ -11,6 +11,7 @@ const limen::property::Table& ext::valve::Import::properties() {
 		LIMEN_PROPERTY( scale, "valve.scale", "model scale; unset = the game's" ),
 		LIMEN_PROPERTY( body, "valve.body", "model body group" ),
 		LIMEN_PROPERTY( skin, "valve.skin", "model skin" ),
+		LIMEN_PROPERTY( skins, "valve.skins", "more skins, each a mesh beside its skin's" ),
 		LIMEN_PROPERTY( animations, "valve.animations", "sequences as animations: true = all, or names" ),
 		LIMEN_PROPERTY( sequences, "valve.sequences", "sequences used as animations (ragdoll's too)" ),
 		LIMEN_PROPERTY( chunkTriangles, "valve.chunks.triangles", "max triangles per world chunk" ),

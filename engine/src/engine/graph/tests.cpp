@@ -961,6 +961,17 @@ TEST_WHEN(GraphExport_ItsTargetPicksWhichVariantsItHas, limen::unit_test::writab
 	}
 })
 #endif
+// a holder's own body is of its model's first mesh with a collision model, else its first mesh; none without meshes (`test GraphBody`)
+TEST(GraphBody_AHoldersOwnBodyIsOfItsFirstMeshWithACollider, {
+	limen::graph::Model model;
+	EXPECT_TRUE( limen::graph::bodyMeshOf( model ).empty() );
+	model.meshes = { "drawn", "solid" };
+	model.nodes.resize( 3 );
+	model.nodes[1].mesh = 0; model.nodes[2].mesh = 1;
+	EXPECT_EQ( limen::graph::bodyMeshOf( model ), limen::stl::string( "drawn" ) );
+	model.colliders = { limen::graph::colliderNameOf( "solid" ) };
+	EXPECT_EQ( limen::graph::bodyMeshOf( model ), limen::stl::string( "solid" ) );
+})
 // a collider is read back with its draws, its views rebuilt after the read rather than from zeros; a body's BVH asserted on empty views
 #if !LIMEN_ENV_DREAMCAST
 TEST_WHEN(GraphCache_ACollisionModelIsReadBackWithItsDraws, limen::unit_test::writable(), {

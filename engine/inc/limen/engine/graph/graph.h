@@ -658,6 +658,11 @@ namespace limen {
 		// the resource name of a drawn mesh's collision model, "" if none; its body is built from that
 		limen::stl::string LIMEN_API colliderOf( const Model&, const limen::stl::string& meshName );
 		inline limen::stl::string colliderNameOf( const limen::stl::string& meshName ) { return meshName + "#collider"; }
+		// an entity's body of a mesh of the root's: its collision model's, else the mesh's, per its physics (limen::ObjectBehavior), once; a node's of
+		// its own mesh as it arrives (reload), a holder's of its own model as it enters. bodyMeshOf: the mesh of a model a holder's is of, its first
+		// with a collision model, else its first; "" none
+		void LIMEN_API meshBody( limen::Object& root, limen::Object& entity, const limen::stl::string& meshName );
+		limen::stl::string LIMEN_API bodyMeshOf( const Model& );
 		// sounds for moving graph bodies from the physics' last collisions, by material, a mesh's by the triangle touched: an impact on contact, hard or soft
 		// by speed and as loud as its square, and a scrape while sliding, rough or smooth by speed; engine.audio.collisions sets the speeds
 		void LIMEN_API soundCollisions( limen::physics::World& world );

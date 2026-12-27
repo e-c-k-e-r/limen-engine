@@ -35,6 +35,46 @@ double ext::valve::Entity::number( const limen::stl::string& name, double fallba
 	return end != value->c_str() ? read : fallback;
 }
 
+limen::stl::vector<limen::stl::string> ext::valve::Entity::parametersOf( const limen::stl::string& input ) const {
+	const auto wanted = limen::string::lowercase( input );
+	limen::stl::vector<limen::stl::string> out;
+	for ( const auto& [ name, parameter ] : inputs ) if ( name == wanted && std::find( out.begin(), out.end(), parameter ) == out.end() ) out.emplace_back( parameter );
+	return out;
+}
+void ext::valve::gatherInputs( limen::stl::vector<Entity>& entities ) {
+	limen::stl::unordered_map<limen::stl::string, limen::stl::vector<size_t>> named;
+	for ( size_t i = 0; i < entities.size(); ++i ) {
+		entities[i].inputs.clear();
+		if ( const auto name = limen::string::lowercase( entities[i].text( "targetname" ) ); !name.empty() ) named[name].emplace_back( i );
+	}
+	for ( const auto& entity : entities ) for ( const auto& link : entity.outputs ) {
+		const auto target = limen::string::lowercase( limen::string::trim( link.target ) );
+		if ( target.empty() || target[0] == '!' ) continue;
+		const auto input = limen::string::lowercase( link.input );
+		if ( target.back() == '*' ) {
+			const auto start = target.substr( 0, target.size() - 1 );
+			for ( const auto& [ name, indices ] : named ) if ( name.starts_with( start ) ) for ( const auto i : indices ) entities[i].inputs.emplace_back( input, link.parameter );
+		} else if ( const auto found = named.find( target ); found != named.end() ) for ( const auto i : found->second ) entities[i].inputs.emplace_back( input, link.parameter );
+	}
+}
+limen::stl::vector<limen::stl::string> ext::valve::clipsOf( const Entity& keys ) {
+	limen::stl::vector<limen::stl::string> clips;
+	const auto add = [&]( const limen::stl::string& clip ) { if ( !clip.empty() && std::find( clips.begin(), clips.end(), clip ) == clips.end() ) clips.emplace_back( clip ); };
+	if ( !limen::string::lowercase( keys.text( "classname" ) ).starts_with( "prop_dynamic" ) ) return clips;
+	add( keys.text( "DefaultAnim" ) );
+	for ( const char* input : { "SetAnimation", "SetDefaultAnimation", "SetAnimationNoReset" } ) for ( const auto& clip : keys.parametersOf( input ) ) add( limen::string::trim( clip ) );
+	return clips;
+}
+limen::stl::vector<int32_t> ext::valve::skinsOf( const Entity& keys ) {
+	limen::stl::vector<int32_t> skins = { (int32_t) keys.number( "skin", 0.0 ) };
+	for ( const auto& text : keys.parametersOf( "Skin" ) ) {
+		char* end = nullptr;
+		const long skin = std::strtol( text.c_str(), &end, 10 );
+		if ( end != text.c_str() && skin >= 0 && std::find( skins.begin(), skins.end(), (int32_t) skin ) == skins.end() ) skins.emplace_back( (int32_t) skin );
+	}
+	return skins;
+}
+
 namespace {
 	using Entity = ext::valve::Entity;
 	using Builder = limen::description::Builder;
@@ -671,17 +711,62 @@ void ext::valve::describeEntity( limen::graph::ImportContext& import, int32_t in
 		b.asset( asset );
 	};
 	const auto model = keys.text( "model" );
-	// a dynamic prop playing its DefaultAnim: its model imported on its own, skinned, with its body and skin
-	if ( classname.starts_with( "prop_dynamic" ) && !keys.text( "DefaultAnim" ).empty() && model.ends_with( ".mdl" ) ) {
-		const auto sequence = keys.text( "DefaultAnim" );
-		const int32_t body = (int32_t) keys.number( "body", keys.number( "SetBodyGroup", 0.0 ) ), skin = (int32_t) keys.number( "skin", 0.0 );
-		fromAsset( "ent://animated.json", "valve://" + model );
-		// keyed by what shapes its model: props alike share one
-		b.set( "graph.key", ext::valve::mdlVariant( model, body, skin ) + "#" + sequence );
-		b.set( "graph.animations.animation", sequence );
-		b.set( "graph.valve.sequences", limen::stl::vector<limen::stl::string>{ sequence } );
-		b.set( "graph.valve.body", body );
-		b.set( "graph.valve.skin", skin );
+	const bool dynamic = classname.starts_with( "prop_dynamic" ) && model.ends_with( ".mdl" );
+	bool ownModel = false;
+	// a dynamic prop the map plays clips on (its DefaultAnim, what SetAnimation and SetDefaultAnimation ask) or shows other skins of (what Skin asks):
+	// the engine's AnimatedBehavior; one with clips its model imported on its own, skinned, with its body, skin and the skins it shows by turns
+	if ( dynamic ) {
+		const auto clips = ext::valve::clipsOf( keys );
+		const auto skins = ext::valve::skinsOf( keys );
+		const int32_t body = (int32_t) keys.number( "body", keys.number( "SetBodyGroup", 0.0 ) ), skin = skins.front();
+		ownModel = !clips.empty();
+		if ( !clips.empty() ) {
+			fromAsset( "ent://animated.json", "valve://" + model );
+			// keyed by what shapes its model: props alike share one
+			limen::stl::string shapes = ext::valve::mdlVariant( model, body, skin );
+			for ( const auto& clip : clips ) shapes += "#" + clip;
+			for ( size_t i = 1; i < skins.size(); ++i ) shapes += FMT_FORMAT( "#skin{}", skins[i] );
+			b.set( "graph.key", shapes );
+			if ( !keys.text( "DefaultAnim" ).empty() ) b.set( "graph.animations.animation", keys.text( "DefaultAnim" ) );
+			b.set( "graph.valve.sequences", clips );
+			b.set( "graph.valve.body", body );
+			b.set( "graph.valve.skin", skin );
+			if ( skins.size() > 1 ) b.set( "graph.valve.skins", limen::stl::vector<int32_t>( skins.begin() + 1, skins.end() ) );
+		}
+		if ( !clips.empty() || skins.size() > 1 ) {
+			// its skins by index: the mesh of each it shows (its model's variant), none for the rest
+			limen::stl::vector<limen::stl::string> meshes;
+			for ( const int32_t each : skins ) {
+				if ( (int32_t) meshes.size() <= each ) meshes.resize( each + 1 );
+				meshes[each] = ext::valve::mdlVariant( model, body, each );
+			}
+			b.set( "animated.animation", keys.text( "DefaultAnim" ) );
+			b.set( "animated.skins", meshes );
+			b.set( "animated.skin", skin );
+			b.behavior( "AnimatedBehavior" );
+		}
+	}
+	// a dynamic prop's body as Source's (CDynamicProp::CreateVPhysics): none where it is not solid (`solid` 0) or its model has no .phy (Portal's
+	// doors are their brushes'); else its bone followers' (each bone's solid moved by its animation, the box dropper's cover and arms); else its one
+	// solid where it is, which its animation moves none of (the elevator's doors); a box (`solid` 2) of its model's bounds. Never held
+	const int solid = dynamic ? (int) keys.number( "solid", 6.0 ) : 0;
+	if ( dynamic && ownModel ) {
+		const auto file = "valve://" + model;
+		const auto followers = solid == 6 && keys.number( "DisableBoneFollowers", 0.0 ) == 0.0 ? ext::valve::mdlFollowers( file ) : limen::stl::vector<limen::stl::string>{};
+		const int32_t solids = solid == 6 ? ext::valve::phySolids( file ) : 0;
+		if ( !followers.empty() && solids > 0 ) b.set( "graph.followers", followers );
+		else if ( solids == 1 || solid == 2 ) {
+			b.set( "physics.type", solid == 2 ? "obb" : "hull" );
+			b.set( "physics.mass", 0.0f );
+			b.set( "physics.category", "static" );
+		}
+		keys.bodied = keys.holdable = true;
+		b.set( "holdable", false );
+	}
+	else if ( dynamic && 0 <= node.mesh && node.mesh < (int32_t) import.model->meshes.size() && ( solid == 0 || ( solid == 6 && limen::graph::colliderOf( *import.model, import.model->meshes[node.mesh] ).empty() ) ) ) {
+		b.set( "physics.type", "none" );
+		keys.bodied = keys.holdable = true;
+		b.set( "holdable", false );
 	}
 	// a prop's body: its collision model, else a box, about its centre of mass, with its model's mass
 	// only prop_physics and func_physbox move, unless motion is off or in the sky; holdable if it moves, is light and its flags allow; doors never

@@ -101,8 +101,10 @@ namespace {
 			player.initialize();
 		}
 
-		// a ragdoll of its skinned, meshed nodes, when enabled
-		if ( auto* animator = limen::animator::of( root ); animator && animator->rigging.physics.ragdoll ) for ( const auto& node : model.nodes ) if ( node.skin >= 0 && node.mesh >= 0 ) limen::animator::rigRagdoll( root, node );
+		// a ragdoll of its skinned, meshed nodes, when enabled, else bodies that follow its bones
+		if ( auto* animator = limen::animator::of( root ); animator && animator->rigging.physics.ragdoll ) {
+			for ( const auto& node : model.nodes ) if ( node.skin >= 0 && node.mesh >= 0 ) limen::animator::rigRagdoll( root, node );
+		} else limen::animator::rigFollowers( root );
 
 		scene.invalidateGraph();
 	}

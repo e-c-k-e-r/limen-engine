@@ -14,6 +14,9 @@
 #include <limen/utils/memory/memcpy.h>
 #include <limen/utils/io/vfs.h>
 #include <cmath>
+#include <cfloat>
+#include <cstddef>
+#include <cstring>
 #include <unordered_set>
 
 namespace impl {
@@ -822,6 +825,9 @@ namespace impl {
 
 		// one draw per convex piece: a hull body makes each draw a hull of its own
 		if ( pieces.empty() ) pieces.emplace_back( hull );
+		pod::Vector3f low = { FLT_MAX, FLT_MAX, FLT_MAX }, high = { -FLT_MAX, -FLT_MAX, -FLT_MAX };
+		for ( const auto& piece : pieces ) for ( const auto& p : piece.points ) { low = limen::vector::min( low, p ); high = limen::vector::max( high, p ); }
+		LIMEN_MSG_DEBUG_IN( Asset, "{}: its collider is {} convex pieces, ({:.2f} {:.2f} {:.2f})-({:.2f} {:.2f} {:.2f}) about its centre ({:.2f} {:.2f} {:.2f})", filename, pieces.size(), low.x, low.y, low.z, high.x, high.y, high.z, hull.center.x, hull.center.y, hull.center.z );
 		limen::Mesh mesh;
 		mesh.bindIndirect<pod::DrawCommand>();
 		mesh.bind<pod::Vertex_3F, uint32_t>();
@@ -1289,6 +1295,27 @@ bool ext::valve::mdlAttachments( const limen::stl::string& filename, limen::stl:
 	}
 	return !out.empty();
 }
+limen::stl::vector<limen::stl::string> ext::valve::mdlFollowers( const limen::stl::string& filename ) {
+	using impl::animAt;
+	limen::stl::vector<limen::stl::string> out;
+	limen::stl::vector<uint8_t> mdl;
+	if ( !limen::io::exists( filename ) || !limen::io::readAsBuffer( mdl, filename ) || mdl.size() < sizeof( impl::studiohdr_t ) || animAt<int32_t>( mdl, 0 ) != 0x54534449 ) return out;
+	const int32_t index = animAt<int32_t>( mdl, offsetof( impl::studiohdr_t, keyvalueindex ) ), size = animAt<int32_t>( mdl, offsetof( impl::studiohdr_t, keyvaluesize ) );
+	if ( index <= 0 || size <= 0 || (size_t) index + (size_t) size > mdl.size() ) return out;
+	ext::valve::KeyValues keys;
+	ext::valve::parseKeyValues( keys, limen::stl::string( (const char*) mdl.data() + index, strnlen( (const char*) mdl.data() + index, (size_t) size ) ) );
+	// (its text is one block, "mdlkeyvalue", of what $keyvalues says)
+	const auto* followers = keys.find( "bone_followers" );
+	for ( const auto& block : keys.children ) if ( !followers && block.block ) followers = block.find( "bone_followers" );
+	if ( followers && followers->block ) for ( const auto& entry : followers->children ) if ( !entry.block && limen::string::lowercase( entry.key ) == "bone" && !entry.value.empty() ) out.emplace_back( entry.value );
+	return out;
+}
+int32_t ext::valve::phySolids( const limen::stl::string& filename ) {
+	const limen::stl::string phy = filename.substr( 0, filename.find_last_of( '.' ) ) + ".phy";
+	limen::stl::vector<uint8_t> buffer;
+	if ( !limen::io::exists( phy ) || !limen::io::readAsBuffer( buffer, phy ) || buffer.size() < 16 ) return 0;
+	return std::max( 0, *(const int32_t*)( buffer.data() + 8 ) );
+}
 limen::stl::string ext::valve::mdlVariant( const limen::stl::string& filename, int32_t body, int32_t skin ) {
 	return body == 0 && skin == 0 ? filename : FMT_FORMAT( "{}#body{}skin{}", filename, body, skin );
 }
@@ -1321,7 +1348,15 @@ void ext::valve::readMdl( limen::graph::ImportContext& import, const limen::stl:
 	ext::valve::ModelBody modelBody;
 	if ( !impl::readMdl( import, filename, scale, key, &bones, &chains, asked.body, asked.skin, &modelBody ) ) return;
 	impl::readCollider( import, filename, key + ext::valve::mdlVariant( filename, asked.body, asked.skin ), scale, &modelBody ); // its mesh's name: the collider is paired by it
+	// its other skins, a mesh each of the same vertices and joints (what is drawn with by turns: limen::AnimatedBehavior's skins)
+	for ( const int32_t skin : asked.skins ) {
+		if ( skin == asked.skin || std::find( model.meshes.begin(), model.meshes.end(), key + ext::valve::mdlVariant( filename, asked.body, skin ) ) != model.meshes.end() ) continue;
+		limen::stl::vector<impl::MdlBone> scratch;
+		impl::readMdl( import, filename, scale, key, &scratch, NULL, asked.body, skin );
+	}
 	if ( modelBody.mass > 0.0f ) limen::graph::builderOf( import ).set( "physics.mass", modelBody.mass ); // read where `physics.model mass` asks for it
+	if ( modelBody.centered ) limen::graph::builderOf( import ).set( "physics.center", modelBody.center ); // its collider's, about which a holder's hull body is
+	for ( const auto& name : model.materials ) resources.materials[name].flags |= pod::Material::Flags::NO_PORTAL; // (as a map's models: loadMdl)
 
 	// the nodes: each bone at its own index, which the vertices' joints refer to, then the model; the bones posed as Source poses a model nothing
 	// plays (impl::restPose), their bind pose where it has no sequence

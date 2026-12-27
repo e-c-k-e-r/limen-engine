@@ -2348,7 +2348,7 @@ namespace impl {
 			if ( entity.text( "model" ).empty() ) if ( const auto world = ext::valve::itemModel( classname ); !world.empty() ) entity.keys["model"] = world;
 			auto model = entity.text( "model" );
 			if ( classname == "hostage_entity" ) model.clear();
-			if ( classname.starts_with( "prop_dynamic" ) && !entity.text( "DefaultAnim" ).empty() ) model.clear(); // an animated prop imports its model on its own, see describeEntity
+			if ( !ext::valve::clipsOf( entity ).empty() ) model.clear(); // an animated prop imports its model on its own, see describeEntity
 			if ( model.length() > 4 && model.ends_with(".mdl") && origin != "" ) impl::attachAmbient( context, builder, impl::triple( origin ) );
 			if ( classname == "worldspawn" ) {
 				node.mesh = context.modelToMesh[0]; // implicitly bind to model 0
@@ -2364,6 +2364,11 @@ namespace impl {
 				// a variant per body and skin: a static prop's from the lump, an entity's from its keys
 				const int32_t body = (int32_t) entity.number( "body", entity.number( "SetBodyGroup", 0.0 ) ), skin = (int32_t) entity.number( "skin", 0.0 );
 				const auto variant = ext::valve::mdlVariant( model, body, skin );
+				// the other skins the map shows it with (Skin), each a mesh of the world's beside it (limen::AnimatedBehavior draws with them)
+				for ( const int32_t other : ext::valve::skinsOf( entity ) ) {
+					const auto shown = ext::valve::mdlVariant( model, body, other );
+					if ( other != skin && std::find( graphModel.meshes.begin(), graphModel.meshes.end(), shown ) == graphModel.meshes.end() ) ext::valve::loadMdl( import, model, body, other, &context.modelBodies[shown] );
+				}
 				auto it = std::find(graphModel.meshes.begin(), graphModel.meshes.end(), variant);
 				if ( it == graphModel.meshes.end() ) {
 					auto meshID = graphModel.meshes.size();
@@ -2781,6 +2786,7 @@ void ext::valve::loadBsp( limen::graph::ImportContext& import, const limen::stl:
 	}
 	auto faceLightmaps = impl::readLightmaps( context );
 	impl::readEntities( import, context );
+	ext::valve::gatherInputs( context.nodeEntities ); // (what each is sent: a prop's clips and skins)
 	impl::loadSkybox( import, resources, context );
 	impl::findSkybox( import, context );
 	impl::findFog( import, context );

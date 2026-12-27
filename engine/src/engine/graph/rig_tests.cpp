@@ -911,6 +911,55 @@ TEST(GraphRig_AJointsEntityShowsItsBoneAndMovingItHoldsTheBone, {
 	limen::graph::setEntity( limb.root, 2, NULL );
 })
 
+// a bone's follower: a body of no mass of its ragdoll solid on the bone's entity, which the animation moves and nothing holds; a bone named with no
+// solid has none; a ragdoll's bodies take the followers' place while it is on, and they come back after (`test GraphRig_ABonesFollower`)
+TEST(GraphRig_ABonesFollowerIsABodyOfNoMassTheAnimationMoves, {
+	Limb limb;
+	limen::Object joints[3];
+	auto& elbow = joints[1];
+	for ( int32_t i = 1; i < 4; ++i ) limen::graph::setEntity( limb.root, i, &joints[i - 1] );
+	limen::graph::ownModel( limb.import ).meshes = { "body" };
+	limen::graph::ownModel( limb.import ).nodes[0].mesh = 0; // (a skinned mesh, which a ragdoll needs)
+	pod::rig::Body solid;
+	solid.name = "elbow";
+	solid.hull.points = { 0, 0, 0, 0.5f, 0, 0, 0, 0.5f, 0, 0, 0, 0.5f };
+	solid.hull.indices = { 0, 2, 1, 0, 1, 3, 0, 3, 2, 1, 2, 3 };
+	solid.hull.center = { 0.125f, 0.125f, 0.125f };
+	limb.rigging().ragdoll.bodies = { solid };
+	limb.rigging().followers = { "shoulder", "elbow" };
+	limen::animator::rigFollowers( limb.root );
+	EXPECT_FALSE( joints[0].hasComponent<pod::PhysicsBody>() ); // (no solid of its own)
+	EXPECT_TRUE( elbow.hasComponent<pod::PhysicsBody>() );
+	{
+		const auto& body = elbow.getComponent<pod::PhysicsBody>();
+		EXPECT_TRUE( body.collider.type == pod::ShapeType::CONVEX_HULL );
+		EXPECT_NEAR( body.inverseMass, 0.0f, 0.0f );
+		EXPECT_EQ( body.collider.category, (uint32_t) pod::Collider::CATEGORY_STATIC );
+	}
+	// the animation moves the elbow: its entity goes there, and is never held
+	limb.pose( 2 ).position = { 1, 1, 0 };
+	limen::animator::update( limb.root, 1.0f / 60.0f );
+	EXPECT_NEAR( limb.distance( elbow.getComponent<pod::Transform<>>().position, { 1, 1, 0 } ), 0.0f, 1.0e-6f );
+	// what the physics writes back between (where it was presented) is no hold, and is not written over while the bone stays
+	elbow.getComponent<pod::Transform<>>().position = { 1, 1.0000001f, 0 };
+	limen::animator::update( limb.root, 1.0f / 60.0f );
+	EXPECT_FALSE( limen::animator::holding( elbow ) );
+	EXPECT_NEAR( elbow.getComponent<pod::Transform<>>().position.y, 1.0000001f, 0.0f );
+	limb.pose( 2 ).position = { 1, 2, 0 };
+	limen::animator::update( limb.root, 1.0f / 60.0f );
+	EXPECT_NEAR( limb.distance( elbow.getComponent<pod::Transform<>>().position, { 1, 2, 0 } ), 0.0f, 1.0e-6f );
+	// ragdolled: a ragdoll's body in its place; back: the follower again
+	limen::animator::ragdoll( limb.root, true );
+	EXPECT_TRUE( limb.animator().ragdolled );
+	EXPECT_TRUE( elbow.hasComponent<pod::PhysicsBody>() && elbow.getComponent<pod::PhysicsBody>().inverseMass != 0.0f );
+	limen::animator::ragdoll( limb.root, false );
+	EXPECT_TRUE( elbow.hasComponent<pod::PhysicsBody>() && elbow.getComponent<pod::PhysicsBody>().inverseMass == 0.0f );
+	EXPECT_FALSE( joints[0].hasComponent<pod::PhysicsBody>() );
+
+	for ( auto& joint : joints ) limen::physics::destroy( joint );
+	for ( int32_t i = 1; i < 4; ++i ) limen::graph::setEntity( limb.root, i, NULL );
+})
+
 // a streamed clip's data is shared by the store, so it is only released when no Animator plays or queues it
 TEST(GraphRig_AClipAnotherStillPlaysIsNotLetGoWhenOneIsDoneWithIt, {
 	Limb limb;
@@ -975,6 +1024,25 @@ TEST(GraphRig_AClipThatEndsLeavesTheJointsAtRest, {
 	EXPECT_NEAR( limb.distance( limb.place( 2 ), { 1, 0, 0 } ), 0.0f, 1.0e-5f );
 	EXPECT_NEAR( limb.distance( limb.place( 3 ), { 2, 0, 0 } ), 0.0f, 1.0e-5f );
 	EXPECT_NEAR( limb.distance( limb.through( 2, { 2, 0, 0 } ), { 2, 0, 0 } ), 0.0f, 1.0e-5f ); // the skin as bound
+})
+
+// a clip played once and held (a door a map leaves open: Source's SetAnimation with no default) stays at its end, not back at rest
+TEST(GraphRig_AClipPlayedAndHeldStaysAtItsEnd, {
+	Limb limb;
+	auto& animation = limb.resources().animations["clip"];
+	animation.name = "clip"; animation.end = 0.25f;
+	auto& sampler = animation.samplers.emplace_back();
+	sampler.interpolator = "LINEAR"; sampler.inputs = { 0.0f, 0.25f };
+	const Quat turn = limen::quaternion::axisAngle( Vec{ 0, 0, 1 }, 0.5f );
+	sampler.outputs = { pod::Vector4f{ 0, 0, 0, 1 }, pod::Vector4f{ turn.x, turn.y, turn.z, turn.w } };
+	auto& channel = animation.channels.emplace_back();
+	channel.path = "rotation"; channel.node = 2; channel.sampler = 0;
+	limen::graph::ownModel( limb.root ).animations.emplace_back( "clip" );
+	EXPECT_TRUE( limen::animator::play( limb.root, "clip", "", 1.0f, false, true ) );
+	for ( int i = 0; i < 120; ++i ) limen::animator::update( limb.root, 1.0f / 60.0f );
+	EXPECT_EQ( limb.animator().sequence.size(), (size_t) 1 );
+	const Vec wrist = limen::quaternion::rotate( turn, Vec{ 1, 0, 0 } ) + Vec{ 1, 0, 0 };
+	EXPECT_NEAR( limb.distance( limb.place( 3 ), wrist ), 0.0f, 1.0e-4f );
 })
 
 // a paused simulation gives the rig no time: feet and springs hold, not drop back to the animation
