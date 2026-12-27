@@ -290,6 +290,23 @@ const limen::property::Table& limen::ItemBehavior::Cue::properties() {
 	return table;
 }
 
+const limen::property::Table& limen::ItemBehavior::Reticle::properties() {
+	using Self = limen::ItemBehavior::Reticle;
+	static const auto table = limen::property::table<Self>( "reticle", {
+		LIMEN_PROPERTY( image, "image", "a picture" ).file(),
+		LIMEN_PROPERTY( font, "font", "a font, for its text" ),
+		LIMEN_PROPERTY( text, "text", "what of its font it shows" ),
+		LIMEN_PROPERTY( uv, "uv", "the part of its picture, 0 to 1: left, top, right, bottom" ),
+		LIMEN_PROPERTY( size, "size", "how high, the screen's height times" ).min( 0 ),
+		LIMEN_PROPERTY( aspect, "aspect", "its width over its height" ).min( 0 ),
+		LIMEN_PROPERTY( at, "at", "from the middle, in its own widths and heights (+y up)" ),
+		LIMEN_PROPERTY( color, "color", "its tint" ),
+		LIMEN_PROPERTY( portal, "portal", "a portal gun's trigger (1, 2) it shows the portal of; 0 none" ),
+		LIMEN_PROPERTY( when, "when", "shown as that portal may (1) or may not (2) be put where it aims; 0 always" ),
+	} );
+	return table;
+}
+
 void limen::ItemBehavior::initialize( limen::Object& self ) {
 	auto& m = this->getComponent<State>();
 	limen::description::load( self, m );
@@ -386,6 +403,7 @@ const limen::property::Table& limen::ItemBehavior::State::properties() {
 		LIMEN_PROPERTY( view.muzzle.offset, "item.view.muzzle.offset", "where from that node, metres" ),
 		LIMEN_PROPERTY( view.animations, "item.view.animations", "its view's clips by what it does (idle, draw, fire, fire2, empty, reload, hit, miss), one picked" ),
 		LIMEN_PROPERTY( view.sounds, "item.view.sounds", "its view's clips' sounds by the clip's name: at seconds into it, a sound" ),
+		LIMEN_PROPERTY( crosshair, "item.crosshair", "what it shows in the middle of the screen while in hand, in pieces; none: the HUD's own" ),
 	} );
 	return table;
 }

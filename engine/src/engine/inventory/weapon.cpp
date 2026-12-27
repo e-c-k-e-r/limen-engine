@@ -8,6 +8,7 @@
 #include <limen/engine/sound/sound.h>
 #include <limen/engine/light/flash.h>
 #include <limen/engine/effect/effect.h>
+#include <limen/engine/particles/behavior.h>
 #include <limen/utils/renderer/backend.h>
 #include <limen/engine/object/object.h>
 #include <limen/engine/record/record.h>
@@ -166,68 +167,124 @@ namespace {
 		return true;
 	}
 	// a portal where its aim meets what takes one (limen::portal::takes), through portals: on that surface, its up the world's (on a floor or ceiling the way
-	// the aim went), moved in from an edge it overhangs, off another portal (Portal's FitPortalOnSurface: searched outwards); its group's portal of its kind
-	// (`which`) moved there and opened, made from `projectile` where there is none. False: it fits nowhere near
-	bool place( limen::Object& self, limen::Object& holder, const pod::Transform<>& eye, const Fire& fire, uint32_t which ) {
+	// the aim went), moved in from an edge it overhangs and off its group's other portal (Portal's FitPortalOnSurface: searched outwards). `fitted`: there
+	// and so turned; else where the aim met what it met (none: nothing near)
+	struct Aim { bool fitted = false, hit = false; pod::Vector3f at = {}, normal = {}; pod::Quaternion<> orientation = { 0, 0, 0, 1 }; };
+	Aim aim( limen::Object& holder, const pod::Transform<>& eye, const Fire& fire, uint32_t which ) {
+		Aim out;
 		auto& world = limen::physics::getWorld();
-		// its own closed while it is aimed and fitted (it may go where it was, and is no way through for its own shot); the other's opening is no surface
-		auto* portal = limen::PortalBehavior::find( fire.group, which != 0 );
-		const bool wasOpen = portal && portal->getComponent<limen::PortalBehavior::State>().open;
-		auto reopen = [&]{ if ( wasOpen ) { portal->getComponent<limen::PortalBehavior::State>().open = true; limen::PortalBehavior::update( *portal ); } return false; };
-		if ( wasOpen ) { portal->getComponent<limen::PortalBehavior::State>().open = false; limen::PortalBehavior::update( *portal ); }
 		pod::Ray ray; ray.origin = eye.position; ray.direction = limen::transform::axes( eye ).forward;
 		pod::Ray last = ray;
 		const auto query = limen::physics::rayCastThrough( ray, world, ::bodyOf( holder ), fire.range, pod::Collider::MASK_PHYSICAL, &last );
-		if ( !query.hit || !query.body || !limen::portal::takes( *query.body, query.contact.featureA ) ) return reopen();
+		if ( !query.hit || !query.body ) return out;
+		out.hit = true;
+		out.at = query.contact.point;
 		pod::Vector3f normal = limen::vector::normalize( query.contact.normal );
 		if ( limen::vector::dot( normal, last.direction ) > 0.0f ) normal = -normal;
+		out.normal = normal;
+		// an emancipation grill on its last stretch stops it there, facing back along it
+		if ( pod::Vector3f stopped; limen::portal::cleansed( last.origin, query.contact.point, &stopped ) ) { out.at = stopped; out.normal = -last.direction; return out; }
+		if ( !limen::portal::takes( *query.body, query.contact.featureA ) ) return out;
 		pod::Vector3f up = std::fabs( normal.y ) < 0.7f ? pod::Vector3f{ 0, 1, 0 } : last.direction;
 		up = up - normal * limen::vector::dot( up, normal );
 		if ( limen::vector::norm( up ) < 1.0e-3f ) up = pod::Vector3f{ 0, 0, 1 } - normal * normal.z;
 		up = limen::vector::normalize( up );
 		const auto right = limen::vector::cross( up, normal );
-		const auto half = limen::PortalBehavior::State{}.size * 0.5f;
-
-		// fits: its middle, corners and edges' middles each meet that surface a hair behind a short way back onto it
+		const auto size = limen::PortalBehavior::State{}.size;
+		const auto half = size * 0.5f;
+		// the other of its group, open on this surface: none may overlap it
+		const auto* other = limen::PortalBehavior::find( fire.group, which == 0 );
+		const bool against = other && other->getComponent<limen::PortalBehavior::State>().open;
+		const auto otherAt = against ? limen::transform::flatten( other->getComponent<pod::Transform<>>() ) : pod::Transform<>{};
+		const bool sameSurface = against && limen::vector::dot( limen::quaternion::rotate( otherAt.orientation, pod::Vector3f{ 0, 0, 1 } ), normal ) > 0.99f
+			&& std::fabs( limen::vector::dot( otherAt.position - query.contact.point, normal ) ) < 0.05f;
+		// fits: its middle, corners and edges' middles each meet that surface a hair behind a short way back onto it, and clear of the other
 		auto fits = [&]( const pod::Vector3f& centre ) {
+			if ( sameSurface ) {
+				const auto apart = centre - otherAt.position;
+				const auto otherRight = limen::quaternion::rotate( otherAt.orientation, pod::Vector3f{ 1, 0, 0 } ), otherUp = limen::quaternion::rotate( otherAt.orientation, pod::Vector3f{ 0, 1, 0 } );
+				// (each a box: apart along either's axes less than the two halves across them)
+				const float x = std::fabs( limen::vector::dot( apart, otherRight ) ), y = std::fabs( limen::vector::dot( apart, otherUp ) );
+				const float reachX = half.x * std::fabs( limen::vector::dot( right, otherRight ) ) + half.y * std::fabs( limen::vector::dot( up, otherRight ) ) + half.x;
+				const float reachY = half.x * std::fabs( limen::vector::dot( right, otherUp ) ) + half.y * std::fabs( limen::vector::dot( up, otherUp ) ) + half.y;
+				if ( x < reachX && y < reachY ) return false;
+			}
 			for ( const float x : { -1.0f, 0.0f, 1.0f } ) for ( const float y : { -1.0f, 0.0f, 1.0f } ) {
 				pod::Ray probe; probe.origin = centre + right * ( x * half.x ) + up * ( y * half.y ) + normal * 0.05f; probe.direction = -normal;
 				if ( limen::portal::refused( probe.origin ) ) return false;
 				const auto hit = limen::physics::rayCast( probe, world, NULL, 0.1f );
 				if ( !hit.hit || !hit.body || std::fabs( hit.contact.penetration - 0.05f ) > 0.02f || !limen::portal::takes( *hit.body, hit.contact.featureA ) ) return false;
+				// and from its middle out to there, a hair off the surface, nothing in the way: a floor or a wall it would reach into (a probe
+				// beyond the floor starts in it and meets the wall the floor stands against: Portal's TracePortalCorner, from the middle)
+				if ( x == 0.0f && y == 0.0f ) continue;
+				pod::Ray across; across.origin = centre + normal * 0.02f;
+				const auto to = centre + right * ( x * half.x ) + up * ( y * half.y ) + normal * 0.02f;
+				const float reach = limen::vector::norm( to - across.origin );
+				across.direction = ( to - across.origin ) / reach;
+				if ( limen::physics::rayCast( across, world, NULL, reach ).hit ) return false;
 			}
 			return true;
 		};
 		pod::Vector3f at = query.contact.point;
 		bool found = fits( at );
-		for ( float reach = 0.1f; !found && reach <= 1.0f + 1.0e-3f; reach += 0.1f ) {
-			for ( int k = 0; k < 16 && !found; ++k ) {
-				const float turn = k * 6.28318530718f / 16.0f;
+		// out from where it met in rings, the nearest first (an edge's overhang, the other portal), as far as it is across
+		const float far = std::max( half.x, half.y ) * 2.0f;
+		for ( float reach = 0.05f; !found && reach <= far + 1.0e-3f; reach += 0.05f ) {
+			for ( int k = 0; k < 24 && !found; ++k ) {
+				const float turn = k * 6.28318530718f / 24.0f;
 				const auto tried = query.contact.point + right * ( std::cos( turn ) * reach ) + up * ( std::sin( turn ) * reach );
 				if ( fits( tried ) ) { at = tried; found = true; }
 			}
 		}
-		if ( !found ) return reopen();
+		if ( !found ) return out;
+		out.orientation = limen::portal::frame( normal, up );
+		out.at = at;
+		out.fitted = true;
+		return out;
+	}
+	// its group's portal of its kind (`which`) put where it aims, made from `projectile` where there is none: there after its flight from the muzzle at
+	// `speed` (none: at once), its `tracer` going there, tinted; where it fits nowhere, its `fizzle` effect where the aim met. False: it fits nowhere
+	bool place( limen::Object& self, limen::Object& holder, const pod::Transform<>& eye, const Fire& fire, uint32_t which, const pod::Vector3f& muzzle ) {
+		// its own closed while it is aimed and fitted (it may go where it was, and is no way through for its own shot)
+		auto* portal = limen::PortalBehavior::find( fire.group, which != 0 );
+		const bool wasOpen = portal && portal->getComponent<limen::PortalBehavior::State>().open;
+		if ( wasOpen ) { portal->getComponent<limen::PortalBehavior::State>().open = false; limen::PortalBehavior::update( *portal ); }
+		const auto aimed = ::aim( holder, eye, fire, which );
+		if ( wasOpen ) { portal->getComponent<limen::PortalBehavior::State>().open = true; limen::PortalBehavior::update( *portal ); }
+		if ( !aimed.fitted ) {
+			if ( aimed.hit && !fire.fizzle.empty() ) {
+				// (facing out of the surface, a centimetre off it)
+				limen::particles::play( fire.fizzle, aimed.at + aimed.normal * 0.01f, limen::portal::frame( aimed.normal, pod::Vector3f{ 0, 1, 0 } ) );
+			}
+			return false;
+		}
 		if ( !portal ) {
 			const auto* description = fire.projectile.empty() ? nullptr : limen::description::load( limen::io::resolveURI( fire.projectile, self.getComponent<limen::ObjectBehavior::State>().system.root ) );
 			if ( !description ) return false;
 			auto& scene = holder.getRootParent<limen::Object>();
 			auto& made = scene.makeChild( *description, false );
 			limen::description::spawn( made );
+			made.initialize(); // (its description read: what is set here is over it)
 			if ( !made.hasComponent<limen::PortalBehavior::State>() ) return false;
 			auto& m = made.getComponent<limen::PortalBehavior::State>();
 			m.group = fire.group;
 			m.second = which != 0;
+			m.open = false; // (until its shot is there)
+			limen::PortalBehavior::update( made );
 			portal = &made;
 		}
-		// its frame: +z out of the surface, +y up (a turn of +z onto the normal, then about it onto `up`)
-		const pod::Vector3f z = { 0, 0, 1 };
-		const float facing = limen::vector::dot( z, normal );
-		pod::Quaternion<> onto = facing < -0.9999f ? limen::quaternion::axisAngle( pod::Vector3f{ 0, 1, 0 }, 3.14159265f ) : facing > 0.9999f ? pod::Quaternion<>{ 0, 0, 0, 1 } : limen::quaternion::axisAngle( limen::vector::normalize( limen::vector::cross( z, normal ) ), std::acos( std::clamp( facing, -1.0f, 1.0f ) ) );
-		const auto turnedUp = limen::quaternion::rotate( onto, pod::Vector3f{ 0, 1, 0 } );
-		const float roll = std::atan2( limen::vector::dot( limen::vector::cross( turnedUp, up ), normal ), limen::vector::dot( turnedUp, up ) );
-		const auto orientation = limen::quaternion::multiply( limen::quaternion::axisAngle( normal, roll ), onto );
-		limen::PortalBehavior::place( *portal, at, orientation );
+		// its shot: a glow from the muzzle to where it goes at its speed, then it is put there
+		const float distance = limen::vector::norm( aimed.at - muzzle );
+		const float flight = fire.speed > 0.0f ? distance / fire.speed : 0.0f;
+		if ( flight > 0.0f && !fire.tracer.empty() ) {
+			limen::effect::Sprite shot;
+			shot.image = fire.tracer; shot.at = muzzle; shot.size = fire.tracerWidth; shot.color = fire.tint; shot.seconds = flight;
+			shot.blend = limen::renderer::WorldSprite::ADDITIVE;
+			const double start = limen::time::simulation::current;
+			shot.follow = [=]( pod::Vector3f& at ) { const float t = std::clamp( (float) ( ( limen::time::simulation::current - start ) / flight ), 0.0f, 1.0f ); at = muzzle + ( aimed.at - muzzle ) * t; return true; };
+			limen::effect::add( shot );
+		}
+		limen::PortalBehavior::place( *portal, aimed.at, aimed.orientation, flight, self.uid() );
 		return true;
 	}
 	// its projectile made ahead of the eye, flying as it was sent and as its holder moves, its owner's; a thrown one turns
@@ -297,7 +354,7 @@ namespace {
 			} break;
 			case Kind::MELEE: struck = ::strike( self, holder, eye.position, limen::transform::axes( eye ).forward, fire, fire.damage, fire.hurts ); break;
 			case Kind::PROJECTILE: case Kind::THROWN: ::launch( self, holder, eye, fire ); break;
-			case Kind::PORTAL: if ( !::place( self, holder, eye, fire, which ) && !fire.hitWorld.empty() ) limen::inventory::sound( self, holder, fire.hitWorld ); break;
+			case Kind::PORTAL: if ( !::place( self, holder, eye, fire, which, muzzle ) && !fire.hitWorld.empty() ) limen::inventory::sound( self, holder, fire.hitWorld ); break;
 			default: break;
 		}
 		limen::inventory::animate( self, fire.kind == Kind::MELEE ? ( struck ? "hit" : "miss" ) : !fire.animation.empty() ? fire.animation : which ? "fire2" : "fire" );
@@ -378,6 +435,27 @@ int limen::WeaponBehavior::taken( limen::Object& holder, limen::Object& item ) {
 		m.run.brought = true;
 		return 0;
 	}
+	// another of its kind with a trigger the held one has none of: that trigger taken into it, and it goes (Portal's second gun: its orange portals,
+	// portal_player.cpp's BumpWeapon). A portal gun goes whatever it brings: one owns a portal gun once (the one where each chamber starts)
+	limen::Object* own = nullptr;
+	for ( auto* other : limen::inventory::items( holder ) ) if ( !own && other != &item && other->hasComponent<State>() && limen::ItemBehavior::kindOf( *other ) == kind ) own = other;
+	if ( own ) {
+		auto& mine = own->getComponent<State>();
+		bool gained = false, portals = false;
+		for ( uint32_t which = 0; which < 2; ++which ) {
+			auto& had = which ? mine.secondary : mine.primary;
+			const auto& brought = which ? m.secondary : m.primary;
+			portals = portals || brought.kind == Kind::PORTAL || had.kind == Kind::PORTAL;
+			if ( had.kind == Kind::NONE && brought.kind != Kind::NONE ) { had = brought; gained = true; }
+		}
+		if ( gained || portals ) {
+			limen::inventory::taken( item, holder );
+			item.queueDeletion();
+			::told( holder, *own );
+			own->wake();
+			return 1;
+		}
+	}
 	// another of its kind: its clips' rounds (full, as it was made) and what it brings given as ammo, as much as fits; none taken leaves it
 	uint32_t took = 0;
 	for ( uint32_t which = 0; which < 2; ++which ) {
@@ -444,6 +522,13 @@ bool limen::weapon::switchAmmo( limen::Object& weapon ) {
 	return false;
 }
 bool limen::weapon::is( limen::Object& weapon ) { return weapon.hasComponent<State>(); }
+bool limen::weapon::portal( limen::Object& weapon, uint32_t which ) { return weapon.hasComponent<State>() && ::fireOf( weapon.getComponent<State>(), which ? 1 : 0 ).kind == Kind::PORTAL; }
+bool limen::weapon::placeable( limen::Object& weapon, uint32_t which ) {
+	if ( !limen::weapon::portal( weapon, which ) ) return false;
+	auto* holder = ::holderOf( weapon );
+	if ( !holder ) return false;
+	return ::aim( *holder, ::eyeOf( *holder ), ::fireOf( weapon.getComponent<State>(), which ? 1 : 0 ), which ? 1 : 0 ).fitted;
+}
 float limen::weapon::charged( limen::Object& weapon ) {
 	if ( !weapon.hasComponent<State>() ) return -1.0f;
 	const auto& m = weapon.getComponent<State>();
@@ -639,7 +724,9 @@ const limen::property::Table& limen::WeaponBehavior::State::properties() {
 		LIMEN_PROPERTY( TRIGGER.charge.animation, "weapon." NAME ".charge.animation", "its view's animation as it charges" ), \
 		LIMEN_PROPERTY( TRIGGER.decals, "weapon." NAME ".decals", "a hit's mark on what does not move, pictures by surface (`default` any other's)" ).file(), \
 		LIMEN_PROPERTY( TRIGGER.decal, "weapon." NAME ".decal", "a mark's size, metres across" ).min( 0 ), \
-		LIMEN_PROPERTY( TRIGGER.tracer, "weapon." NAME ".tracer", "a bullet's streak from the muzzle, a picture; none: none" ).file(), \
+		LIMEN_PROPERTY( TRIGGER.tracer, "weapon." NAME ".tracer", "a bullet's streak from the muzzle, a picture (a portal's shot: what flies); none: none" ).file(), \
+		LIMEN_PROPERTY( TRIGGER.tint, "weapon." NAME ".tint", "its tracer's colour" ), \
+		LIMEN_PROPERTY( TRIGGER.fizzle, "weapon." NAME ".fizzle", "a portal's: an effect where its shot fits none" ), \
 		LIMEN_PROPERTY( TRIGGER.tracers, "weapon." NAME ".tracers", "every how many bullets has a streak" ).min( 0 ), \
 		LIMEN_PROPERTY( TRIGGER.tracerWidth, "weapon." NAME ".tracer width", "its streak's width, metres" ).min( 0 )
 	static const auto table = limen::property::table<Self>( "weapon", {

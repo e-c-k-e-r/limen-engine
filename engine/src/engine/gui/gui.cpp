@@ -6,6 +6,8 @@
 #include <limen/utils/time/time.h>
 #include <limen/utils/io/console.h>
 #include <limen/utils/io/file.h>
+#include <limen/utils/string/ext.h>
+#include <limen/engine/asset/asset.h>
 #include <limen/engine/ext.h>
 
 #include <algorithm>
@@ -224,7 +226,23 @@ namespace {
 		else if ( !p.tried ) {
 			p.tried = true;
 			pod::Image image;
-			if ( limen::image::open( image, limen::io::resolveURI( filename ), false ) ) {
+			// what the image library reads, else an importer's reader (a game's VTF): its first frame
+			const auto extension = limen::string::lowercase( limen::io::extension( filename ) );
+			const bool common = extension == "png" || extension == "jpg" || extension == "jpeg" || extension == "tga" || extension == "bmp" || extension == "hdr" || extension == "gif" || extension == "psd" || extension == "dtex";
+			bool read = common && limen::image::open( image, limen::io::resolveURI( filename ), false );
+			if ( !common ) {
+				auto payload = limen::asset::resolvePart( filename );
+				payload.type = limen::asset::Type::IMAGE;
+				const auto loaded = limen::asset::load( payload );
+				if ( !loaded.empty() && limen::asset::has( loaded ) ) {
+					image = limen::asset::get<pod::Image>( loaded );
+					const size_t bytes = (size_t) image.size.x * image.size.y * ( image.bpp / 8 );
+					if ( image.layers > 1 && bytes > 0 && image.pixels.size() >= bytes ) { image.pixels.resize( bytes ); image.layers = 1; }
+					read = image.size.x > 0 && image.size.y > 0 && bytes > 0 && !image.pixels.empty();
+					limen::asset::remove( loaded );
+				}
+			}
+			if ( read ) {
 				p.texture = limen::renderer::createTexture( image );
 				const auto d = image.size;
 				p.size = { (float) d.x, (float) d.y };

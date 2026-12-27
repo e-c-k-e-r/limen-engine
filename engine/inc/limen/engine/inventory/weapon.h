@@ -29,5 +29,8 @@ namespace limen {
 		bool LIMEN_API charge( limen::Object& weapon, float share = 1.0f );
 		// how full its charge is, 0 to 1; -1 it has none
 		float LIMEN_API charged( limen::Object& weapon );
+		// a trigger places portals; and its portal would be put where its holder aims now (its quick info's brackets)
+		bool LIMEN_API portal( limen::Object& weapon, uint32_t which = PRIMARY );
+		bool LIMEN_API placeable( limen::Object& weapon, uint32_t which = PRIMARY );
 	}
 }

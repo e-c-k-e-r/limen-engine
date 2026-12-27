@@ -24,6 +24,7 @@ limen::stl::unordered_map<limen::stl::string, limen::stl::string> ext::lua::modu
 #include <limen/utils/string/io.h>
 #include <limen/utils/string/ext.h>
 #include <limen/utils/window/window.h>
+#include <limen/engine/gui/gui.h>
 #include <limen/utils/io/inputs.h>
 #include <limen/utils/io/fmt.h>
 #include <limen/utils/io/vfs.h>
@@ -291,6 +292,10 @@ namespace binds {
 		}
 	}
 	// a weapon's triggers, 1 and 2 as Lua counts; its clip (-1 none) and its holder's ammo for it
+	namespace window {
+		// the screen's size, in the Gui's pixels
+		pod::Vector2f screen() { return limen::gui::screen(); }
+	}
 	namespace weapon {
 		void trigger( limen::Object& weapon, uint32_t which, bool down ) { limen::weapon::trigger( weapon, which > 1 ? 1 : 0, down ); }
 		bool reload( limen::Object& weapon ) { return limen::weapon::reload( weapon ); }
@@ -302,6 +307,9 @@ namespace binds {
 		limen::stl::string ammoKind( limen::Object& weapon, sol::optional<uint32_t> which ) { return limen::weapon::ammoKind( weapon, which && *which > 1 ? 1 : 0 ); }
 		// an energy gun's charge, 0 to 1 (-1 none); filled by a share
 		float charged( limen::Object& weapon ) { return limen::weapon::charged( weapon ); }
+		// a trigger places portals; its portal would go where its holder aims
+		bool portal( limen::Object& weapon, sol::optional<uint32_t> which ) { return limen::weapon::portal( weapon, which && *which > 1 ? 1 : 0 ); }
+		bool placeable( limen::Object& weapon, sol::optional<uint32_t> which ) { return limen::weapon::placeable( weapon, which && *which > 1 ? 1 : 0 ); }
 	}
 	namespace entities {
 		limen::Object* get( const uint& uid ) { auto* found = limen::Entity::globalFindByUid( uid ); return found ? &found->as<limen::Object>() : NULL; } // nil when there is none
@@ -657,6 +665,7 @@ void ext::lua::initialize() {
 	{
 		auto window = state["window"].get_or_create<sol::table>();
 		ext::lua::native::set<&limen::Window::isKeyPressed>( window, "keyPressed" );
+		ext::lua::native::set<&::binds::window::screen>( window, "screen" );
 	}
 	// the binds: an action held, the key pressed this frame, and keys captured from other readers, as a menu waiting to bind a key does;
 	// what is bound, the setting a bind is kept under, what a key or button is called (pad.south: "A"), the pads' binding set in use
@@ -760,6 +769,8 @@ void ext::lua::initialize() {
 		ext::lua::native::set<&::binds::weapon::switchAmmo>( weapon, "switchAmmo" );
 		ext::lua::native::set<&::binds::weapon::ammoKind>( weapon, "ammoKind" );
 		ext::lua::native::set<&::binds::weapon::charged>( weapon, "charged" );
+		ext::lua::native::set<&::binds::weapon::portal>( weapon, "portal" );
+		ext::lua::native::set<&::binds::weapon::placeable>( weapon, "placeable" );
 	}
 	// `inputs` table
 	{

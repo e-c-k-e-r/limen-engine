@@ -19,6 +19,18 @@ namespace limen {
 		EXT_BEHAVIOR_DEFINE_FUNCTIONS();
 		// a sound its view's clip plays as it plays: `at` seconds into it, a sound (a view model's event: the 357's reload)
 		struct LIMEN_API Cue { float at = 0.0f; limen::stl::string sound; static const limen::property::Table& properties(); };
+		// a piece of what is shown in the middle of the screen while it is in hand (the HUD's): a part of a picture (`uv`, 0 to 1) or a font's `text`,
+		// `size` the screen's height times, `at` from the middle in its own widths and heights (+y up), tinted; a portal gun's piece shown as its trigger
+		// `portal` (1, 2) may (`when` 1) or may not (2) put its portal where it aims, else always
+		struct LIMEN_API Reticle {
+			limen::stl::string image, font, text;
+			pod::Vector4f uv = { 0, 0, 1, 1 };
+			float size = 0.05f, aspect = 1.0f; // (its width over its height)
+			pod::Vector2f at = {};
+			pod::Vector4f color = { 1, 1, 1, 1 };
+			uint8_t portal = 0, when = 0;
+			static const limen::property::Table& properties();
+		};
 		LIMEN_BEHAVIOR_DEFINE_STATE(
 			limen::stl::string name; // as shown; its entity's when empty
 			uint32_t slot = 0; // 1 to 9: held in hand, chosen by that key; 0 never in hand (a key, loot)
@@ -36,6 +48,7 @@ namespace limen {
 			// `charge` of it (1 full: the one emptiest); used, it is one less, and none of it to do, not used (System Shock 2's hypos, kits, batteries)
 			struct { float heal = 0.0f; bool full = false; float charge = 0.0f; limen::stl::string sound; } use;
 			bool keep = false; // never let go (the player's tools): not dropped, not given on
+			limen::stl::vector<Reticle> crosshair; // its own in the middle of the screen while in hand; none: the HUD's
 			bool stowed = false; // in something from its start (Dark's contained): out of the world until what holds it takes it
 			// what it is in hand, seen from the player's eye (a view model): drawn over the world with its own field of view, its clips played as it is used
 			struct {
@@ -131,6 +144,8 @@ namespace limen {
 			limen::stl::string tracer; // a streak from the muzzle to where a bullet goes, a picture; none: none
 			uint32_t tracers = 1; // every how many bullets has one
 			float tracerWidth = 0.015f; // its width, metres (Source's: under an inch; the AR2's gunship tracer a hand's)
+			pod::Vector4f tint = { 1, 1, 1, 1 }; // a PORTAL shot's tracer's colour (it flies from the muzzle at `speed` and puts the portal as it gets there)
+			limen::stl::string fizzle; // PORTAL: an effect (limen::particles) where its shot fits no portal (Portal's portal_1_badsurface)
 		};
 		LIMEN_BEHAVIOR_DEFINE_TYPE();
 		EXT_BEHAVIOR_DEFINE_TRAITS();

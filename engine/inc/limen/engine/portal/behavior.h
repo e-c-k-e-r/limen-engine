@@ -40,6 +40,12 @@ namespace limen {
 			// (m/s) out of it while it faces up (within 45 degrees) at least this fast upwards: Portal 1's 50 units/s, 225 when in by one that
 			// faces up too, 300 for a character; out of it no faster than `fastest` (1000 units/s); 0: none
 			float rise = 1.27f, riseBetweenFloors = 5.715f, riseCharacter = 7.62f, fastest = 25.4f;
+			float opening = 0.25f; // seconds its frame takes to open out, and to close up where it was
+			// (m) opened by SetActivatedState, it is put on the surface behind it within this, facing out of it (Portal's fixed portals, set into
+			// their walls by prop_portal.cpp's InputSetActivatedState: 8 units); none there, on the one nearest its middle; 0: opened where it is
+			float settle = 0.0f;
+			struct { limen::stl::string open, close; } sounds; // as it opens; as it closes or leaves for another place (where it was)
+			struct { limen::stl::string open, close; } effects; // (limen::particles) likewise, where it is, where it was
 
 			// runtime state, not properties: its physics portal, its partner's (resolved), where it was last given to the physics
 			struct {
@@ -50,6 +56,10 @@ namespace limen {
 				pod::Vector3f position = {};
 				pod::Quaternion<> orientation = { 0, 0, 0, 1 };
 				size_t edge = 0; // its edge's emitter (an entity's uid)
+				bool shown = false; // open as it was last seen
+				double opened = -1.0; // since when it opens out; and since when it closes up where it was (`left`)
+				double closed = -1.0; pod::Transform<> left;
+				struct { bool due = false; double when = 0.0; pod::Vector3f at = {}; pod::Quaternion<> orientation = { 0, 0, 0, 1 }; size_t by = 0; } pending; // a place after a shot's flight (by: the gun's uid)
 			} run;
 
 			static const limen::property::Table& properties();
@@ -62,8 +72,9 @@ namespace limen {
 		uint32_t LIMEN_API idOf( limen::Entity& );
 		// the portal of a group that is the first or the second of its two, an open one first; none: NULL
 		limen::Object* LIMEN_API find( int32_t group, bool second );
-		// put where it is to be (the world's place and turn) and opened (a gun's placing)
-		void LIMEN_API place( limen::Object&, const pod::Vector3f& at, const pod::Quaternion<>& orientation );
+		// put where it is to be (the world's place and turn) and opened (a gun's placing), `after` seconds from now (its shot's flight); `by` a gun: its
+		// OnPlacedSuccessfully as it gets there
+		void LIMEN_API place( limen::Object&, const pod::Vector3f& at, const pod::Quaternion<>& orientation, float after = 0.0f, size_t by = 0 );
 	}
 
 	// a field what carries a portal gun passes without its portals (they close), and nothing loose passes whole (it is taken out): Portal's emancipation grid
@@ -118,11 +129,16 @@ namespace limen {
 	namespace portal {
 		// a point no portal may cover (in an active NoPortal volume)
 		bool LIMEN_API refused( const pod::Vector3f& point );
+		// whether a portal's shot from `from` to `to` meets an enabled cleanser's bounds on the way, where first (Portal's TraceFirePortal: an
+		// emancipation grill stops the shot, PORTAL_FIZZLE_CLEANSER)
+		bool LIMEN_API cleansed( const pod::Vector3f& from, const pod::Vector3f& to, pod::Vector3f* at = nullptr );
 		// the open portals' frames this frame, as world sprites (limen::renderer::WorldSprite::ramp's); an unpaired one's hole filled (its static)
 		void LIMEN_API frames( limen::stl::vector<limen::renderer::WorldSprite>& out );
 		// a group's portals closed (a cleanser's fizzle); false: none was open
 		bool LIMEN_API close( int32_t group );
 		// a portal may be put on what a ray met there (its body and feature): what is still, of a material that takes them (not NO_PORTAL)
 		bool LIMEN_API takes( const pod::PhysicsBody&, uint32_t feature );
+		// a portal's turn on a surface: +z out along `normal`, +y as near `up` as it can be on it
+		pod::Quaternion<> LIMEN_API frame( const pod::Vector3f& normal, const pod::Vector3f& up );
 	}
 }

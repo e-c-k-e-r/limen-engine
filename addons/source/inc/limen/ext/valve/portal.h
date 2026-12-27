@@ -15,6 +15,9 @@ namespace ext {
 			constexpr float LIFT_MASS = 85.0f;
 			// false: none of Portal's
 			bool describeClass( limen::graph::ImportContext& import, const pod::Node& node, Entity& keys, const pod::AABB* bounds, limen::description::Builder& b, int flags );
+			// weapon_portalgun's own over describeItem's: its shots fly as Portal's (3000 units a second, the portal put as one gets there), fizzle where
+			// none fits, its quick info's brackets; a map's CanFirePortal1 (on unless 0) and CanFirePortal2 (off unless 1), else both
+			void describeGun( limen::description::Builder&, const Entity* keys );
 		}
 	}
 }

@@ -13,6 +13,7 @@
 #include <limen/engine/inventory/inventory.h>
 #include <limen/engine/particles/behavior.h>
 #include <limen/engine/effect/effect.h>
+#include <limen/engine/sound/sound.h>
 #include <limen/ext/json/json.h>
 
 #include <algorithm>
@@ -29,11 +30,21 @@ LIMEN_BEHAVIOR_TRAITS_CPP(limen::CleanserBehavior, ticks = false, renders = fals
 #define this (&self)
 
 namespace {
+	// it opens or closes where it is: its sound and effect there (out of the surface it is on)
+	void announce( limen::Object& self, bool open, const pod::Transform<>& at ) {
+		const auto& m = self.getComponent<limen::PortalBehavior::State>();
+		const auto& sound = open ? m.sounds.open : m.sounds.close;
+		const auto& effect = open ? m.effects.open : m.effects.close;
+		if ( !sound.empty() ) limen::sound::playAt( at.position, sound );
+		if ( !effect.empty() ) limen::particles::play( effect, at.position + limen::quaternion::rotate( at.orientation, pod::Vector3f{ 0, 0, 0.01f } ), at.orientation );
+	}
+}
+namespace {
 	using State = limen::PortalBehavior::State;
 	using Kind = limen::io::Kind;
 
 	// the portals there are (by group they find each other), and where none may be put
-	limen::stl::vector<limen::Object*> portals, noPortals, detectors;
+	limen::stl::vector<limen::Object*> portals, noPortals, detectors, cleansers;
 	limen::Object* partnerOf( limen::Object& self );
 	// a portal's opening (its rectangle, flat) meets a detector's box
 	bool meets( limen::Object& portal, limen::Object& detector ) {
@@ -144,6 +155,42 @@ namespace {
 		}
 	}
 
+	// the surface it was set into (`settle`): behind it, a ray from a unit before it to `settle` behind; else the nearest to its middle of those
+	// along its other axes, rays in to its middle from `settle` out. Its place on it and its turn out of it, its up kept as near as it can be.
+	// (Portal's own, with nothing behind, faces its map's +x: the way its walls face where a fixed one was put on its wall turned wrong)
+	bool settled( limen::Object& self, pod::Vector3f& at, pod::Quaternion<>& orientation ) {
+		const float reach = self.getComponent<State>().settle;
+		if ( reach <= 0.0f ) return false;
+		const auto placed = limen::transform::flatten( self.getComponent<pod::Transform<>>() );
+		const auto axes = limen::transform::axes( placed );
+		auto& world = limen::physics::getWorld();
+		constexpr float HAIR = 0.0254f;
+		const auto meets = [&]( const pod::Vector3f& from, const pod::Vector3f& way, float length, pod::Vector3f& point, pod::Vector3f& normal ) {
+			pod::Ray ray; ray.origin = from; ray.direction = way;
+			const auto query = limen::physics::rayCast( ray, world, NULL, length );
+			if ( !query.hit || !query.body || query.body->inverseMass != 0.0f ) return false;
+			normal = limen::vector::normalize( query.contact.normal );
+			if ( limen::vector::dot( normal, way ) > 0.0f ) return false; // (its back: from within what it is of)
+			point = query.contact.point;
+			return true;
+		};
+		pod::Vector3f point = {}, normal = {};
+		bool found = meets( placed.position + axes.forward * HAIR, -axes.forward, reach + HAIR, point, normal );
+		if ( !found ) {
+			float nearest = reach + HAIR;
+			for ( const auto& way : { axes.right, -axes.right, axes.up, -axes.up, axes.forward } ) {
+				pod::Vector3f p, n;
+				if ( !meets( placed.position + way * reach, -way, reach + HAIR, p, n ) ) continue;
+				const float off = limen::vector::norm( p - placed.position );
+				if ( off < nearest ) { nearest = off; point = p; normal = n; found = true; }
+			}
+		}
+		if ( !found ) return false;
+		at = point;
+		orientation = limen::portal::frame( normal, axes.up );
+		return true;
+	}
+
 	void changed( limen::Entity& entity, const limen::property::Property& ) {
 		if ( entity.hasComponent<State>() && entity.getComponent<State>().run.placed ) limen::PortalBehavior::update( entity.as<limen::Object>() );
 	}
@@ -152,6 +199,7 @@ namespace {
 
 void limen::PortalBehavior::update( limen::Object& self ) {
 	if ( !this->hasComponent<State>() ) return;
+	self.wake(); // (its tick hears and shows it open or close)
 	::push( self );
 	if ( auto* partner = ::partnerOf( self ) ) ::push( *partner );
 	// (its group's find their partners again: one opened or closed)
@@ -169,8 +217,23 @@ limen::Object* limen::PortalBehavior::find( int32_t group, bool second ) {
 	}
 	return closed;
 }
-void limen::PortalBehavior::place( limen::Object& self, const pod::Vector3f& at, const pod::Quaternion<>& orientation ) {
+void limen::PortalBehavior::place( limen::Object& self, const pod::Vector3f& at, const pod::Quaternion<>& orientation, float after, size_t by ) {
+	auto& m = this->getComponent<State>();
+	if ( after > 0.0f ) {
+		m.run.pending = { .due = true, .when = limen::time::simulation::current + after, .at = at, .orientation = orientation, .by = by };
+		limen::io::Message arrive; arrive.input = "Arrive"; arrive.caller = self.uid();
+		limen::io::input( self, arrive, after );
+		return;
+	}
+	m.run.pending.due = false;
+	// it leaves where it was open: it closes up there as it opens here
 	auto& transform = this->getComponent<pod::Transform<>>();
+	if ( m.open && m.run.shown ) {
+		m.run.left = limen::transform::flatten( transform );
+		m.run.closed = limen::time::simulation::current;
+		::announce( self, false, m.run.left );
+		m.run.shown = false; // (it opens again: heard and seen opening)
+	}
 	if ( transform.reference ) {
 		const auto parent = limen::transform::flatten( *transform.reference );
 		transform.position = limen::transform::applyInverse( parent, at );
@@ -182,12 +245,26 @@ void limen::PortalBehavior::place( limen::Object& self, const pod::Vector3f& at,
 	this->getComponent<State>().open = true;
 	limen::PortalBehavior::update( self );
 	::detect( self );
+	// (a gun's shot put it there: Portal's OnPlacedSuccessfully, by the gun)
+	if ( by ) limen::io::fire( self, "OnPlacedSuccessfully", {}, by );
 }
 bool limen::portal::takes( const pod::PhysicsBody& body, uint32_t feature ) {
 	if ( body.inverseMass != 0.0f || body.activity.kinematic ) return false;
 	const int32_t material = limen::graph::materialAt( body, feature );
 	if ( material < 0 ) return true;
 	return !( limen::graph::getMaterial( (size_t) material ).flags & pod::Material::Flags::NO_PORTAL );
+}
+pod::Quaternion<> limen::portal::frame( const pod::Vector3f& normal, const pod::Vector3f& up ) {
+	// a turn of +z onto the normal, then about it onto `up` (as it lies on the surface)
+	const pod::Vector3f z = { 0, 0, 1 };
+	const float facing = limen::vector::dot( z, normal );
+	const pod::Quaternion<> onto = facing < -0.9999f ? limen::quaternion::axisAngle( pod::Vector3f{ 0, 1, 0 }, 3.14159265f ) : facing > 0.9999f ? pod::Quaternion<>{ 0, 0, 0, 1 } : limen::quaternion::axisAngle( limen::vector::normalize( limen::vector::cross( z, normal ) ), std::acos( std::clamp( facing, -1.0f, 1.0f ) ) );
+	const auto on = up - normal * limen::vector::dot( up, normal );
+	if ( limen::vector::norm( on ) < 1.0e-3f ) return onto;
+	const auto turnedUp = limen::quaternion::rotate( onto, pod::Vector3f{ 0, 1, 0 } );
+	const auto wanted = limen::vector::normalize( on );
+	const float roll = std::atan2( limen::vector::dot( limen::vector::cross( turnedUp, wanted ), normal ), limen::vector::dot( turnedUp, wanted ) );
+	return limen::quaternion::multiply( limen::quaternion::axisAngle( normal, roll ), onto );
 }
 uint32_t limen::PortalBehavior::idOf( limen::Entity& entity ) {
 	return entity.hasComponent<State>() ? entity.getComponent<State>().run.id : 0;
@@ -209,8 +286,18 @@ void limen::PortalBehavior::initialize( limen::Object& self ) {
 	limen::io::declare( self, limen::io::Input{ "Close", Kind::NONE, "it is the surface it is on", [set]( limen::Entity& e, const limen::io::Message& ) { set( e, false ); } } );
 	limen::io::declare( self, limen::io::Input{ "Toggle", Kind::NONE, "open if closed, else closed", [set]( limen::Entity& e, const limen::io::Message& ) { set( e, !e.getComponent<State>().open ); } } );
 	// (Portal's names)
-	limen::io::declare( self, limen::io::Input{ "SetActivatedState", Kind::BOOL, "open (1) or closed (0)", [set]( limen::Entity& e, const limen::io::Message& msg ) { set( e, msg.parameter.boolean ); } } );
+	limen::io::declare( self, limen::io::Input{ "SetActivatedState", Kind::BOOL, "open (1), on the surface it is set into (`settle`), or closed (0)", [set]( limen::Entity& e, const limen::io::Message& msg ) {
+		auto& o = e.as<limen::Object>();
+		pod::Vector3f at; pod::Quaternion<> orientation;
+		if ( msg.parameter.boolean && ::settled( o, at, orientation ) ) limen::PortalBehavior::place( o, at, orientation );
+		else set( e, msg.parameter.boolean );
+	} } );
 	limen::io::declare( self, limen::io::Input{ "Fizzle", Kind::NONE, "closed", [set]( limen::Entity& e, const limen::io::Message& ) { set( e, false ); } } );
+	limen::io::declare( self, limen::io::Input{ "Arrive", Kind::NONE, "put where the gun's last shot of it went, as it gets there", []( limen::Entity& e, const limen::io::Message& ) {
+		auto& o = e.as<limen::Object>();
+		const auto pending = o.getComponent<State>().run.pending;
+		if ( pending.due ) limen::PortalBehavior::place( o, pending.at, pending.orientation, 0.0f, pending.by );
+	} } );
 	limen::io::declare( self, limen::io::Input{ "SetPartner", Kind::STRING, "the portal it leads to", []( limen::Entity& e, const limen::io::Message& msg ) {
 		auto& o = e.as<limen::Object>();
 		const auto was = ::partnerOf( o );
@@ -222,12 +309,22 @@ void limen::PortalBehavior::initialize( limen::Object& self ) {
 	limen::io::declare( self, limen::io::Output{ "OnPlayerTeleportFromMe", Kind::NONE, "the player went in" } );
 	limen::io::declare( self, limen::io::Output{ "OnEntityTeleportToMe", Kind::NONE, "something came out (by what it was)" } );
 	limen::io::declare( self, limen::io::Output{ "OnPlayerTeleportToMe", Kind::NONE, "the player came out" } );
+	limen::io::declare( self, limen::io::Output{ "OnPlacedSuccessfully", Kind::NONE, "a gun's shot put it where it went (by the gun)" } );
 	::portals.emplace_back( &self );
+	m.run.shown = m.open; // (one open as it starts was open all along: neither heard nor seen opening)
 	limen::PortalBehavior::update( self );
 }
 void limen::PortalBehavior::tick( limen::Object& self ) {
 	auto& m = this->getComponent<State>();
 	::told();
+	// opened or closed since: it opens out, or closes up where it is, heard and seen
+	if ( m.open != m.run.shown ) {
+		const auto at = limen::transform::flatten( this->getComponent<pod::Transform<>>() );
+		if ( m.open ) m.run.opened = limen::time::simulation::current;
+		else { m.run.closed = limen::time::simulation::current; m.run.left = at; }
+		::announce( self, m.open, at );
+		m.run.shown = m.open;
+	}
 	// moved (an editor, a script), or its partner came after it: told again
 	const auto placed = limen::transform::flatten( this->getComponent<pod::Transform<>>() );
 	const bool moved = placed.position != m.run.position || placed.orientation != m.run.orientation;
@@ -292,6 +389,12 @@ const limen::property::Table& limen::PortalBehavior::State::properties() {
 		LIMEN_PROPERTY( riseBetweenFloors, "portal.riseBetweenFloors", "as rise, in by one that faces up too (m/s)" ).min( 0 ),
 		LIMEN_PROPERTY( riseCharacter, "portal.riseCharacter", "as rise, for a character (m/s)" ).min( 0 ),
 		LIMEN_PROPERTY( fastest, "portal.fastest", "out of it no faster (m/s); 0: any" ).min( 0 ),
+		LIMEN_PROPERTY( opening, "portal.opening", "seconds its frame takes to open out and to close up" ).min( 0 ),
+		LIMEN_PROPERTY( settle, "portal.settle", "opened by SetActivatedState, put on the surface behind it within this (m); 0: where it is" ).min( 0 ),
+		LIMEN_PROPERTY( sounds.open, "portal.sounds.open", "heard as it opens" ),
+		LIMEN_PROPERTY( sounds.close, "portal.sounds.close", "heard as it closes or leaves for another place" ),
+		LIMEN_PROPERTY( effects.open, "portal.effects.open", "an effect where it opens" ),
+		LIMEN_PROPERTY( effects.close, "portal.effects.close", "an effect where it closes or leaves" ),
 	} );
 	return table;
 }
@@ -301,24 +404,32 @@ void limen::PortalBehavior::State::unpack( limen::Object& self, limen::record::R
 
 void limen::portal::frames( limen::stl::vector<limen::renderer::WorldSprite>& out ) {
 	const float time = (float) std::fmod( limen::time::simulation::current, 1000.0 );
+	const double now = limen::time::simulation::current;
 	for ( auto* portal : ::portals ) {
 		const auto& m = portal->getComponent<limen::PortalBehavior::State>();
-		if ( !m.open || ( m.ramp.empty() && m.color.w <= 0.0f ) ) continue;
+		if ( m.ramp.empty() && m.color.w <= 0.0f ) continue;
+		// open, opening out; and where it was, closing up (it closed, or left for another place)
+		const float open = m.open ? ( m.opening > 0.0f && m.run.opened >= 0.0 ? std::clamp( (float) ( ( now - m.run.opened ) / m.opening ), 0.0f, 1.0f ) : 1.0f ) : 0.0f;
+		const float closing = m.opening > 0.0f && m.run.closed >= 0.0 ? 1.0f - (float) ( ( now - m.run.closed ) / m.opening ) : 0.0f;
+		if ( !m.open && closing <= 0.0f ) continue;
 		const auto* noise = limen::effect::picture( m.noise.empty() ? "effect://noise" : m.noise );
 		const auto* ramp = limen::effect::picture( !m.ramp.empty() ? m.ramp : FMT_FORMAT( "effect://ramp/{},{},{}", m.color.x, m.color.y, m.color.z ) );
 		if ( !noise || !ramp ) continue;
-		const auto at = limen::transform::flatten( portal->getComponent<pod::Transform<>>() );
-		// its quad: the opening and the rim's outer border (Portal's 1.075), a centimetre out of the surface; corners from its bottom left round
-		const auto right = limen::quaternion::rotate( at.orientation, pod::Vector3f{ m.size.x * 0.5f * 1.075f, 0, 0 } );
-		const auto up = limen::quaternion::rotate( at.orientation, pod::Vector3f{ 0, m.size.y * 0.5f * 1.075f, 0 } );
-		const auto middle = at.position + limen::quaternion::rotate( at.orientation, pod::Vector3f{ 0, 0, 0.01f } );
 		auto* partner = ::partnerOf( *portal );
 		const bool paired = partner && partner->getComponent<limen::PortalBehavior::State>().open;
-		auto& sprite = out.emplace_back();
-		sprite.corners[0] = middle - right - up; sprite.corners[1] = middle - right + up; sprite.corners[2] = middle + right + up; sprite.corners[3] = middle + right - up;
-		sprite.texture = noise->frames.front();
-		sprite.ramp = ramp->frames.front();
-		sprite.color = { m.brightness * ( m.ramp.empty() ? m.color.w : 1.0f ), 1.0f, paired ? 0.0f : 1.0f, time };
+		// its quad: the opening and the rim's outer border (Portal's 1.075), a centimetre out of the surface; corners from its bottom left round
+		const auto frame = [&]( const pod::Transform<>& at, float openness, bool joined ) {
+			const auto right = limen::quaternion::rotate( at.orientation, pod::Vector3f{ m.size.x * 0.5f * 1.075f, 0, 0 } );
+			const auto up = limen::quaternion::rotate( at.orientation, pod::Vector3f{ 0, m.size.y * 0.5f * 1.075f, 0 } );
+			const auto middle = at.position + limen::quaternion::rotate( at.orientation, pod::Vector3f{ 0, 0, 0.01f } );
+			auto& sprite = out.emplace_back();
+			sprite.corners[0] = middle - right - up; sprite.corners[1] = middle - right + up; sprite.corners[2] = middle + right + up; sprite.corners[3] = middle + right - up;
+			sprite.texture = noise->frames.front();
+			sprite.ramp = ramp->frames.front();
+			sprite.color = { m.brightness * ( m.ramp.empty() ? m.color.w : 1.0f ), openness, joined ? 0.0f : 1.0f, time };
+		};
+		if ( m.open ) frame( limen::transform::flatten( portal->getComponent<pod::Transform<>>() ), open, paired );
+		if ( closing > 0.0f ) frame( m.run.left, closing, false );
 	}
 }
 
@@ -370,10 +481,11 @@ void limen::CleanserBehavior::initialize( limen::Object& self ) {
 	limen::io::declare( self, limen::io::Output{ "OnFizzle", Kind::NONE, "portals were closed (by who carried their gun)" } );
 	limen::io::declare( self, limen::io::Output{ "OnDissolve", Kind::NONE, "something was taken out (by what it was)" } );
 	limen::io::declare( self, limen::io::Output{ "OnDissolveBox", Kind::NONE, "and it was of its box's class" } );
+	::cleansers.emplace_back( &self );
 }
 void limen::CleanserBehavior::tick( limen::Object& self ) {}
 void limen::CleanserBehavior::render( limen::Object& self ) {}
-void limen::CleanserBehavior::destroy( limen::Object& self ) {}
+void limen::CleanserBehavior::destroy( limen::Object& self ) { ::cleansers.erase( std::remove( ::cleansers.begin(), ::cleansers.end(), &self ), ::cleansers.end() ); }
 #undef this
 
 const limen::property::Table& limen::CleanserBehavior::State::properties() {
@@ -387,6 +499,29 @@ const limen::property::Table& limen::CleanserBehavior::State::properties() {
 void limen::CleanserBehavior::State::pack( limen::Object& self, limen::record::Writer& writer ) {}
 void limen::CleanserBehavior::State::unpack( limen::Object& self, limen::record::Reader& reader ) {}
 
+bool limen::portal::cleansed( const pod::Vector3f& from, const pod::Vector3f& to, pod::Vector3f* at ) {
+	const pod::Vector3f way = to - from;
+	float nearest = 2.0f;
+	for ( auto* cleanser : ::cleansers ) {
+		if ( !cleanser->getComponent<limen::CleanserBehavior::State>().enabled || !cleanser->hasComponent<pod::PhysicsBody>() ) continue;
+		// (its bounds, as Portal's IntersectRayWithBox: where the way goes in, its start if it starts in them)
+		const auto& b = cleanser->getComponent<pod::PhysicsBody>().bounds;
+		float enter = 0.0f, leave = 1.0f;
+		bool crosses = true;
+		for ( int axis = 0; axis < 3 && crosses; ++axis ) {
+			if ( std::fabs( way[axis] ) < 1.0e-8f ) { crosses = from[axis] >= b.min[axis] && from[axis] <= b.max[axis]; continue; }
+			float t0 = ( b.min[axis] - from[axis] ) / way[axis], t1 = ( b.max[axis] - from[axis] ) / way[axis];
+			if ( t0 > t1 ) std::swap( t0, t1 );
+			enter = std::max( enter, t0 );
+			leave = std::min( leave, t1 );
+			crosses = enter <= leave;
+		}
+		if ( crosses && enter < nearest ) nearest = enter;
+	}
+	if ( nearest > 1.0f ) return false;
+	if ( at ) *at = from + way * nearest;
+	return true;
+}
 bool limen::portal::refused( const pod::Vector3f& point ) {
 	for ( auto* volume : ::noPortals ) {
 		if ( !volume->getComponent<limen::NoPortalBehavior::State>().active || !volume->hasComponent<pod::PhysicsBody>() ) continue;

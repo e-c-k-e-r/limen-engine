@@ -566,7 +566,7 @@ static limen::init::Registration valveImageLoaders( []{
 		if ( !ext::valve::loadVmt( vmt, payload.filename ) || vmt.text( "$basetexture" ).empty() ) return false;
 		const size_t at = limen::string::lowercase( payload.filename ).rfind( "materials/" );
 		const limen::stl::string root = at == limen::stl::string::npos ? "" : payload.filename.substr( 0, at );
-		return ext::valve::loadVtf( image, FMT_FORMAT( "{}materials/{}.vtf", root, vmt.text( "$basetexture" ) ) );
+		return ext::valve::loadVtf( image, FMT_FORMAT( "{}materials/{}.vtf", root, limen::string::replace( vmt.text( "$basetexture" ), "\\", "/" ) ) ); // (cable/cable's is cable\black)
 	} );
 }, []{ limen::asset::unregisterLoader( { "vtf", "vmt" }, TYPE_HASH( pod::Image ) ); } );
 #endif

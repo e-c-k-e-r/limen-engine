@@ -14,8 +14,47 @@ local function rounds( held, which )
 	if clip >= 0 then return clip .. " / " .. carried end
 	return carried > 0 and tostring( carried ) or ""
 end
+-- what is in hand shows its own crosshair in pieces (item.crosshair), else the HUD's: a portal gun's piece as its portal may or may not go where it aims
+local crosshair = ent:panel( "crosshair" )
+local root = ent:panel( "hud" )
+local reticle = { held = nil, pieces = {}, next = 0 }
+local function pieces( held )
+	if held == reticle.held then return end
+	for _, piece in ipairs( reticle.pieces ) do piece.panel:remove() end
+	reticle.pieces = {}
+	reticle.held = held
+	-- (the HUD's own stays in the middle unless a piece takes its place: one tied to no portal)
+	local parts = held and held:property( "item.crosshair" ) or nil
+	local replaced = false
+	for _, part in ipairs( parts or {} ) do if ( part.portal or 0 ) == 0 then replaced = true end end
+	crosshair:set( "visible", not replaced )
+	if not parts then return end
+	for _, part in ipairs( parts ) do
+		local at = part.at or { 0, 0 }
+		local text = part.text and part.text ~= ""
+		local definition = { kind = text and "label" or "image", align = "center", pivot = { 0.5 - at[1], 0.5 + at[2] }, height = string.format( "%.3f%%", ( part.size or 0.05 ) * 100 ),
+			aspect = part.aspect or 1, color = part.color or { 1, 1, 1, 1 }, control = true, mouse = false }
+		if text then definition.text = part.text definition.font = part.font definition.textAlign = "center" definition.textColor = part.color definition.textSize = ( part.size or 0.05 ) * window.screen().y
+		else definition.image = part.image definition.uv = part.uv end
+		table.insert( reticle.pieces, { panel = root:add( definition ), portal = part.portal or 0, when = part.when or 0 } )
+	end
+end
+-- a portal gun's pieces shown as its portals may be put where it aims, looked at ten times a second
+local function aimed()
+	local held = reticle.held
+	if not held or #reticle.pieces == 0 or time.current() < reticle.next then return end
+	reticle.next = time.current() + 0.1
+	local may = {}
+	for _, piece in ipairs( reticle.pieces ) do
+		if piece.portal > 0 and piece.when > 0 then
+			if may[piece.portal] == nil then may[piece.portal] = weapon.placeable( held, piece.portal ) end
+			piece.panel:set( "visible", ( piece.when == 1 ) == may[piece.portal] )
+		end
+	end
+end
 local function show()
 	local held = inventory.held( player )
+	pieces( held )
 	item:set( "text", held and inventory.name( held ) or "" )
 	local text = ""
 	if held and weapon.is( held ) then
@@ -28,6 +67,7 @@ end
 player:addHook( "inventory:Changed.%UID%", function( payload ) show() end )
 show()
 ent:bind( "tick", function( self )
+	aimed()
 	local h, a = player:property( "health.health" ), player:property( "health.armor" )
 	if h and h ~= shown.health then shown.health = h health:set( "text", "Health " .. math.ceil( h ) ) end
 	if a and a ~= shown.armor then shown.armor = a armor:set( "text", a > 0 and ( "Armor " .. math.ceil( a ) ) or "" ) end

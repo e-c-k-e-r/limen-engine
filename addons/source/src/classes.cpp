@@ -1017,7 +1017,10 @@ void ext::valve::describeEntity( limen::graph::ImportContext& import, int32_t in
 		b.set( "physics.category", "dynamic" );
 		keys.bodied = keys.holdable = true;
 		if ( classname == "item_item_crate" ) ext::valve::describeCrate( b, keys.text( "ItemClass" ), (uint32_t) std::max( 1.0, keys.number( "ItemCount", 1.0 ) ) );
-		else ext::valve::describeItem( b, classname );
+		else {
+			ext::valve::describeItem( b, classname );
+			if ( classname == "weapon_portalgun" ) ext::valve::portal::describeGun( b, &keys ); // (Portal's own over it)
+		}
 	}
 	// a wall charger: still, its model's body (ext::valve::describeCharger)
 	else if ( ext::valve::describesCharger( classname ) && node.mesh >= 0 ) {

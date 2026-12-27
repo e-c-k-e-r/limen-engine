@@ -4,6 +4,8 @@
 #if LIMEN_USE_VALVE
 #include <limen/ext/valve/portal.h>
 #include <limen/ext/valve/common.h>
+#include <limen/ext/valve/vtf.h>
+#include <limen/engine/inventory/behavior.h>
 #include <limen/utils/string/ext.h>
 
 namespace {
@@ -16,6 +18,21 @@ namespace {
 		b.set( "portal.ramp", limen::stl::string( second ? "valve://materials/models/portals/portal-orange-color.vtf" : "valve://materials/models/portals/portal-blue-color.vtf" ) );
 		b.set( "portal.brightness", 4.0f );
 		b.set( "portal.color", second ? pod::Vector4f{ 1.0f, 0.63f, 0.13f, 1.0f } : pod::Vector4f{ 0.25f, 0.63f, 1.0f, 1.0f } ); // (its orange, its blue: where its pictures are not)
+		// heard and seen as it opens and as it closes or leaves (prop_portal.cpp's Portal.open_blue / open_red, DoFizzleEffect's _success, _close)
+		b.set( "portal.sounds.open", limen::stl::string( second ? "script:Portal.open_red" : "script:Portal.open_blue" ) );
+		b.set( "portal.sounds.close", limen::stl::string( second ? "script:Portal.close_red" : "script:Portal.close_blue" ) );
+		b.set( "portal.effects.open", limen::stl::string( second ? "portal_2_success" : "portal_1_success" ) );
+		b.set( "portal.effects.close", limen::stl::string( second ? "portal_2_close" : "portal_1_close" ) );
+	}
+	// UTIL_Portal_Color's (portal_util_shared.cpp)
+	const pod::Vector4f BLUE = { 64 / 255.0f, 160 / 255.0f, 1.0f, 1.0f }, ORANGE = { 1.0f, 160 / 255.0f, 32 / 255.0f, 1.0f };
+	// a picture's part by its pixels (Source's hud texture rects), as 0 to 1; its width over its height
+	bool partOf( const limen::stl::string& file, float x, float y, float w, float h, pod::Vector4f& uv, float& aspect ) {
+		pod::Image image;
+		if ( !ext::valve::loadVtf( image, file ) || image.size.x == 0 || image.size.y == 0 ) return false;
+		uv = { x / image.size.x, y / image.size.y, ( x + w ) / image.size.x, ( y + h ) / image.size.y };
+		aspect = h > 0.0f ? w / h : 1.0f;
+		return true;
 	}
 }
 
@@ -34,6 +51,7 @@ bool ext::valve::portal::describeClass( limen::graph::ImportContext& import, con
 		b.set( "portal.group", (int32_t) keys.number( "LinkageGroupID", 0.0 ) );
 		b.set( "portal.second", second );
 		b.set( "portal.open", keys.number( "Activated", 0.0 ) != 0.0 );
+		b.set( "portal.settle", 8.0f * impl::sourceToMeters ); // (SetActivatedState's trace into its wall)
 		b.set( "portal.edge", limen::stl::string( second ? "portal_2_edge" : "portal_1_edge" ) ); // (its particles round it)
 		::framed( b, second );
 		b.behavior( "PortalBehavior" );
@@ -93,5 +111,45 @@ bool ext::valve::portal::describeClass( limen::graph::ImportContext& import, con
 		return true;
 	}
 	return false;
+}
+#endif
+
+#if LIMEN_USE_VALVE
+void ext::valve::portal::describeGun( Builder& b, const Entity* keys ) {
+	const bool first = !keys || keys->number( "CanFirePortal1", 1.0 ) != 0.0, second = !keys || keys->number( "CanFirePortal2", 0.0 ) != 0.0;
+	// its shots (weapon_portalgun.cpp's BLAST_SPEED, FirePortal's DoFizzleEffect, Portal.fizzle_invalid_surface)
+	for ( const bool orange : { false, true } ) {
+		const limen::stl::string name = orange ? "weapon.secondary." : "weapon.primary.";
+		if ( !( orange ? second : first ) ) { b.set( name + "kind", limen::stl::string( "none" ) ); continue; }
+		b.set( name + "speed", 3000.0f * impl::sourceToMeters );
+		b.set( name + "tracer", limen::stl::string( "effect://disk" ) );
+		b.set( name + "tracer width", 0.35f );
+		b.set( name + "tint", ( orange ? ORANGE : BLUE ) * pod::Vector4f{ 3, 3, 3, 1 } );
+		b.set( name + "fizzle", limen::stl::string( orange ? "portal_2_badsurface" : "portal_1_badsurface" ) );
+		b.set( name + "hitWorld", limen::stl::string( "script:Portal.fizzle_invalid_surface" ) );
+	}
+	// its quick info (hud_quickinfo.cpp): the brackets, the first's up left in its colour, the second's down right in its (the first's
+	// both when it fires that alone), whole where its portal may go, an outline where not, as a 640 by 480 HUD draws them (mod_textures.txt's rects)
+	// (its middle the HUD's own: qi_center is a picture Source adds over the screen, black where the Gui lays it over)
+	limen::stl::vector<limen::ItemBehavior::Reticle> crosshair;
+	constexpr const char* BRACKETS = "valve://materials/sprites/hud/portal_crosshairs.vtf";
+	const auto bracket = [&]( float x, bool right, bool valid, uint8_t portal, const pod::Vector4f& color ) {
+		limen::ItemBehavior::Reticle piece;
+		piece.image = BRACKETS;
+		if ( !::partOf( BRACKETS, x, 0, 44, 64, piece.uv, piece.aspect ) ) return;
+		piece.size = 64.0f / 480.0f;
+		piece.at = right ? pod::Vector2f{ 0.15f, -0.17f } : pod::Vector2f{ -0.14f, 0.17f };
+		piece.color = { color.x, color.y, color.z, 150 / 255.0f };
+		piece.portal = portal;
+		piece.when = valid ? 1 : 2;
+		crosshair.emplace_back( piece );
+	};
+	if ( first || second ) {
+		const uint8_t left = first ? 1 : 2, right = second ? 2 : 1;
+		const auto& leftColor = first ? BLUE : ORANGE, &rightColor = second ? ORANGE : BLUE;
+		bracket( 98, false, true, left, leftColor ); bracket( 2, false, false, left, leftColor );
+		bracket( 146, true, true, right, rightColor ); bracket( 50, true, false, right, rightColor );
+	}
+	if ( !crosshair.empty() ) b.set( "item.crosshair", crosshair );
 }
 #endif

@@ -5,6 +5,7 @@
 #include <limen/config.h>
 #if LIMEN_USE_VALVE
 #include <limen/ext/valve/items.h>
+#include <limen/ext/valve/portal.h>
 #include <limen/ext/valve/keyvalues.h>
 #include <limen/ext/valve/mdl.h>
 #include <limen/engine/damage/damage.h>
@@ -493,6 +494,7 @@ limen::stl::string ext::valve::itemDescription( const limen::stl::string& classn
 	b.set( "physics.type", "bounding box" ).set( "physics.mass", 1.0f ).set( "physics.model mass", true ).set( "physics.category", "dynamic" );
 	b.set( "graph.key", "valve://" + model );
 	ext::valve::describeItem( b, classname );
+	if ( classname == "weapon_portalgun" ) ext::valve::portal::describeGun( b, nullptr ); // (both its portals: Portal's own over it)
 	return ext::json::encode( limen::description::toJson( b.build() ) );
 }
 namespace {
