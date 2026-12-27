@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <limen/config.h>
 #include <limen/engine/description/description.h>
 #include "behavior.h"
@@ -126,6 +127,12 @@ void limen::BakingBehavior::tick( limen::Object& self ) {
 	for ( size_t i = 0; i < metadata.max.layers; ++i ) images.emplace_back( limen::renderer::bakedLayer( metadata.bake, i ) );
 	limen::renderer::destroyBake( metadata.bake );
 	metadata.bake = 0;
+	// a page the renderer could not read back (no memory for its copy) is not written: nothing over a bake there was, nothing made of nothing
+	const size_t read = (size_t) std::count_if( images.begin(), images.end(), []( const pod::Image& image ) { return !image.pixels.empty() && image.size.x > 0 && image.size.y > 0; } );
+	if ( read < images.size() ) {
+		LIMEN_MSG_ERROR( "lightmap baking: {} of {} pages of {} could not be read back; none is written", images.size() - read, images.size(), metadata.output );
+		images.clear();
+	}
 	// fill texels between charts and past slanted edges from their neighbours, `baking.dilate` texels out
 	for ( auto& image : images ) limen::lightmap::dilate( image, metadata.dilate );
 
@@ -133,7 +140,7 @@ void limen::BakingBehavior::tick( limen::Object& self ) {
 	// before the images are written: the Dreamcast conversion modifies them
 	limen::scene::current().process( [&]( limen::Entity* entity ) {
 		if ( !limen::graph::instanceOf( std::as_const( *entity ) ) ) return;
-		if ( limen::io::resolveURI( limen::graph::lightmapsOf( *entity ), limen::io::directory( limen::graph::fileOf( *entity ) ) ) == metadata.output ) limen::graph::bakeAmbient( *entity, images );
+		if ( !images.empty() && limen::io::resolveURI( limen::graph::lightmapsOf( *entity ), limen::io::directory( limen::graph::fileOf( *entity ) ) ) == metadata.output ) limen::graph::bakeAmbient( *entity, images );
 	});
 
 #if LIMEN_BAKER_SAVE_MULTITHREAD

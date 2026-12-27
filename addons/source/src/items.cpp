@@ -535,7 +535,7 @@ limen::stl::string ext::valve::itemDescription( const limen::stl::string& classn
 	Builder b;
 	b.name( classname ).prefab( "ent://model.json" ).asset( "valve://" + model );
 	b.set( "physics.type", "bounding box" ).set( "physics.mass", 1.0f ).set( "physics.model mass", true ).set( "physics.category", "dynamic" );
-	b.set( "graph.key", "valve://" + model );
+	b.set( "graph.key", "valve://" + model ).set( "graph.baking.enabled", false ); // (lit by the map's probes, as its models are: never baked)
 	ext::valve::describeItem( b, classname );
 	if ( classname == "weapon_portalgun" ) ext::valve::portal::describeGun( b, nullptr ); // (both its portals: Portal's own over it)
 	return ext::json::encode( limen::description::toJson( b.build() ) );
