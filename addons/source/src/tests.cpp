@@ -1310,8 +1310,10 @@ TEST(SourceClass_TheRestOfAnEntitysDescriptionIsWrittenAtImport, {
 	EXPECT_TRUE( descriptionOf( crate )["holdable"].as<bool>( false ) );
 	EXPECT_NEAR( descriptionOf( table )["physics"]["mass"].as<float>( 0.0f ), 100.0f, 0.0f );
 	EXPECT_FALSE( descriptionOf( table )["holdable"].as<bool>( true ) ); // (heavier than one is held)
-	EXPECT_EQ( descriptionOf( still )["physics"]["category"].as<limen::stl::string>( "" ), limen::stl::string( "static" ) );
-	EXPECT_FALSE( descriptionOf( still )["holdable"].as<bool>( true ) );
+	// motion disabled: its mass kept, held still until EnableMotion (the player's use takes nothing held still)
+	EXPECT_EQ( descriptionOf( still )["physics"]["category"].as<limen::stl::string>( "" ), limen::stl::string( "dynamic" ) );
+	EXPECT_NEAR( descriptionOf( still )["physics"]["mass"].as<float>( 0.0f ), 20.0f, 0.0f );
+	EXPECT_TRUE( descriptionOf( still )["physics"]["still"].as<bool>( false ) );
 	EXPECT_NEAR( descriptionOf( sky )["physics"]["mass"].as<float>( 1.0f ), 0.0f, 0.0f );
 	EXPECT_TRUE( descriptionOf( sky )["sky"].as<bool>( false ) );
 	EXPECT_EQ( descriptionOf( stand )["physics"]["type"].as<limen::stl::string>( "" ), limen::stl::string( "mesh" ) );
@@ -1458,6 +1460,49 @@ TEST(SourceParent_AnEntityUnderItselfByItsParentnameStaysUnderTheMap, {
 	for ( int32_t index = 0; index < (int32_t) import.model->nodes.size(); ++index ) if ( auto* entity = limen::graph::entityOf( root, index ) ) spawned.emplace_back( entity );
 	for ( auto* entity : spawned ) if ( entity->hasParent() ) entity->getParent().removeChild( *entity );
 	for ( auto* entity : spawned ) delete entity;
+})
+// a template's entities placed about it where they are in the map, one under another of its own as well, each with its parent's name; its trigger
+// made again, a drawn brush entity with its brush model as a graph of its own read from the map (`test SourceTemplate`)
+TEST(SourceTemplate_ItsEntitiesAreWhereTheMapHasThemWithTheirParentsAndBrushes, {
+	limen::graph::ImportContext import;
+	limen::graph::ownModel( import ).uri = "valve://maps/zz.bsp";
+	limen::stl::vector<ext::valve::Entity> keyed;
+	limen::stl::unordered_map<int32_t, limen::stl::string> parentnames;
+	limen::stl::unordered_map<limen::stl::string, size_t> targets;
+	const auto add = [&]( const char* keys, float x, float y ) -> int32_t {
+		auto& model = limen::graph::ownModel( import );
+		const int32_t index = (int32_t) model.nodes.size();
+		model.nodes.emplace_back();
+		model.root.children.emplace_back( index );
+		keyed.emplace_back( ::keysOf( keys ) );
+		limen::graph::builderOf( import, index ).name( keyed.back().text( "classname" ) ).position( pod::Vector3f{ x, y, 0 } );
+		targets[keyed.back().text( "targetname" )] = (size_t) index;
+		if ( !keyed.back().text( "parentname" ).empty() ) parentnames[index] = keyed.back().text( "parentname" );
+		return index;
+	};
+	const auto made = add( R"({ "classname": "point_template", "targetname": "maker", "Template01": "ball", "Template02": "housing", "Template03": "trap", "Template04": "door" })", 100, 0 );
+	add( R"({ "classname": "info_target", "targetname": "ball", "parentname": "housing" })", 101, 2 );
+	add( R"({ "classname": "info_target", "targetname": "housing" })", 101, 0 );
+	add( R"({ "classname": "trigger_multiple", "targetname": "trap", "model": "*1" })", 102, 0 );
+	const auto door = add( R"({ "classname": "func_brush", "targetname": "door", "model": "*3" })", 103, 0 );
+	limen::graph::ownModel( import ).nodes[door].mesh = 0;
+	ext::valve::parentEntities( import, parentnames, targets, {} );
+	ext::valve::gatherTemplates( import, keyed );
+	const auto view = ::viewOf( limen::graph::builderOf( import, import.model->nodes[made] ).draft() );
+	const auto& entities = view["template"]["entities"];
+	const auto& parents = view["template"]["parents"];
+	EXPECT_EQ( entities.size(), (size_t) 4 );
+	EXPECT_EQ( parents.size(), (size_t) 4 );
+	if ( entities.size() != 4 || parents.size() != 4 ) return;
+	// the ball where the map has it, about the template, though it is under its housing in the map
+	EXPECT_NEAR( entities[0]["transform"]["position"][0].as<float>( 0.0f ), 1.0f, 1.0e-5f );
+	EXPECT_NEAR( entities[0]["transform"]["position"][1].as<float>( 0.0f ), 2.0f, 1.0e-5f );
+	EXPECT_EQ( parents[0].as<limen::stl::string>( "" ), limen::stl::string( "housing" ) );
+	EXPECT_EQ( parents[1].as<limen::stl::string>( "x" ), limen::stl::string( "" ) );
+	// the trigger made again as it is; the drawn brush with its brush model of the map
+	EXPECT_NEAR( entities[2]["transform"]["position"][0].as<float>( 0.0f ), 2.0f, 1.0e-5f );
+	EXPECT_EQ( entities[3]["metadata"]["graph"]["valve"]["brush"].as<int>( 0 ), 3 );
+	EXPECT_EQ( entities[3]["metadata"]["graph"]["key"].as<limen::stl::string>( "" ), limen::stl::string( "valve://maps/zz.bsp#brush3" ) );
 })
 // a vmt's proxies: an AnimatedTexture over $basetexture plays its VTF's frames as images of their own at its rate, a TextureScroll over its transform scrolls it;
 // one over another texture is not its

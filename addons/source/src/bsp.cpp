@@ -381,6 +381,11 @@ namespace impl {
 
 		limen::stl::unordered_set<int32_t> skyboxFaces;
 		limen::stl::vector<int32_t> modelToMesh;
+		// brush models an env_texturetoggle names: their faces' materials copies of their own, `<material>|toggle:<name>`, so their frames are its
+		limen::stl::unordered_map<int32_t, limen::stl::string> toggled;
+		limen::stl::unordered_map<int32_t, limen::stl::string> toggledOverlays; // overlay id -> the name its info_overlay_accessor gives it, a toggle's target
+		limen::stl::unordered_map<size_t, uint32_t> overlayMaterials; // a toggled overlay's (by its place in the lump) material: its toggle's copy
+		int32_t compiling = -1; // the brush model readModels is on
 		limen::stl::vector<int32_t> texdataToMaterial;
 		limen::stl::vector<int32_t> cubemapIDs; // by cubemap of the lump, -1 for one whose image is not there
 
@@ -929,8 +934,15 @@ namespace impl {
 	#endif
 	}
 
-	void readMaterials( limen::graph::ImportContext& import, limen::graph::Resources& resources, impl::BspContext& context ) {
+	// each texdata's material; `only` those of a model's faces
+	void readMaterials( limen::graph::ImportContext& import, limen::graph::Resources& resources, impl::BspContext& context, int32_t only = -1 ) {
+		limen::stl::unordered_set<int32_t> used;
+		if ( 0 <= only && only < (int32_t) context.models.size() ) for ( int32_t i = 0; i < context.models[only].numfaces; ++i ) {
+			const int32_t texinfo = context.faces[context.models[only].firstface + i].texinfo;
+			if ( 0 <= texinfo && texinfo < (int32_t) context.texinfos.size() ) used.emplace( context.texinfos[texinfo].texData );
+		}
 		for ( int32_t texDataID = 0; texDataID < context.texdatas.size(); ++texDataID ) {
+			if ( only >= 0 && !used.count( texDataID ) ) continue;
 			const auto& data = context.texdatas[texDataID];
 			limen::stl::string matName = "missing_texture";
 
@@ -1324,6 +1336,113 @@ namespace impl {
 		}
 	}
 
+	constexpr const char* TOGGLED = "|toggle:"; // a toggled brush's materials' and textures' suffix, before its name
+	// the brush models each env_texturetoggle's target names (by its name: every brush of that name is toggled together)
+	void findToggled( impl::BspContext& context ) {
+		limen::stl::unordered_set<limen::stl::string> targets;
+		for ( const auto& entity : context.nodeEntities ) if ( entity.text( "classname" ) == "env_texturetoggle" && !entity.text( "target" ).empty() ) targets.insert( limen::string::lowercase( entity.text( "target" ) ) );
+		if ( targets.empty() ) return;
+		for ( const auto& entity : context.nodeEntities ) {
+			const auto name = limen::string::lowercase( entity.text( "targetname" ) ), model = entity.text( "model" );
+			if ( name.empty() || !targets.count( name ) ) continue;
+			// an overlay is toggled by the name its accessor gives it (Portal's floor lines to a door)
+			if ( limen::string::lowercase( entity.text( "classname" ) ) == "info_overlay_accessor" && entity.has( "OverlayID" ) ) context.toggledOverlays[(int32_t) entity.number( "OverlayID", -1.0 )] = name;
+			else if ( model.starts_with( "*" ) ) context.toggled[std::atoi( model.c_str() + 1 )] = name;
+		}
+	}
+	uint32_t toggledMaterial( limen::graph::ImportContext& import, limen::graph::Resources& resources, uint32_t matID, const limen::stl::string& name );
+	// a toggled overlay's material: a copy of its own for its toggle (toggledMaterial), as a toggled brush's; before the materials' images are read
+	void toggleOverlays( limen::graph::ImportContext& import, limen::graph::Resources& resources, impl::BspContext& context ) {
+		for ( size_t i = 0; i < context.overlays.size(); ++i ) {
+			const auto& overlay = context.overlays[i];
+			const auto found = context.toggledOverlays.find( overlay.id );
+			if ( found == context.toggledOverlays.end() || overlay.texinfo < 0 || overlay.texinfo >= (int32_t) context.texinfos.size() ) continue;
+			const int32_t texData = context.texinfos[overlay.texinfo].texData;
+			if ( texData < 0 || texData >= (int32_t) context.texdataToMaterial.size() || context.texdataToMaterial[texData] < 0 ) continue;
+			context.overlayMaterials[i] = impl::toggledMaterial( import, resources, (uint32_t) context.texdataToMaterial[texData], found->second );
+		}
+	}
+	// what frames each texture toggle and material control shows: a toggle its target's own textures (toggledMaterials), a control its material's
+	void describeTextureFrames( limen::graph::ImportContext& import, impl::BspContext& context ) {
+		const auto& model = limen::graph::ownModel( import );
+		const auto& animated = limen::graph::builderOf( import ).draft();
+		limen::stl::vector<limen::graph::TextureAnimation> animations;
+		limen::description::read( { &animated }, "textures.animated", animations );
+		const auto framed = [&]( const limen::stl::string& texture ) { return std::any_of( animations.begin(), animations.end(), [&]( const auto& a ) { return a.texture == texture && a.frames.size() > 1; } ); };
+		for ( size_t i = 0; i < context.nodeEntities.size() && i < import.model->nodes.size(); ++i ) {
+			const auto& entity = context.nodeEntities[i];
+			const auto classname = entity.text( "classname" );
+			limen::stl::vector<limen::stl::string> textures;
+			if ( classname == "env_texturetoggle" ) {
+				const auto target = limen::string::lowercase( entity.text( "target" ) );
+				const auto suffix = limen::stl::string( TOGGLED ) + target;
+				for ( const auto& texture : model.textures ) if ( texture.ends_with( suffix ) && framed( texture ) ) textures.emplace_back( texture );
+				// one on from its last is its first, as Source's ToggleTexture has it unless its material says `toggleShouldWrap` 0 (Portal's say
+				// `toggleTextureShouldWrap`, which it does not read: its clock's countdown goes round)
+				bool wrap = true;
+				for ( const auto& [ modelID, name ] : context.toggled ) {
+					if ( name != target || modelID < 0 || modelID >= (int) context.models.size() ) continue;
+					const auto& brush = context.models[modelID];
+					for ( int f = 0; f < brush.numfaces; ++f ) {
+						const auto& face = context.faces[brush.firstface + f];
+						if ( face.texinfo < 0 || face.texinfo >= (int) context.texinfos.size() ) continue;
+						const int32_t texData = context.texinfos[face.texinfo].texData;
+						if ( texData < 0 || texData >= (int) context.texdataToMaterial.size() || context.texdataToMaterial[texData] < 0 ) continue;
+						auto material = import.model->materials[context.texdataToMaterial[texData]];
+						if ( const auto bar = material.find( '|' ); bar != limen::stl::string::npos ) material = material.substr( 0, bar );
+						if ( const auto* vmt = context.vmts.of( material ); vmt && vmt->has( "proxies/toggletexture/toggleshouldwrap" ) && vmt->number( "proxies/toggletexture/toggleshouldwrap", 1.0f ) == 0.0f ) wrap = false;
+					}
+				}
+				limen::graph::builderOf( import, import.model->nodes[i] ).set( "textureFrame.wrap", wrap );
+			} else if ( classname == "material_modify_control" && limen::string::lowercase( entity.text( "materialVar" ) ) == "$frame" ) {
+				const auto material = limen::string::lowercase( entity.text( "materialName" ) );
+				for ( const auto& texture : model.textures ) if ( limen::string::lowercase( texture ) == material && framed( texture ) ) textures.emplace_back( texture );
+			} else continue;
+			// (a control of a material its parent's model has not does nothing in Source either: Portal's signs' signage_numNN_frame)
+			if ( textures.empty() ) LIMEN_MSG_INFO( "{} {}: no frames to show ({})", classname, entity.text( "targetname" ), classname == "env_texturetoggle" ? entity.text( "target" ) : entity.text( "materialName" ) );
+			limen::graph::builderOf( import, import.model->nodes[i] ).set( "textureFrame.textures", textures );
+		}
+	}
+
+	// a toggled brush's material: a copy named for its toggle, finished by toggledMaterials with a texture of its own playing the same frames
+	uint32_t toggledMaterial( limen::graph::ImportContext& import, limen::graph::Resources& resources, uint32_t matID, const limen::stl::string& name ) {
+		auto& model = limen::graph::ownModel( import );
+		if ( matID >= model.materials.size() || model.materials[matID].starts_with( "tools/" ) || model.materials[matID].find( '|' ) != limen::stl::string::npos ) return matID;
+		const auto copy = model.materials[matID] + TOGGLED + name;
+		const auto found = std::find( model.materials.begin(), model.materials.end(), copy );
+		if ( found != model.materials.end() ) return (uint32_t) std::distance( model.materials.begin(), found );
+		model.materials.emplace_back( copy );
+		return (uint32_t) model.materials.size() - 1;
+	}
+	// each toggled copy: its base's material over a texture of its own, its base's animation played on that one (what has none is the base's again)
+	void toggledMaterials( limen::graph::ImportContext& import, limen::graph::Resources& resources, limen::stl::vector<limen::graph::TextureAnimation>& animations ) {
+		auto& model = limen::graph::ownModel( import );
+		auto& surfaces = limen::graph::ofHolder<limen::sound::Surfaces>( import ).byMaterial;
+		const size_t count = model.materials.size();
+		for ( size_t i = 0; i < count; ++i ) {
+			const auto name = model.materials[i];
+			const auto at = name.find( TOGGLED );
+			if ( at == limen::stl::string::npos ) continue;
+			const auto base = name.substr( 0, at ), suffix = name.substr( at );
+			auto material = resources.materials[base];
+			if ( auto found = surfaces.find( base ); found != surfaces.end() ) { const auto surface = found->second; surfaces[name] = surface; }
+			if ( 0 <= material.indexAlbedo && material.indexAlbedo < (int32_t) model.textures.size() ) {
+				const auto texture = model.textures[material.indexAlbedo];
+				const auto animation = std::find_if( animations.begin(), animations.end(), [&]( const auto& a ) { return a.texture == texture; } );
+				if ( animation != animations.end() ) {
+					const auto own = texture + suffix;
+					auto copy = *animation;
+					copy.texture = own;
+					material.indexAlbedo = (int32_t) model.textures.size();
+					model.textures.emplace_back( own );
+					resources.textures[own] = resources.textures[texture];
+					animations.emplace_back( std::move( copy ) );
+				}
+			}
+			resources.materials[name] = material;
+		}
+	}
+
 	// faces with no lightmap draw full bright, e.g. cs_office ceiling light covers: a copy of their material, `<material>|fullbright`
 	// finished by fullbrightMaterials once the vmts are read, after the faces
 	constexpr const char* FULLBRIGHT = "|fullbright";
@@ -1606,6 +1725,7 @@ namespace impl {
 
 			const bool lit = textureID != -1 && faceLightmaps.find( faceID ) != faceLightmaps.end(); // see compileWorldModel
 			if ( !lit && !context.lighting.empty() ) matID = impl::fullbrightMaterial( import, resources, matID );
+			if ( const auto toggled = context.toggled.find( context.compiling ); toggled != context.toggled.end() ) matID = impl::toggledMaterial( import, resources, matID, toggled->second );
 			const int32_t cubemapID = mlet.primitive.instance.cubemapID;
 			auto& merged = mergedMeshlets[impl::mergeKey( matID, lit, cubemapID )];
 			merged.primitive.instance.materialID = matID;
@@ -1792,8 +1912,10 @@ namespace impl {
 				auto& mesh = resources.meshes[meshName];
 				auto& primitives = resources.primitives[meshName];
 
+				context.compiling = m;
 				if ( m == 0 ) impl::compileWorldModel( import, resources, context, faceLightmaps, meshlets, mesh, primitives );
 				else impl::compileBrushModel( import, resources, context, FMT_FORMAT( "lightmap.model_{}", m ), faceLightmaps, meshlets, mesh, primitives );
+				context.compiling = -1;
 			}
 
 			if ( !skyboxMeshlets.empty() ) impl::compileSkybox( import, resources, context, m, faceLightmaps, skyboxMeshlets );
@@ -2001,11 +2123,13 @@ namespace impl {
 			}
 			decals += any;
 		}
-		for ( const auto& overlay : context.overlays ) {
+		for ( size_t overlayIndex = 0; overlayIndex < context.overlays.size(); ++overlayIndex ) {
+			const auto& overlay = context.overlays[overlayIndex];
 			if ( overlay.texinfo < 0 || overlay.texinfo >= (int32_t) context.texinfos.size() ) continue;
 			const int32_t texData = context.texinfos[overlay.texinfo].texData;
 			if ( texData < 0 || texData >= (int32_t) context.texdatas.size() ) continue;
-			const uint32_t material = (uint32_t) context.texdataToMaterial[texData];
+			const auto toggled = context.overlayMaterials.find( overlayIndex );
+			const uint32_t material = toggled != context.overlayMaterials.end() ? toggled->second : (uint32_t) context.texdataToMaterial[texData];
 			const pod::Vector3f N = overlay.basisNormal, U = { overlay.uvPoints[0].z, overlay.uvPoints[1].z, overlay.uvPoints[2].z };
 			const pod::Vector3f V = limen::vector::cross( N, U ) * ( overlay.uvPoints[3].z == 1.0f ? -1.0f : 1.0f );
 			// its corners in its basis and their texture coordinates: lower left, upper left, upper right, lower right
@@ -2468,12 +2592,10 @@ namespace impl {
 		limen::graph::TextureAnimation animation;
 		animation.texture = key;
 		animation.frames = { key };
-		for ( size_t n = 1; vmt.has( proxy( "animatedtexture", n ) ); ++n ) {
-			const auto at = proxy( "animatedtexture", n );
-			if ( vmt.text( at + "animatedtexturevar" ) != "$basetexture" ) continue;
-			const float rate = vmt.number( at + "animatedtextureframerate", 15.0f );
+		// the VTF's frames as images of their own, the first its own
+		const auto split = [&]() {
 			const size_t bytes = (size_t) image.size.x * image.size.y * ( image.bpp / 8 );
-			if ( image.layers < 2 || !( rate > 0.0f ) || bytes == 0 || image.pixels.size() < bytes * image.layers ) break;
+			if ( image.layers < 2 || bytes == 0 || image.pixels.size() < bytes * image.layers ) return false;
 			auto& model = limen::graph::ownModel( import );
 			for ( size_t frame = 1; frame < image.layers; ++frame ) {
 				const auto name = FMT_FORMAT( "{}@frame{}", key, frame );
@@ -2484,10 +2606,23 @@ namespace impl {
 				if ( std::find( model.images.begin(), model.images.end(), name ) == model.images.end() ) model.images.emplace_back( name );
 				animation.frames.emplace_back( name );
 			}
-			image.pixels.resize( bytes ); // its own the first
+			image.pixels.resize( bytes );
 			image.layers = 1;
+			return true;
+		};
+		for ( size_t n = 1; vmt.has( proxy( "animatedtexture", n ) ); ++n ) {
+			const auto at = proxy( "animatedtexture", n );
+			if ( vmt.text( at + "animatedtexturevar" ) != "$basetexture" ) continue;
+			const float rate = vmt.number( at + "animatedtextureframerate", 15.0f );
+			if ( !( rate > 0.0f ) || !split() ) break;
 			animation.seconds = 1.0f / rate;
 			break;
+		}
+		// ToggleTexture and MaterialModify: still at its $frame until told another (env_texturetoggle, material_modify_control)
+		const bool toggles = vmt.has( proxy( "toggletexture", 1 ) ) && vmt.text( proxy( "toggletexture", 1 ) + "toggletexturevar" ) == "$basetexture";
+		if ( animation.frames.size() == 1 && ( toggles || vmt.has( proxy( "materialmodify", 1 ) ) ) && split() ) {
+			animation.seconds = 0.0f;
+			animation.frame = std::max( 0, (int32_t) vmt.number( "$frame", 0.0f ) );
 		}
 		for ( size_t n = 1; vmt.has( proxy( "texturescroll", n ) ); ++n ) {
 			const auto at = proxy( "texturescroll", n );
@@ -2509,7 +2644,7 @@ namespace impl {
 		const size_t materialCount = model.materials.size();
 		for ( size_t materialIndex = 0; materialIndex < materialCount; ++materialIndex ) {
 			const auto matName = model.materials[materialIndex];
-			if ( matName.ends_with( impl::FULLBRIGHT ) ) continue; // a copy, finished later by fullbrightMaterials
+			if ( matName.ends_with( impl::FULLBRIGHT ) || matName.find( impl::TOGGLED ) != limen::stl::string::npos ) continue; // a copy, finished later by fullbrightMaterials, toggledMaterials
 			auto vtfPath = FMT_FORMAT("materials/{}.vtf", matName);
 			auto& image = resources.images[matName].data;
 			auto& material = resources.materials[matName];
@@ -2705,6 +2840,7 @@ namespace impl {
 			material.factorAlphaCutoff = 1.0f;
 			material.indexAlbedo = -1;
 		}
+		impl::toggledMaterials( import, resources, animations );
 		if ( !animations.empty() ) limen::graph::builderOf( import ).set( "textures.animated", animations );
 	}
 }
@@ -2733,6 +2869,32 @@ namespace {
 		slot = shared;
 		return shared;
 	}
+	// one brush model alone, as the map has it about its entity's origin (a template's brush entity made again: ext::valve::gatherTemplates): its
+	// faces, their lightmaps' atlas and its materials; its mesh and atlas named under the graph's key, its materials as the map's (the same images)
+	void readBrush( limen::graph::ImportContext& import, limen::graph::Resources& resources, impl::BspContext& context, int32_t m ) {
+		auto& model = limen::graph::ownModel( import );
+		model.nodes.resize( 1 );
+		model.root.children.emplace_back( 0 );
+		limen::graph::builderOf( import, 0 ).name( FMT_FORMAT( "*{}", m ) );
+		if ( m <= 0 || m >= (int32_t) context.models.size() ) { LIMEN_MSG_ERROR( "{}: no brush model *{}", model.uri, m ); return; }
+		impl::readMaterials( import, resources, context, m );
+		const auto faceLightmaps = impl::readLightmaps( context );
+		limen::stl::unordered_map<uint64_t, impl::Meshlet> meshlets, skybox, added;
+		limen::stl::unordered_map<int32_t, impl::Meshlet> water;
+		impl::gatherModelFaces( import, context, m, meshlets, skybox, water, added );
+		if ( !meshlets.empty() ) {
+			const limen::stl::string key = model.key.empty() ? "" : model.key + ":";
+			const auto name = key + FMT_FORMAT( "model_{}", m );
+			model.nodes[0].mesh = (int32_t) model.meshes.size();
+			model.meshes.emplace_back( name );
+			context.compiling = m;
+			impl::compileBrushModel( import, resources, context, key + FMT_FORMAT( "lightmap.model_{}", m ), faceLightmaps, meshlets, resources.meshes[name], resources.primitives[name] );
+			context.compiling = -1;
+		}
+		impl::loadMaterialImages( import, resources, context.vmts, NULL );
+		impl::fullbrightMaterials( import, resources );
+		impl::describeSurfaces( import );
+	}
 }
 void ext::valve::loadBsp( limen::graph::ImportContext& import, const limen::stl::string& filename ) {
 	limen::stl::vector<uint8_t> buffer;
@@ -2755,6 +2917,17 @@ void ext::valve::loadBsp( limen::graph::ImportContext& import, const limen::stl:
 
 	// mounted once for all graphs of the map, unmounted with the last; a reloaded map loads before the old one is released
 	auto content = ::contentOf( filename, context.pakfile );
+
+	// one of its brush models alone
+	if ( const auto asked = limen::graph::importerSettings<ext::valve::Import>( import ); asked.brush > 0 ) {
+		::readBrush( import, resources, context, asked.brush );
+		limen::graph::ownModel( import ).source = content;
+		if ( filename.starts_with("valve://") && import.exporter.path.empty() && import.exporter.into.empty() ) import.exporter.enabled = false;
+		import.importer.unwrap = limen::graph::Importer::NONE;
+		limen::graph::builderOf( import ).set( "graph.baking.enabled", false ).set( "graph.exporter.unwrap", (uint8_t) limen::graph::Importer::NONE );
+		limen::graph::postprocess( import );
+		return;
+	}
 
 	impl::loadCubemaps( import, resources, context, impl::mapNameOf( filename ) );
 	// the game's navigation mesh from the vpks, read by the scene's navigation behavior, limen::NavBehavior
@@ -2787,6 +2960,7 @@ void ext::valve::loadBsp( limen::graph::ImportContext& import, const limen::stl:
 	auto faceLightmaps = impl::readLightmaps( context );
 	impl::readEntities( import, context );
 	ext::valve::gatherInputs( context.nodeEntities ); // (what each is sent: a prop's clips and skins)
+	impl::findToggled( context );
 	impl::loadSkybox( import, resources, context );
 	impl::findSkybox( import, context );
 	impl::findFog( import, context );
@@ -2795,8 +2969,11 @@ void ext::valve::loadBsp( limen::graph::ImportContext& import, const limen::stl:
 	impl::compileWaterVolumes( import, context );
 	impl::readStaticProps( import, context, buffer );
 	impl::processNodes( import, context );
+	ext::valve::gatherTemplates( import, context.nodeEntities ); // (once every entity is described)
 	impl::tagRegions( import, context );
+	impl::toggleOverlays( import, resources, context );
 	impl::loadMaterialImages( import, resources, context.vmts, &context.water );
+	impl::describeTextureFrames( import, context );
 	if ( 0 <= context.water.node && context.water.node < (int32_t) import.model->nodes.size() ) limen::graph::builderOf( import, context.water.node ).set( "medium", context.water.media );
 	impl::compileDecals( import, resources, context, faceLightmaps );
 	impl::fullbrightMaterials( import, resources );

@@ -1,7 +1,8 @@
 #if LIMEN_USE_VALVE
 #include <limen/ext/valve/common.h>
 
-const ext::valve::Vmt* impl::Vmts::of( const limen::stl::string& material ) {
+const ext::valve::Vmt* impl::Vmts::of( const limen::stl::string& name ) {
+	const auto material = name.substr( 0, name.find( '|' ) ); // (a copy's, `<material>|toggle:<name>`, `|fullbright`: its material's)
 	auto found = read.find( material );
 	if ( found == read.end() ) {
 		ext::valve::Vmt vmt;

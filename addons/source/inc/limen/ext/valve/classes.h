@@ -46,6 +46,11 @@ namespace ext {
 		limen::stl::vector<limen::stl::string> clipsOf( const Entity& keys );
 		limen::stl::vector<int32_t> skinsOf( const Entity& keys );
 
+		// each point_template's entities (Template01..16) as descriptions of their own, placed about it, and their parents' names: a model's prop
+		// with its model as a graph of its own, a drawn brush entity with its brush model as one (`graph.valve.brush`), the rest as they are; after
+		// every entity is described
+		void gatherTemplates( limen::graph::ImportContext& import, limen::stl::vector<Entity>& entities );
+
 		// the game a file is of: its folder's name (hl2, portal, cstrike), the first mounted game's that has a valve:// one, else the folder a map's
 		// maps/ is in; "" none known
 		limen::stl::string gameOf( const limen::stl::string& file );

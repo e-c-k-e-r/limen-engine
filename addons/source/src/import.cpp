@@ -16,6 +16,7 @@ const limen::property::Table& ext::valve::Import::properties() {
 		LIMEN_PROPERTY( sequences, "valve.sequences", "sequences used as animations (ragdoll's too)" ),
 		LIMEN_PROPERTY( chunkTriangles, "valve.chunks.triangles", "max triangles per world chunk" ),
 		LIMEN_PROPERTY( chunkMetres, "valve.chunks.metres", "max world chunk size, metres" ),
+		LIMEN_PROPERTY( brush, "valve.brush", "a map's brush model (*N) alone, at its origin; 0 the whole map" ),
 	} );
 	return table;
 }

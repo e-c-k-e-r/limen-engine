@@ -4,6 +4,7 @@
 #include <limen/config.h>
 #if LIMEN_USE_VALVE
 #include <limen/ext/valve/classes.h>
+#include <limen/ext/valve/soundscapes.h>
 #include <limen/ext/valve/common.h>
 #include <limen/ext/valve/items.h>
 #include <limen/ext/valve/portal.h>
@@ -14,11 +15,13 @@
 #include <limen/utils/math/quaternion.h>
 #include <limen/utils/renderer/backend.h>
 #include <limen/engine/light/behavior.h>
+#include <limen/engine/object/behavior.h>
 
 #include <algorithm>
 #include <filesystem>
 #include <cmath>
 #include <cstdlib>
+#include <functional>
 
 const limen::stl::string* ext::valve::Entity::key( const limen::stl::string& name ) const {
 	if ( auto found = keys.find( name ); found != keys.end() ) return &found->second;
@@ -257,6 +260,9 @@ bool ext::valve::describesClass( const limen::stl::string& classname ) {
 		|| classname == "light" || classname == "light_spot" || classname == "light_dynamic" || classname == "light_environment" || classname == "ambient_generic"
 		|| classname == "func_breakable" || classname.starts_with( "prop_physics" ) || classname == "env_sprite" || classname == "env_glow" || classname == "info_particle_system" || classname == "env_tonemap_controller" || classname == "logic_choreographed_scene"
 		|| classname == "env_shake" || classname == "env_fade" || classname == "env_hudhint" || classname == "logic_autosave"
+		|| classname == "phys_ballsocket" || classname == "phys_constraint" || classname == "phys_hinge" || classname == "phys_slideconstraint" || classname == "phys_lengthconstraint"
+		|| classname == "phys_spring" || classname == "phys_ragdollconstraint" || classname == "phys_motor" || classname == "point_template" || classname == "env_entity_maker"
+		|| classname == "env_texturetoggle" || classname == "material_modify_control" || classname == "env_soundscape" || classname == "env_soundscape_triggerable"
 		|| ext::valve::portal::describesClass( classname );
 }
 
@@ -608,6 +614,106 @@ bool ext::valve::describeClass( limen::graph::ImportContext& import, const pod::
 	}
 	// the game saved by I/O (logic_autosave's Save, SaveDangerous)
 	else if ( classname == "logic_autosave" ) b.behavior( "AutosaveBehavior" );
+	// entities made again by I/O (point_template.cpp): its Template01..16 taken out unless flag 1, named as they are with flag 2 (its descriptions of
+	// them: ext::valve::gatherTemplates)
+	else if ( classname == "point_template" ) {
+		limen::stl::vector<limen::stl::string> originals;
+		for ( int i = 1; i <= 16; ++i ) if ( const auto name = keys.text( FMT_FORMAT( "Template{:02}", i ) ); !name.empty() ) originals.emplace_back( name );
+		b.set( "template.originals", originals );
+		b.set( "template.keep", ( flags & 1 ) != 0 );
+		b.set( "template.names", ( flags & 2 ) != 0 );
+		b.behavior( "TemplateBehavior" );
+	}
+	// the sound of where the player is (soundscape.cpp): its soundscape of the games' scripts, its radius (-1 anywhere it sees), position0..7 the
+	// entities its placed sounds are heard from, StartDisabled; a triggerable one as a plain one (its trigger_soundscape: not yet)
+	else if ( classname == "env_soundscape" || classname == "env_soundscape_triggerable" ) {
+		auto map = limen::string::lowercase( import.model ? import.model->uri : limen::stl::string() );
+		map = map.substr( map.find_last_of( "/\\" ) == limen::stl::string::npos ? 0 : map.find_last_of( "/\\" ) + 1 );
+		if ( map.ends_with( ".bsp" ) ) map.resize( map.size() - 4 );
+		if ( !ext::valve::soundscape( keys.text( "soundscape" ), map, b ) ) LIMEN_MSG_WARNING( "{} {}: no soundscape {}", classname, keys.text( "targetname" ), keys.text( "soundscape" ) );
+		limen::stl::vector<limen::stl::string> places;
+		for ( int i = 0; i < 8; ++i ) places.emplace_back( keys.text( FMT_FORMAT( "position{}", i ) ) );
+		while ( !places.empty() && places.back().empty() ) places.pop_back();
+		b.set( "soundscape.places", places );
+		const float radius = (float) keys.number( "radius", 128.0 );
+		b.set( "soundscape.radius", radius < 0.0f ? -1.0f : radius * units );
+		b.set( "soundscape.on", keys.number( "StartDisabled", 0.0 ) == 0.0 );
+		b.behavior( "SoundscapeBehavior" ).behavior( "AudioEmitterBehavior" );
+	}
+	// the frame its target's or its material's textures show, by I/O (its textures: the importer's describeTextureFrames)
+	else if ( classname == "env_texturetoggle" || classname == "material_modify_control" ) b.behavior( "TextureFrameBehavior" );
+	// a template's entities made where it is (env_entity_maker.cpp), sent off at PostSpawnSpeed along PostSpawnDirection's angles
+	else if ( classname == "env_entity_maker" ) {
+		b.set( "maker.template", keys.text( "EntityTemplate" ) );
+		if ( const float speed = (float) keys.number( "PostSpawnSpeed", 0.0 ); speed > 0.0f ) {
+			const auto pyr = ::triple( keys, "PostSpawnDirection" );
+			b.set( "maker.velocity", ::forward( pyr.x, pyr.y ) * ( speed * units ) );
+			b.set( "maker.spread", (float) keys.number( "PostSpawnDirectionVariance", 0.15 ) );
+		}
+		b.behavior( "MakerBehavior" );
+	}
+	// two bodies jointed (physconstraint.cpp, phys_controller.cpp): attach1 and attach2 by name, none the world; forcelimit and torquelimit the weight,
+	// lbs, and weight times reach, lbs in, that break it; flag 1 they no longer meet, 4 it starts off; its axes and ends are points of the map's
+	else if ( classname.starts_with( "phys_" ) && describesClass( classname ) ) {
+		constexpr float POUND = 0.45359237f, INCH = 0.0254f, GRAVITY = 9.81f;
+		const auto origin = impl::convertPos( ::triple( keys, "origin" ) );
+		const auto point = [&]( const char* key ) { return impl::convertPos( ::triple( keys, key ) ); };
+		const auto axisTo = [&]( const char* key ) { const auto way = point( key ) - origin; return limen::vector::magnitude( way ) > 1.0e-8f ? limen::vector::normalize( way ) : pod::Vector3f{ 0, 1, 0 }; };
+		const bool motor = classname == "phys_motor";
+		b.set( "joint.a", keys.text( "attach1" ) );
+		b.set( "joint.b", motor ? limen::stl::string() : keys.text( "attach2" ) );
+		b.set( "joint.break.force", (float) keys.number( "forcelimit", 0.0 ) * POUND * GRAVITY );
+		b.set( "joint.break.torque", (float) keys.number( "torquelimit", 0.0 ) * POUND * INCH * GRAVITY );
+		::put( b, "joint.break.sound", ::sound( keys.text( "breaksound" ) ) );
+		b.set( "joint.collide", motor || !( flags & 1 ) );
+		b.set( "joint.on", motor ? ( flags & 1 ) != 0 : !( flags & 4 ) );
+		if ( classname == "phys_ballsocket" ) b.set( "joint.kind", "ball" );
+		else if ( classname == "phys_constraint" ) b.set( "joint.kind", "weld" );
+		// its friction is the axis' by a thousand, kg in^2 / s^2 (vphysics)
+		else if ( classname == "phys_hinge" ) {
+			b.set( "joint.kind", "hinge" );
+			b.set( "joint.axis", axisTo( "hingeaxis" ) );
+			b.set( "joint.friction", (float) keys.number( "hingefriction", 0.0 ) * 1000.0f * INCH * INCH );
+		}
+		// flag 2: it slides between its place and its axis' end; its speed by I/O in units/s
+		else if ( classname == "phys_slideconstraint" ) {
+			b.set( "joint.kind", "slider" );
+			b.set( "joint.axis", axisTo( "slideaxis" ) );
+			if ( flags & 2 ) { b.set( "joint.min", 0.0f ); b.set( "joint.max", limen::vector::norm( point( "slideaxis" ) - origin ) ); }
+			b.set( "joint.friction", (float) keys.number( "slidefriction", 0.0 ) * POUND * GRAVITY );
+			b.set( "joint.units", units );
+		}
+		// as long as from its place to its attachpoint and its addlength more; flag 2 a rod
+		else if ( classname == "phys_lengthconstraint" ) {
+			b.set( "joint.kind", "length" );
+			b.set( "joint.to", point( "attachpoint" ) );
+			b.set( "joint.length", limen::vector::norm( point( "attachpoint" ) - origin ) + (float) keys.number( "addlength", 0.0 ) * units );
+			b.set( "joint.rigid", ( flags & 2 ) != 0 );
+		}
+		// from its place to its springaxis, its length 0 as far as they are; its constant and damping per inch
+		else if ( classname == "phys_spring" ) {
+			b.set( "joint.kind", "spring" );
+			b.set( "joint.to", point( "springaxis" ) );
+			if ( keys.number( "length", 0.0 ) > 0.0 ) b.set( "joint.length", (float) keys.number( "length", 0.0 ) * units );
+			b.set( "joint.stiffness", (float) keys.number( "constant", 50.0 ) / INCH );
+			b.set( "joint.damping", (float) keys.number( "damping", 2.0 ) / INCH );
+		}
+		// its limits in degrees about Source's x, y and z, in the engine's axes (x = -y, y = z, z = x)
+		else if ( classname == "phys_ragdollconstraint" ) {
+			const auto limit = [&]( const char* key ) { return (float) keys.number( key, 0.0 ) * RAD; };
+			b.set( "joint.kind", "ragdoll" );
+			b.set( "joint.lower", pod::Vector3f{ -limit( "ymax" ), limit( "zmin" ), limit( "xmin" ) } );
+			b.set( "joint.upper", pod::Vector3f{ -limit( "ymin" ), limit( "zmax" ), limit( "xmax" ) } );
+		}
+		// turns attach1 about its axis at its speed, degrees/s, reached in its spinup; flag 4 a hinge there too
+		else if ( motor ) {
+			b.set( "joint.kind", ( flags & 4 ) ? "hinge" : "motor" );
+			b.set( "joint.axis", axisTo( "axis" ) );
+			b.set( "joint.speed", (float) keys.number( "speed", 0.0 ) );
+			b.set( "joint.spinup", (float) std::max( 0.0, keys.number( "spinup", 1.0 ) ) );
+		}
+		b.behavior( "JointBehavior" );
+	}
 	// set off by a look from within it at its target (triggers.cpp's CTriggerLook: FieldOfView a cosine, LookTime, timeout; flag 128 once)
 	else if ( classname == "trigger_look" ) {
 		::triggered( b, keys, flags, bounds, ::whoOf( flags, ::PLAYERS ) );
@@ -855,11 +961,12 @@ void ext::valve::describeEntity( limen::graph::ImportContext& import, int32_t in
 		const float baseMass = model.read ? model.mass : 1.0f;
 		float massScale = (float) keys.number( "massScale", 1.0 );
 		if ( !( massScale > 0.0f ) ) massScale = 1.0f; // (props.cpp scales only by one above 0: cs_office's props say 0)
-		if ( !( classname.starts_with( "prop_physics" ) || classname == "func_physbox" ) || motionDisabled || sky ) massScale = 0;
+		if ( !( classname.starts_with( "prop_physics" ) || classname == "func_physbox" ) || sky ) massScale = 0;
 		const float mass = baseMass * massScale;
 		b.set( "physics.type", massScale ? "obb" : "mesh" );
 		b.set( "physics.mass", mass );
 		b.set( "physics.category", massScale ? "dynamic" : "static" );
+		if ( motionDisabled && mass > 0.0f ) b.set( "physics.still", true ); // until EnableMotion
 		if ( !limen::graph::colliderOf( *import.model, meshName ).empty() ) {
 			b.set( "physics.type", "hull" );
 			if ( model.centered ) { b.set( "physics.center", model.center ); b.set( "physics.offset", model.center ); }
@@ -869,7 +976,7 @@ void ext::valve::describeEntity( limen::graph::ImportContext& import, int32_t in
 		keys.bodied = true;
 		// (what the player lifts: Half-Life 2's 35 kg, Portal's 85: its cube is 40)
 		const float lift = ext::valve::portal::game( import ) ? ext::valve::portal::LIFT_MASS : 35.0f;
-		if ( !keys.holdable ) { b.set( "holdable", mass > 0.0f && mass <= lift && !preventPickup ); keys.holdable = true; } // a still prop's mass is 0
+		if ( !keys.holdable ) { b.set( "holdable", mass > 0.0f && mass <= lift && !preventPickup ); keys.holdable = true; } // a still prop's mass is 0 (one held still is not held while it is)
 	}
 	// a weapon or an item: an item of the inventory's, a body that moves, its model's mass (ext::valve::describeItem)
 	else if ( ( ext::valve::describesItem( classname ) || classname == "item_item_crate" ) && 0 <= node.mesh && node.mesh < (int32_t) import.model->meshes.size() ) {
@@ -980,3 +1087,75 @@ void ext::valve::describeEntity( limen::graph::ImportContext& import, int32_t in
 	}
 }
 #endif
+
+void ext::valve::gatherTemplates( limen::graph::ImportContext& import, limen::stl::vector<Entity>& entities ) {
+	auto& nodes = import.model->nodes;
+	const size_t count = std::min( entities.size(), nodes.size() );
+	limen::stl::unordered_map<limen::stl::string, limen::stl::vector<size_t>> named;
+	for ( size_t i = 0; i < count; ++i ) if ( const auto* name = entities[i].key( "targetname" ) ) named[limen::string::lowercase( *name )].emplace_back( i );
+	// where each is in the map: about its parent where parentEntities put it under one (about where the map put the parent, if elsewhere)
+	limen::stl::unordered_map<int32_t, int32_t> above;
+	for ( size_t i = 0; i < nodes.size(); ++i ) for ( const auto child : nodes[i].children ) above[child] = (int32_t) i;
+	const std::function<pod::Transform<>( int32_t )> worldOf = [&]( int32_t node ) {
+		auto world = limen::graph::localOf( import, node );
+		const auto up = above.find( node );
+		if ( up == above.end() ) return world;
+		const int32_t p = up->second;
+		const auto base = p < (int32_t) entities.size() && entities[p].placed ? *entities[p].placed : worldOf( p );
+		world.position = limen::transform::apply( base, world.position );
+		world.orientation = limen::quaternion::multiply( base.orientation, world.orientation );
+		return world;
+	};
+	for ( size_t t = 0; t < count; ++t ) {
+		if ( entities[t].text( "classname" ) != "point_template" ) continue;
+		const auto template_ = worldOf( (int32_t) t );
+		limen::stl::vector<ext::json::Value> made;
+		limen::stl::vector<limen::stl::string> parents;
+		for ( int i = 1; i <= 16; ++i ) {
+			const auto name = entities[t].text( FMT_FORMAT( "Template{:02}", i ) );
+			if ( name.empty() ) continue;
+			const auto found = named.find( limen::string::lowercase( name ) );
+			if ( found == named.end() ) { LIMEN_MSG_WARNING( "point_template {}: no {}", entities[t].text( "targetname" ), name ); continue; }
+			for ( const size_t m : found->second ) {
+				auto& keys = entities[m];
+				const auto model = keys.text( "model" );
+				limen::description::Description copy = limen::graph::builderOf( import, nodes[m] ).draft();
+				copy.id = {}; copy.parent = {}; copy.deltas.clear(); copy.entities.clear(); // (its maker's to give)
+				// placed about the template, under its parent as it is made (Source's SpawnHierarchicalList)
+				copy.transform = limen::transform::relative( template_, worldOf( (int32_t) m ) );
+				copy.transformSet = limen::description::Description::POSITION | limen::description::Description::ORIENTATION;
+				const auto parent = keys.text( "parentname" );
+				parents.emplace_back( parent.substr( 0, parent.find( ',' ) ) );
+				// a model's prop: its model a graph of its own (the map's mesh of it is the map's)
+				if ( model.ends_with( ".mdl" ) && !copy.graphed() ) {
+					const int32_t body = (int32_t) keys.number( "body", keys.number( "SetBodyGroup", 0.0 ) ), skin = (int32_t) keys.number( "skin", 0.0 );
+					limen::description::Builder own;
+					own.prefab( "ent://model.json" ).asset( "valve://" + model );
+					own.set( "graph.key", ext::valve::mdlVariant( model, body, skin ) );
+					own.set( "graph.valve.body", body );
+					own.set( "graph.valve.skin", skin );
+					own.set( "graph.baking.enabled", false );
+					// its body a box fitted to its model as it comes in (a hull or mesh body is its map node's: the map's own mesh of it), as an item's
+					uint8_t shape = 0;
+					if ( limen::description::read( { &copy }, "physics.type", shape ) && ( shape == limen::ObjectBehavior::HULL || shape == limen::ObjectBehavior::MESH ) ) {
+						own.set( "physics.type", "bounding box" );
+						own.set( "physics.center", pod::Vector3f{ NAN, NAN, NAN } ).set( "physics.extent", pod::Vector3f{ NAN, NAN, NAN } ).set( "physics.offset", pod::Vector3f{} );
+					}
+					limen::description::overlay( copy, own.build() );
+				}
+				// a brush entity that is drawn (a trigger never is): its brush model a graph of its own, read from the map; its body from that
+				else if ( model.starts_with( "*" ) && !keys.text( "classname" ).starts_with( "trigger_" ) && nodes[m].mesh >= 0 && !copy.graphed() ) {
+					const int32_t brush = std::atoi( model.c_str() + 1 );
+					limen::description::Builder own;
+					own.prefab( "ent://model.json" ).asset( import.model->uri );
+					own.set( "graph.key", FMT_FORMAT( "{}#brush{}", import.model->uri, brush ) );
+					own.set( "graph.valve.brush", brush );
+					own.set( "graph.baking.enabled", false );
+					limen::description::overlay( copy, own.build() );
+				}
+				made.emplace_back( limen::description::toJson( copy ) );
+			}
+		}
+		limen::graph::builderOf( import, nodes[t] ).set( "template.entities", made ).set( "template.parents", parents );
+	}
+}
