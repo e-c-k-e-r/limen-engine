@@ -163,4 +163,17 @@ bool ext::valve::parseKeyValues( ext::valve::KeyValues& root, const limen::stl::
 	bool closed = read( reader, root, 0 );
 	return closed && reader.whole;
 }
+limen::stl::string ext::valve::utf8Of( const limen::stl::vector<uint8_t>& bytes ) {
+	limen::stl::string out;
+	size_t at = bytes.size() >= 2 && bytes[0] == 0xFF && bytes[1] == 0xFE ? 2 : 0;
+	for ( ; at + 1 < bytes.size(); at += 2 ) {
+		uint32_t c = bytes[at] | ( bytes[at + 1] << 8 );
+		if ( 0xD800 <= c && c < 0xDC00 && at + 3 < bytes.size() ) { c = 0x10000 + ( ( c - 0xD800 ) << 10 ) + ( ( bytes[at + 2] | ( bytes[at + 3] << 8 ) ) - 0xDC00 ); at += 2; }
+		if ( c < 0x80 ) out += (char) c;
+		else if ( c < 0x800 ) { out += (char) ( 0xC0 | ( c >> 6 ) ); out += (char) ( 0x80 | ( c & 0x3F ) ); }
+		else if ( c < 0x10000 ) { out += (char) ( 0xE0 | ( c >> 12 ) ); out += (char) ( 0x80 | ( ( c >> 6 ) & 0x3F ) ); out += (char) ( 0x80 | ( c & 0x3F ) ); }
+		else { out += (char) ( 0xF0 | ( c >> 18 ) ); out += (char) ( 0x80 | ( ( c >> 12 ) & 0x3F ) ); out += (char) ( 0x80 | ( ( c >> 6 ) & 0x3F ) ); out += (char) ( 0x80 | ( c & 0x3F ) ); }
+	}
+	return out;
+}
 #endif

@@ -50,6 +50,10 @@ namespace limen {
 		// text again while it shows is counted, not stacked
 		enum class Notice { INFO, WARN, FAIL }; // (not ERROR: windows.h defines it)
 		void LIMEN_API notice( const limen::stl::string& text, Notice kind = Notice::INFO );
+		// a line's words at the bottom middle for `seconds` (closed captions: Source's <clr:r,g,b> colours what follows, <cr> breaks it, its other
+		// tags are dropped), the newest under the rest; and a hint, a line in the lower middle until taken away ("") or `seconds` pass (0: until then)
+		void LIMEN_API caption( const limen::stl::string& text, float seconds );
+		void LIMEN_API hint( const limen::stl::string& text, float seconds = 0.0f );
 
 		// the drop-down console (the backquote key): it has the keyboard while it is open
 		namespace console {

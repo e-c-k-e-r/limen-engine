@@ -188,20 +188,6 @@ namespace {
 		}
 		return script.block ? &script : NULL;
 	}
-	// UTF-16 (little end first, a BOM or none) as UTF-8
-	limen::stl::string utf8( const limen::stl::vector<uint8_t>& bytes ) {
-		limen::stl::string out;
-		size_t at = bytes.size() >= 2 && bytes[0] == 0xFF && bytes[1] == 0xFE ? 2 : 0;
-		for ( ; at + 1 < bytes.size(); at += 2 ) {
-			uint32_t c = bytes[at] | ( bytes[at + 1] << 8 );
-			if ( 0xD800 <= c && c < 0xDC00 && at + 3 < bytes.size() ) { c = 0x10000 + ( ( c - 0xD800 ) << 10 ) + ( ( bytes[at + 2] | ( bytes[at + 3] << 8 ) ) - 0xDC00 ); at += 2; }
-			if ( c < 0x80 ) out += (char) c;
-			else if ( c < 0x800 ) { out += (char) ( 0xC0 | ( c >> 6 ) ); out += (char) ( 0x80 | ( c & 0x3F ) ); }
-			else if ( c < 0x10000 ) { out += (char) ( 0xE0 | ( c >> 12 ) ); out += (char) ( 0x80 | ( ( c >> 6 ) & 0x3F ) ); out += (char) ( 0x80 | ( c & 0x3F ) ); }
-			else { out += (char) ( 0xF0 | ( c >> 18 ) ); out += (char) ( 0x80 | ( ( c >> 12 ) & 0x3F ) ); out += (char) ( 0x80 | ( ( c >> 6 ) & 0x3F ) ); out += (char) ( 0x80 | ( c & 0x3F ) ); }
-		}
-		return out;
-	}
 	// a sound of the script's SoundData by its key, or a sound ref as given (`script:`); "" none
 	limen::stl::string soundOf( const ext::valve::KeyValues* script, const limen::stl::string& key ) {
 		if ( key.empty() ) return "";
@@ -244,7 +230,7 @@ limen::stl::string ext::valve::localized( const limen::stl::string& token ) {
 			limen::stl::vector<uint8_t> bytes;
 			if ( !limen::io::readAsBuffer( bytes, file ) ) continue;
 			ext::valve::KeyValues root;
-			ext::valve::parseKeyValues( root, ::utf8( bytes ) );
+			ext::valve::parseKeyValues( root, ext::valve::utf8Of( bytes ) );
 			const auto* lang = root.find( "lang" );
 			const auto* tokens = lang ? lang->find( "Tokens" ) : NULL;
 			if ( tokens ) for ( const auto& entry : tokens->children ) if ( !entry.block ) ::read.tokens.emplace( limen::string::lowercase( entry.key ), entry.value );

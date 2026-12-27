@@ -26,6 +26,8 @@ namespace ext {
 
 		// what was read is in `root` even if the text was cut short, false when not whole
 		bool parseKeyValues( KeyValues& root, const limen::stl::string& text, const KeyValuesOptions& options = KeyValuesOptions{} );
+		// UTF-16 (little end first, a BOM or none: Source's resource files) as UTF-8
+		limen::stl::string utf8Of( const limen::stl::vector<uint8_t>& bytes );
 	}
 }
 #endif
