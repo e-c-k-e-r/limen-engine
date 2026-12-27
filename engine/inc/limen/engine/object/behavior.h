@@ -33,6 +33,7 @@ namespace limen {
 			pod::Vector3f fog = { 0.04f, 0.16f, 0.18f }; // fog colour seen from inside
 			float fogEnd = 12.0f;
 			pod::Vector3f normal = {}; // a ladder's face, outwards
+			limen::stl::vector<pod::Vector3f> dismounts; // a ladder's: where its climber steps off to, the feet's places (pod::Medium::dismounts)
 			static const limen::property::Table& properties();
 		};
 		// its body from metadata `physics`, built by initialize; a sizeless box on an entity loading its own model waits for GraphBehavior to fit it

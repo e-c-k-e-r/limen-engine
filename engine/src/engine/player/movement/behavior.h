@@ -42,6 +42,8 @@ namespace limen {
 			bool useHeld = false;
 			float mounting = 0.0f;
 			pod::Vector3f mountAt = {}, mountOther = {};
+			bool dismounting = false; // going to a ladder's dismount, not onto it
+			bool climbsOn = false; // taken by walking at it (a useable ladder's foot): it climbs on as the walk goes on, not settling first
 			float release = 0.0f;
 			bool settling = false;
 			struct { size_t uid = 0; pod::Vector3f velocity = {}; } ground; // entity stood on last tick, and its velocity

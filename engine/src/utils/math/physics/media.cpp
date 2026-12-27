@@ -43,6 +43,11 @@ bool limen::physics::findLadder( const pod::PhysicsBody& body, float reach, pod:
 	}
 	return found;
 }
+bool limen::physics::mediumOf( const limen::physics::World& world, uint32_t id, pod::Medium& out ) {
+	std::lock_guard<std::mutex> lock( const_cast<limen::physics::World&>( world ).media.mutex );
+	for ( const auto& m : world.media.list ) if ( m.id == id ) { out = m; return true; }
+	return false;
+}
 bool limen::physics::waterAt( const limen::physics::World& world, const pod::Vector3f& point, pod::Medium& out, float above ) {
 	std::lock_guard<std::mutex> lock( const_cast<limen::physics::World&>( world ).media.mutex );
 	bool found = false;

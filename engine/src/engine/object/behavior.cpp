@@ -126,6 +126,7 @@ void limen::ObjectBehavior::media( limen::Object& self ) {
 		medium.fog = entry.fog;
 		medium.fogEnd = entry.fogEnd;
 		medium.normal = entry.normal;
+		for ( const auto& at : entry.dismounts ) if ( medium.dismountCount < pod::Medium::DISMOUNTS ) medium.dismounts[medium.dismountCount++] = at;
 		limen::physics::addMedium( *this, medium );
 	}
 }
@@ -427,6 +428,7 @@ const limen::property::Table& limen::ObjectBehavior::Medium::properties() {
 		LIMEN_PROPERTY( fog, "fog", "fog colour inside" ),
 		LIMEN_PROPERTY( fogEnd, "fogEnd", "visibility inside, metres" ).min( 0 ),
 		LIMEN_PROPERTY( normal, "normal", "ladder outward normal" ),
+		LIMEN_PROPERTY( dismounts, "dismounts", "a ladder's places to step off to (feet), world; none: let go at its ends" ),
 	} );
 	return table;
 }

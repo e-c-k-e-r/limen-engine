@@ -479,6 +479,11 @@ namespace pod {
 		pod::Vector3f fog = { 0.04f, 0.16f, 0.18f };
 		float fogEnd = 12.0f;
 		pod::Vector3f normal = {};
+		// CLIMB: where its climber steps off to, the feet's places (Source's info_ladder_dismount): one with them holds its climber until it steps
+		// off to one or lets go
+		static constexpr uint8_t DISMOUNTS = 8;
+		pod::Vector3f dismounts[DISMOUNTS] = {};
+		uint8_t dismountCount = 0;
 		uint32_t id = 0; // what removeMedium takes
 		const void* owner = NULL;
 	};

@@ -2546,12 +2546,13 @@ namespace impl {
 	}
 	// func_ladder is a climbable volume, its brush's box and the face of the ladder material
 	// a ladder's volume, the side it is climbed from
-	void ladder( limen::description::Builder& builder, const pod::Vector3f& lo, const pod::Vector3f& hi, const pod::Vector3f& normal ) {
+	void ladder( limen::description::Builder& builder, const pod::Vector3f& lo, const pod::Vector3f& hi, const pod::Vector3f& normal, const limen::stl::vector<pod::Vector3f>& dismounts = {} ) {
 		limen::ObjectBehavior::Medium medium;
 		medium.kind = 2; // climbed
 		medium.min = lo;
 		medium.max = hi;
 		medium.normal = limen::vector::normalize( normal );
+		medium.dismounts = dismounts;
 		builder.set( "medium", limen::stl::vector<limen::ObjectBehavior::Medium>{ medium } );
 	}
 	void attachLadder( const limen::graph::ImportContext& import, const impl::BspContext& context, int modelID, limen::description::Builder& builder ) {
@@ -2653,7 +2654,16 @@ namespace impl {
 		const float reach = std::max( 8.0f, nearest );
 		const pod::Vector3f lo = bottom - across * 16.0f - against * 16.0f, hi = top + across * 16.0f + against * reach + pod::Vector3f{ 0, 0, 16 };
 		const auto a = impl::convertPos( limen::vector::min( lo, hi ) ), b = impl::convertPos( limen::vector::max( lo, hi ) );
-		impl::ladder( builder, limen::vector::min( a, b ), limen::vector::max( a, b ), impl::convertPos( -against, 1.0f ) );
+		// where its climber steps off to: the info_ladder_dismounts within 100 units of its top or its foot (func_ladder.cpp's FindNearbyDismountPoints),
+		// the feet a unit over them
+		limen::stl::vector<pod::Vector3f> dismounts;
+		for ( const auto& entity : context.nodeEntities ) {
+			if ( limen::string::lowercase( entity.text( "classname" ) ) != "info_ladder_dismount" ) continue;
+			const auto at = impl::triple( entity.text( "origin" ) );
+			if ( limen::vector::norm( at - top ) > 100.0f && limen::vector::norm( at - bottom ) > 100.0f ) continue;
+			if ( dismounts.size() < 8 ) dismounts.emplace_back( impl::convertPos( at + pod::Vector3f{ 0, 0, 1 } ) );
+		}
+		impl::ladder( builder, limen::vector::min( a, b ), limen::vector::max( a, b ), impl::convertPos( -against, 1.0f ), dismounts );
 	}
 
 	// compiler turns func_ladder into an info_ladder with the brush's box (mins.x .. maxs.z)

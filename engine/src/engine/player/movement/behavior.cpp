@@ -186,23 +186,62 @@ void limen::PlayerMovementBehavior::tick(limen::Object& self) {
 		metadata.mountOther = centre - face * ( 0.5f * thickness + 0.15f ) + along * s;
 		metadata.mountOther.y = metadata.mountAt.y;
 		metadata.mounting = 0.8f;
+		metadata.climbsOn = false;
 	};
 
-	// `use` takes hold of a ladder in reach, walking onto the top of one holds it without climbing
+	// off a ladder to the place to step off to before the look (Source's info_ladder_dismount, ExitLadderViaDismountNode: within 100 units, the
+	// look's way within 60 degrees, the most so); false: none
+	auto dismount = [&]( const pod::Medium& held ) {
+		const pod::Vector3f at = physicsBody.transform ? physicsBody.transform->position : transform.position;
+		const float feet = physicsBody.bounds.min.y, feetBelow = at.y - feet;
+		float best = 0.5f; int32_t chosen = -1;
+		for ( uint8_t i = 0; i < held.dismountCount; ++i ) {
+			pod::Vector3f to = held.dismounts[i] - pod::Vector3f{ at.x, feet, at.z };
+			if ( limen::vector::norm( to ) > 2.54f ) continue;
+			to.y = 0.0f;
+			const float d = limen::vector::norm( to );
+			const float dot = d > 1.0e-3f ? limen::vector::dot( to / d, lookFlat ) : 1.0f;
+			if ( dot < best ) continue;
+			best = dot; chosen = i;
+		}
+		if ( chosen < 0 ) return false;
+		metadata.climbing = false;
+		metadata.release = 0.8f;
+		metadata.dismounting = true;
+		metadata.mountAt = metadata.mountOther = held.dismounts[chosen] + pod::Vector3f{ 0, feetBelow + 0.03f, 0 };
+		metadata.mounting = 0.8f;
+		return true;
+	};
+	// `use` takes hold of a ladder in reach, walking onto the top of one holds it without climbing; on one, it steps off to a place to, else lets go
 	const bool usePressed = input.use && !metadata.useHeld;
 	metadata.useHeld = input.use;
 	if ( metadata.noclipped || input.jump ) metadata.mounting = 0.0f;
 	if ( usePressed && !metadata.noclipped ) {
 		pod::Medium ladder;
 		if ( metadata.climbing ) {
-			metadata.climbing = false;
-			metadata.release = 0.5f;
+			pod::Medium held;
+			if ( !( physicsBody.world && limen::physics::mediumOf( *physicsBody.world, physicsBody.ladder.id, held ) && dismount( held ) ) ) {
+				metadata.climbing = false;
+				metadata.release = 0.5f;
+			}
 		} else if ( metadata.mounting <= 0.0f && limen::physics::findLadder( physicsBody, 1.5f, ladder ) ) {
 			takeHold( ladder, lookFlat );
 		}
 	} else if ( wishing && !metadata.noclipped && !metadata.climbing && metadata.mounting <= 0.0f && metadata.release <= 0.0f ) {
 		pod::Medium ladder;
-		if ( limen::physics::findLadder( physicsBody, 0.12f, ladder ) ) {
+		// one with places to step off to: walked at forward, looking within 15 degrees of its middle line, within 32 units of it across, not strafing,
+		// taken as `use` takes it (Half-Life 2's CheckLadderAutoMountCone; sv_ladder_useonly is 0), from the floor under its foot too (one whose
+		// foot is over the floor, as a brush ladder is walked onto)
+		if ( input.movement.y > 0.0f && std::abs( input.movement.x ) < 0.01f && limen::physics::findLadder( physicsBody, 0.81f, ladder ) && ladder.dismountCount > 0 ) {
+			const pod::Vector3f at = physicsBody.transform ? physicsBody.transform->position : transform.position;
+			const float feet = physicsBody.bounds.min.y;
+			pod::Vector3f to = { 0.5f * ( ladder.min.x + ladder.max.x ) - at.x, 0.0f, 0.5f * ( ladder.min.z + ladder.max.z ) - at.z };
+			const float across = limen::vector::norm( to );
+			const bool reached = feet >= ladder.min.y - ( physicsBody.bounds.max.y - physicsBody.bounds.min.y ) && feet <= ladder.max.y;
+			if ( reached && across < 0.8128f && across > 1.0e-3f && limen::vector::dot( lookFlat, to / across ) > std::cos( 15.0f * 3.14159265f / 180.0f ) ) { takeHold( ladder, lookFlat ); metadata.climbsOn = true; }
+		}
+		// (a brush ladder walked onto from above)
+		else if ( limen::physics::findLadder( physicsBody, 0.12f, ladder ) && ladder.dismountCount == 0 ) {
 			const pod::Vector3f at = physicsBody.transform ? physicsBody.transform->position : transform.position;
 			const float feet = physicsBody.bounds.min.y;
 			if ( feet >= 0.5f * ( ladder.min.y + ladder.max.y ) && feet <= ladder.max.y + 0.3f ) {
@@ -212,12 +251,14 @@ void limen::PlayerMovementBehavior::tick(limen::Object& self) {
 			}
 		}
 	}
+	if ( metadata.mounting <= 0.0f ) metadata.dismounting = false;
 	if ( metadata.mounting > 0.0f && !metadata.climbing ) {
 		const pod::Vector3f at = physicsBody.transform ? physicsBody.transform->position : transform.position;
-		if ( physicsBody.ladder.kind == pod::Medium::CLIMB && physicsBody.ladder.submerged >= 0.15f ) {
-			// at the ladder: the climb below holds it on, one walking at it doesn't climb until let go
+		if ( !metadata.dismounting && physicsBody.ladder.kind == pod::Medium::CLIMB && physicsBody.ladder.submerged >= 0.15f ) {
+			// at the ladder: the climb below holds it on, one walking at it doesn't climb until let go (but one walked at from its foot climbs on)
 			metadata.climbing = true;
-			metadata.settling = true;
+			metadata.settling = !metadata.climbsOn;
+			metadata.climbsOn = false;
 			metadata.mounting = 0.0f;
 		} else {
 			metadata.mounting -= dt;
@@ -226,6 +267,8 @@ void limen::PlayerMovementBehavior::tick(limen::Object& self) {
 			const float distance = limen::vector::norm( across ), fall = physicsBody.velocity.y;
 			physicsBody.velocity = distance > 0.02f ? limen::vector::normalize( across ) * std::min( 4.0f, distance * 12.0f ) : pod::Vector3f{};
 			physicsBody.velocity.y = distance > 0.15f ? fall : std::clamp( to.y * 12.0f, -4.0f, 4.0f );
+			// (off a ladder to a place above: up to its height first, then across onto it)
+			if ( metadata.dismounting && to.y > 0.03f ) { physicsBody.velocity = across * 0.0f; physicsBody.velocity.y = std::clamp( to.y * 12.0f, 1.0f, 4.0f ); }
 			metadata.walking = false;
 			if ( physicsBody.object ) limen::physics::setVelocity(physicsBody, physicsBody.velocity + ground);
 			else transform.position += physicsBody.velocity * dt;
@@ -248,16 +291,27 @@ void limen::PlayerMovementBehavior::tick(limen::Object& self) {
 		pod::Vector3f look = lookFlat * std::sqrt( std::max( 0.0f, 1.0f - pitch * pitch ) ); look.y = pitch;
 		const pod::Vector3f moved = ( look * input.movement.y + axes.right * input.movement.x ) * metadata.settings.climb;
 		const float into = limen::vector::dot( moved, face );
-		const pod::Vector3f climb = metadata.settling ? pod::Vector3f{} : moved - face * into + pod::Vector3f{ 0, -into, 0 };
+		pod::Vector3f climb = metadata.settling ? pod::Vector3f{} : moved - face * into + pod::Vector3f{ 0, -into, 0 };
 		const bool grounded = physicsBody.activity.grounded;
-		if ( !metadata.climbing && toward && metadata.release <= 0.0f && physicsBody.ladder.submerged >= 0.15f && !( grounded && climb.y <= 0.0f ) ) metadata.climbing = true;
+		pod::Medium onto;
+		const bool byUse = physicsBody.world && limen::physics::mediumOf( *physicsBody.world, physicsBody.ladder.id, onto ) && onto.dismountCount > 0;
+		if ( !metadata.climbing && !byUse && toward && metadata.release <= 0.0f && physicsBody.ladder.submerged >= 0.15f && !( grounded && climb.y <= 0.0f ) ) metadata.climbing = true;
+		// a ladder with places to step off to holds its climber within its ends, and at its top steps it off to one as it moves (Source's
+		// auto dismount, LadderMove's neardismountnode)
+		pod::Medium held;
+		const bool holding = metadata.climbing && physicsBody.world && limen::physics::mediumOf( *physicsBody.world, physicsBody.ladder.id, held ) && held.dismountCount > 0;
+		if ( holding ) {
+			const float feet = physicsBody.bounds.min.y;
+			if ( wishing && feet >= held.max.y - 0.9f - 0.15f ) dismount( held );
+			if ( metadata.climbing && ( ( feet >= held.max.y - 0.9f && climb.y > 0.0f ) || ( feet <= held.min.y && climb.y < 0.0f ) ) ) climb.y = 0.0f;
+		}
 		if ( metadata.climbing ) {
 			metadata.ladder = face;
 			if ( input.jump ) {
 				metadata.climbing = false;
 				metadata.release = 0.5f;
 				physicsBody.velocity = metadata.ladder * metadata.settings.climb * 1.5f + pod::Vector3f{ 0, 2, 0 };
-			} else if ( grounded && climb.y <= 0.0f ) {
+			} else if ( grounded && climb.y <= 0.0f && !holding ) {
 				metadata.climbing = false;
 			} else {
 				// steps add gravity to the velocity set here every tick, so give half back to hold the mean; it slid at 0.08 m/s without

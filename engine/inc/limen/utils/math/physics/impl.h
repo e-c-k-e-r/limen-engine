@@ -56,6 +56,7 @@ namespace limen {
 		void LIMEN_API removeMedia( limen::Object& );
 		// the nearest ladder a body could grab, by box distance under `reach` and feet from half a metre under to a metre and a half over, copied to `out`
 		bool LIMEN_API findLadder( const pod::PhysicsBody&, float reach, pod::Medium& out );
+		bool LIMEN_API mediumOf( const limen::physics::World&, uint32_t id, pod::Medium& out ); // the one of this id
 		// water a point is under (or over by less than `above`) copied into `out`, false in air
 		bool LIMEN_API waterAt( const limen::physics::World&, const pod::Vector3f& point, pod::Medium& out, float above = 0.0f );
 		float LIMEN_API volume( const pod::PhysicsBody& body );
