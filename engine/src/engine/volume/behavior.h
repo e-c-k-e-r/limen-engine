@@ -33,12 +33,16 @@ namespace limen {
 			Signal enter = Signal::ON, exit = Signal::NONE;
 			bool mono = false; // signals only on the first arrival and the last departure
 			bool invert = false;
+			// set off by a look: OnTrigger only once one in it has looked at `target`'s middle (within the cone whose cosine is `cone`) for `time` seconds
+			// on end, else OnTimeout `timeout` seconds after it came in (0: never), not OnTrigger until it has left (Source's trigger_look)
+			struct { limen::stl::string target; float cone = 0.0f, time = 0.0f, timeout = 0.0f; } look;
 
 			// runtime state, not properties
 			struct {
 				limen::stl::vector<size_t> touching; // uids in arrival order
 				double next = -1.0; // earliest next OnTrigger, I/O clock
 				bool spent = false;
+				struct { double since = -1.0, looking = -1.0; bool timedOut = false; } look; // its first's arrival, when its look began (-1: not looking)
 			} run;
 
 			static const limen::property::Table& properties();

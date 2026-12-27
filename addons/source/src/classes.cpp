@@ -540,6 +540,16 @@ bool ext::valve::describeClass( limen::graph::ImportContext& import, const pod::
 		b.behavior( "AutoBehavior" );
 	}
 	// retriggers after its wait: 0 is source's 0.2, below 0 once
+	// set off by a look from within it at its target (triggers.cpp's CTriggerLook: FieldOfView a cosine, LookTime, timeout; flag 128 once)
+	else if ( classname == "trigger_look" ) {
+		::triggered( b, keys, flags, bounds, ::whoOf( flags, ::PLAYERS ) );
+		b.set( "trigger.look.target", keys.text( "target" ) );
+		b.set( "trigger.look.cone", (float) keys.number( "FieldOfView", 0.9 ) );
+		b.set( "trigger.look.time", (float) keys.number( "LookTime", 0.5 ) );
+		b.set( "trigger.look.timeout", (float) keys.number( "timeout", 0.0 ) );
+		b.set( "trigger.once", ( flags & 128 ) != 0 );
+		b.set( "trigger.wait", 0.0f );
+	}
 	else if ( classname == "trigger_multiple" || classname == "trigger_once" ) {
 		::triggered( b, keys, flags, bounds, ::whoOf( flags, 0 ) );
 		const float wait = (float) keys.number( "wait", 0.0 );

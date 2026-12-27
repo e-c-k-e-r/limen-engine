@@ -8,6 +8,8 @@
 #include <limen/engine/record/entity.h>
 #include <limen/engine/property/entity.h>
 #include <limen/utils/math/physics.h>
+#include <limen/utils/math/transform.h>
+#include <limen/utils/camera/camera.h>
 #include <limen/utils/time/time.h>
 #include <limen/utils/init/init.h>
 
@@ -87,6 +89,24 @@ namespace {
 		for ( const auto& pair : pairs ) if ( pair.seen && !pair.in && !::contains( inside, pair.uid ) && !::contains( through, pair.uid ) ) through.emplace_back( pair.uid );
 	}
 
+	// whether the player in it looks at its look's target: the target's middle within the cone about where its eye looks
+	bool looking( limen::Object& self, const State& m ) {
+		if ( limen::scene::scenes.empty() ) return false;
+		auto& scene = limen::scene::current();
+		auto& player = scene.getController();
+		if ( !::contains( m.run.touching, player.uid() ) ) return false;
+		auto* state = limen::io::stateOf( self );
+		if ( !state ) return false;
+		const auto found = limen::io::targets( *state, m.look.target, &self );
+		if ( found.empty() || !found.front()->hasComponent<pod::Transform<>>() ) return false;
+		const auto eye = limen::transform::flatten( scene.getCamera( player ).transform );
+		const auto there = limen::transform::flatten( found.front()->getComponent<pod::Transform<>>() ).position;
+		const auto to = there - eye.position;
+		const float length = limen::vector::norm( to );
+		if ( length < 1.0e-4f ) return true;
+		return limen::vector::dot( limen::transform::axes( eye ).forward, to / length ) > m.look.cone;
+	}
+
 	void changed( limen::Entity& entity, const limen::property::Property& ) { entity.wake(); }
 	static limen::init::Registration triggerProperties( []{ limen::property::bind<limen::TriggerBehavior::State>( ::changed ); } );
 }
@@ -156,8 +176,27 @@ void limen::TriggerBehavior::update( limen::Object& self, const limen::stl::vect
 	};
 	for ( size_t uid : inside ) come( uid );
 	for ( size_t uid : through ) if ( come( uid ) ) passed.emplace_back( uid );
-	// OnTrigger when due, again every `wait` while occupied; once: spent by it, or by the first signal when it signals
-	if ( !run.spent && !run.touching.empty() && ::now( self ) >= run.next ) {
+	// set off by a look: OnTrigger when looked at long enough, OnTimeout when not by then; else OnTrigger when due, again every `wait` while occupied;
+	// once: spent by it, or by the first signal when it signals
+	if ( !m.look.target.empty() ) {
+		const double at = ::now( self );
+		if ( run.touching.empty() ) run.look = {};
+		else if ( !run.spent && !run.look.timedOut ) {
+			if ( run.look.since < 0.0 ) run.look.since = at;
+			if ( ::looking( self, m ) ) { if ( run.look.looking < 0.0 ) run.look.looking = at; }
+			else run.look.looking = -1.0;
+			if ( run.look.looking >= 0.0 && at - run.look.looking >= m.look.time && at >= run.next ) {
+				limen::io::fire( self, "OnTrigger", {}, run.touching.front() );
+				run.look.looking = -1.0;
+				run.next = at + std::max( 0.0f, m.wait );
+				if ( m.once ) run.spent = true;
+			} else if ( m.look.timeout > 0.0f && at - run.look.since >= m.look.timeout ) {
+				run.look.timedOut = true;
+				limen::io::fire( self, "OnTimeout", {}, run.touching.front() );
+				if ( m.once ) run.spent = true;
+			}
+		}
+	} else if ( !run.spent && !run.touching.empty() && ::now( self ) >= run.next ) {
 		limen::io::fire( self, "OnTrigger", {}, first ? first : run.touching.front() );
 		run.next = ::now( self ) + std::max( 0.0f, m.wait );
 		if ( m.once && !::signalling( self, m ) ) run.spent = true;
@@ -196,6 +235,7 @@ void limen::TriggerBehavior::initialize( limen::Object& self ) {
 		{ "OnEndTouch", "something leaves it" }, { "OnEndTouchAll", "the last leaves it" },
 		{ "OnTrigger", "something is in it (again each wait while it is)" },
 		{ "OnTouching", "TouchTest: something is in it" }, { "OnNotTouching", "TouchTest: nothing is in it" },
+		{ "OnTimeout", "set off by a look: not looked at in time" },
 	} ) limen::io::declare( self, limen::io::Output{ name, Kind::NONE, description } );
 }
 void limen::TriggerBehavior::tick( limen::Object& self ) {
@@ -229,6 +269,10 @@ const limen::property::Table& limen::TriggerBehavior::State::properties() {
 		LIMEN_PROPERTY( enabled, "trigger.enabled", "enabled" ),
 		LIMEN_PROPERTY( who, "trigger.who", "flags: players 1, npcs 2, physics 8, all 64" ),
 		LIMEN_PROPERTY( filter, "trigger.filter", "Filter name" ),
+		LIMEN_PROPERTY( look.target, "trigger.look.target", "set off by a look at this (a target); none: by a touch" ),
+		LIMEN_PROPERTY( look.cone, "trigger.look.cone", "how near the look: the cosine of the angle from it" ).range( -1, 1 ),
+		LIMEN_PROPERTY( look.time, "trigger.look.time", "seconds looked at, on end" ).min( 0 ),
+		LIMEN_PROPERTY( look.timeout, "trigger.look.timeout", "OnTimeout this long after one came in without looking; 0 never" ).min( 0 ),
 		LIMEN_PROPERTY( wait, "trigger.wait", "seconds between OnTriggers" ).min( 0 ),
 		LIMEN_PROPERTY( once, "trigger.once", "fire once" ),
 		LIMEN_PROPERTY( enter, "trigger.enter", "signal on enter" ).named( { { "on", 0 }, { "off", 1 }, { "none", 2 } } ),
