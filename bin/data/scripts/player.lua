@@ -13,15 +13,13 @@ local timers = {
 if not timers.flashlight:running() then timers.flashlight:start(); end
 if not timers.throw:running() then timers.throw:start(); end
 
--- the hands: what +use took hold of (or the gravity gun caught, items/scripts/gravgun.lua), carried before the eye
-local hands = {
-	distance = 0,
-	scrollSpeed = 32,
-	rotate = false,
-}
+-- the hands: what +use took hold of, carried before the eye as Half-Life 2's player pickup carries it (game/server/hl2/weapon_physcannon.cpp's
+-- CPlayerPickupController and CGrabController; Source units noted, metres here): it weighs a kilogram while held, floats where the hold puts it,
+-- keeps how it was turned to the player's facing (not the eye's pitch), turned to the nearest axis within 30 degrees; let go when held back too long
+local UNIT = 0.0254
+local hands = { mass = 0, turn = nil, inside = nil, error = 0, since = 0 }
 -- what they carry, 0 nothing (the gravity gun reads it)
 local carry = ent:properties( "carry", { uid = { 0, "what the hands carry, 0 nothing", min = 0 } } )
-
 -- setup light
 local light = { entity = nil }
 for k, v in pairs(ent:getChildren()) do
@@ -44,32 +42,86 @@ local playUiSound = function( key, loop )
 	}, 0)
 end
 
--- a prop taken hold of: held where it is, weightless until let go
-local function takeHold( prop )
-	carry.uid = prop:uid()
-	hands.distance = (ent:getComponent("Transform").position - prop:getComponent("Transform"):flatten().position):norm()
-	prop:getComponent("PhysicsBody"):enableGravity(false)
+-- the player's facing: its eye's turn about up alone
+local function facingOf( eye )
+	local forward = eye:axes().forward
+	return Quaternion.axisAngle( Vector3f( 0, 1, 0 ), math.atan2( forward.x, forward.z ) )
 end
--- what the hands carry let go of, thrown along the eye at `force` (an impulse a kilogram) or dropped; false when they carry nothing
-local function letGo( force )
+local function centreOf( physics ) local b = physics:bounds() return ( b.min + b.max ) * 0.5, ( b.max - b.min ) * 0.5 end
+-- a turn as near an axis as it is within 30 degrees: its forward first, then its up about it (AlignAngles, DOT_30DEGREE)
+local function aligned( turn )
+	local function nearest( v ) for _, axis in ipairs( { Vector3f( 1, 0, 0 ), Vector3f( 0, 1, 0 ), Vector3f( 0, 0, 1 ) } ) do local d = v:dot( axis ) if math.abs( d ) > 0.866 then return axis * ( d > 0 and 1 or -1 ) end end return nil end
+	local function onto( from, to ) local axis = from:cross( to ) local s = axis:norm() if s < 1e-5 then return nil end return Quaternion.axisAngle( axis * ( 1 / s ), math.atan2( s, from:dot( to ) ) ) end
+	local forward = turn:rotate( Vector3f( 0, 0, 1 ) )
+	local to = nearest( forward )
+	if to then local r = onto( forward, to ) if r then turn = r:multiply( turn ) end end
+	forward = turn:rotate( Vector3f( 0, 0, 1 ) )
+	local up = turn:rotate( Vector3f( 0, 1, 0 ) )
+	to = nearest( up )
+	if to and math.abs( to:dot( forward ) ) < 0.5 then local r = onto( up, to ) if r then turn = r:multiply( turn ) end end
+	return turn
+end
+-- where the hands hold it: before the eye (its pitch kept within 75 degrees), as far as the player's reach (0.575 m, its box's half diagonal)
+-- and how far it sticks out toward it, plus 0.61 m (24 u); half of that much nearer when a wall is closer; not within its reach of the player's middle
+local function holdPoint( eye, physics )
+	local forward = eye:axes().forward
+	local limit = math.sin( math.rad( 75 ) )
+	if math.abs( forward.y ) > limit then
+		local flat = Vector3f( forward.x, 0, forward.z ):normalize()
+		local y = forward.y > 0 and limit or -limit
+		forward = flat * math.sqrt( 1 - y * y ) + Vector3f( 0, y, 0 )
+	end
+	local _, half = centreOf( physics )
+	local r = 22.6 * UNIT + math.abs( forward.x ) * half.x + math.abs( forward.y ) * half.y + math.abs( forward.z ) * half.z
+	local distance = 24 * UNIT + r
+	local _, wall = physicsBody:rayCast( eye.position, forward * ( 12 * UNIT + r ), 1 ) -- (the still world's only)
+	if wall and wall >= 0 then distance = 0.5 * r end
+	local point = eye.position + forward * distance
+	local middle = ent:getComponent( "Transform" ):flatten().position
+	local across = Vector3f( point.x - middle.x, 0, point.z - middle.z )
+	local far = across:norm()
+	if far < r and far > 0 then point = point + across * ( ( r - far ) / far ) end
+	return point
+end
+local function eyeOf() return fixedCamera and ent:getComponent( "Transform" ):flatten() or camera.transform:flatten() end
+
+-- a prop taken hold of: a kilogram while held, weightless, its turn to the player's facing kept (aligned)
+local function takeHold( prop )
+	local physics = prop:getComponent( "PhysicsBody" )
+	local transform = prop:getComponent( "Transform" ):flatten()
+	carry.uid = prop:uid()
+	hands.mass = physics:getMass()
+	hands.turn = aligned( facingOf( eyeOf() ):inverse():multiply( transform.orientation ) )
+	hands.inside = transform.orientation:inverse():rotate( centreOf( physics ) - transform.position ) -- (its centre in its own axes, as it was taken)
+	hands.error, hands.since = 0, time.current()
+	physics:setMass( 1 )
+	physics:enableGravity( false )
+end
+-- what the hands carry let go of: thrown along the eye (player_throwforce 1000 u times its mass from half to four, a spin), or dropped; false when
+-- they carry nothing
+local function letGo( throw )
 	local prop = carry.uid ~= 0 and entities.get( carry.uid ) or nil
 	carry.uid = 0
-	if not prop then return false end
-	local propPhysics = prop:getComponent("PhysicsBody")
-	propPhysics:enableGravity(true)
-	if force then
-		local eye = fixedCamera and ent:getComponent("Transform"):flatten() or camera.transform:flatten()
-		propPhysics:applyImpulse( eye:axes().forward * propPhysics:getMass() * force )
+	if not prop or not prop:hasComponent( "PhysicsBody" ) then return false end
+	local physics = prop:getComponent( "PhysicsBody" )
+	physics:stopDriving()
+	physics:setMass( hands.mass )
+	physics:enableGravity( true )
+	if throw then
+		local factor = 0.5 + ( math.min( math.max( hands.mass, 0.5 ), 15 ) - 0.5 ) / 14.5 * 3.5
+		physics:applyImpulse( eyeOf():axes().forward * ( 1000 * UNIT * factor ) )
+		local spin = Vector3f( math.random() * 2 - 1, math.random() * 2 - 1, math.random() * 2 - 1 )
+		if spin:norm() > 0 then physics:applyAngularVelocity( Quaternion.axisAngle( spin:normalize(), math.rad( 10 ) * factor ), 0.1 ) end
 		playUiSound("phys_launch"..math.random(1,4))
 	end
 	return true
 end
--- the gravity gun's asks of the hands: take hold of what it caught, launch what they carry
+-- the gravity gun's asks of the hands: take hold of what it caught, throw what they carry
 ent:addHook( "player:Carry.%UID%", function( payload )
 	local prop = entities.get( payload.uid )
 	if prop and carry.uid == 0 then takeHold( prop ) end
 end )
-ent:addHook( "player:Throw.%UID%", function( payload ) letGo( payload.force or 50 ) end )
+ent:addHook( "player:Throw.%UID%", function( payload ) letGo( true ) end )
 
 local function tickFlashlight( transform, axes, inputState )
 	if light.enabled then
@@ -87,25 +139,30 @@ local function tickFlashlight( transform, axes, inputState )
 	end
 end
 
--- what the hands carry follows the eye: the wheel brings it nearer or farther, +attack3 turns it with the view; +attack throws it when nothing in hand does
+-- what the hands carry, floated to where the hold puts it each physics step (no faster than 25.4 m/s nor 3600 degrees a second), turned as the
+-- player faces; +attack throws it (unless what is in hand fires), +attack2 drops it; held back too long (filtered past 0.305 m, 12 u, after a
+-- second), let go
 local function tickHands( transform, axes )
 	if carry.uid == 0 then return end
 	local prop = entities.get( carry.uid )
-	if not prop then carry.uid = 0 return end -- gone while held
-	local wheel = inputs.analog("MouseWheel")
-	if wheel ~= 0 then hands.distance = hands.distance + (wheel / 120 * hands.scrollSpeed) * time.delta() end
-	if inputs.action("attack3") then hands.rotate = not hands.rotate end
-	if inputs.action("attack") and not inventory.held( ent ) and timers.throw:elapsed() > 0.5 then
-		timers.throw:reset()
-		letGo( 50 )
-		return
+	if not prop or not prop:hasComponent( "PhysicsBody" ) then carry.uid = 0 return end -- gone while held
+	local physics = prop:getComponent( "PhysicsBody" )
+	if physics:frozen() then letGo( false ) return end
+	if inputs.action( "attack" ) and not inventory.held( ent ) and timers.throw:elapsed() > 0.5 then timers.throw:reset() letGo( true ) return end
+	if inputs.action( "attack2" ) and not inventory.held( ent ) then letGo( false ) return end
+	local eye = eyeOf()
+	local target = holdPoint( eye, physics )
+	local want = facingOf( eye ):multiply( hands.turn )
+	local origin
+	origin, want = physics:heldThrough( eye.position, target - want:rotate( hands.inside ), want ) -- (gone through a portal the eye looks through: held past it)
+	physics:driveTo( origin, want, 0, 1000 * UNIT, math.rad( 3600 ) )
+	local now = time.current()
+	if now - hands.since > 1 then
+		local dt = math.max( time.delta(), 1 / 240 )
+		local centre = centreOf( physics )
+		hands.error = ( 1 - dt ) * hands.error + dt * ( target - centre ):norm()
+		if hands.error > 12 * UNIT then letGo( false ) return end
 	end
-	local propTransform = prop:getComponent("Transform")
-	local propPhysics = prop:getComponent("PhysicsBody")
-	if hands.rotate then propTransform.orientation = camera.transform:flatten().orientation end
-	local target = transform.position + (axes.forward * hands.distance)
-	local offset = target - propTransform:flatten().position
-	propPhysics:applyImpulse((offset * 15.0 + propPhysics:getVelocity() * -2.0) * propPhysics:getMass() * time.delta())
 end
 
 -- Source's own sounds for what the player does at a ladder and in water, by the names the game gives them (a sound script: `Ladder.StepLeft`, `Player.Swim`, in the game's archives' scripts/sounds/*.txt, which say the
