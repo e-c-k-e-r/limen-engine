@@ -45,7 +45,7 @@ namespace impl {
 	// side's frame): world.bodies' indices; and one of them as such a stand-in (its transform's place given), and a stand-in's contacts but those past the plane
 	void portalBeyond( const limen::physics::World&, const impl::OpenPortal&, const pod::PhysicsBody& body, limen::stl::vector<uint32_t>& out );
 	void portalStandIn( const impl::OpenPortal&, const pod::PhysicsBody& other, pod::PhysicsBody& standIn, pod::Transform<>& transform );
-	void portalPast( const pod::Portal&, pod::Manifold& );
+	void portalPast( const pod::Portal&, pod::Manifold&, const pod::PhysicsBody* standIn = NULL );
 	// the nearest open portal a ray goes into before `distance`, and how far along it is: none, NULL
 	const impl::OpenPortal* portalEntered( const limen::stl::vector<impl::OpenPortal>& open, const pod::Ray&, float distance, float& at );
 

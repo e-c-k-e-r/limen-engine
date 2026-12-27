@@ -789,7 +789,7 @@ void limen::physics::step( limen::physics::World& world, float dt ) {
 						impl::portalStandIn( *portal, *bodies[beyond[k]], standIn, standIns.transforms[k] );
 						pod::Manifold manifold;
 						if ( !impl::generateManifold( body, standIn, manifold, dt ) ) continue;
-						impl::portalPast( portal->self, manifold );
+						impl::portalPast( portal->self, manifold, &standIn );
 						if ( manifold.points.empty() ) continue;
 						impl::computeLocalManifold( manifold );
 						impl::reduceManifold( manifold );

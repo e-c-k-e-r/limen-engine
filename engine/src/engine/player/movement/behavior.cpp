@@ -324,8 +324,11 @@ void limen::PlayerMovementBehavior::tick(limen::Object& self) {
 					float floorDot = limen::vector::dot(downHit.contact.normal, axes.up);
 					float stairYDifference = downHit.contact.point.y - feetY;
 
+					// (in a portal's opening, any lip at its foot: Source steps up all under its step height, and an opening a hair over the floor is
+					// one, which a capsule is held at)
+					const float least = physicsBody.portal ? 0.002f : 0.05f;
 					if ( floorDot > limen::physics::settings.groundedThreshold ) {
-						if ( stairYDifference > 0.05f && stairYDifference <= stepHeight ) {
+						if ( stairYDifference > least && stairYDifference <= stepHeight ) {
 							transform.position.y += stairYDifference;
 
 							if ( this->hasComponent<limen::PlayerCameraBehavior::State>() ) {

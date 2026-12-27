@@ -333,9 +333,34 @@ void impl::portalStandIn( const impl::OpenPortal& portal, const pod::PhysicsBody
 	standIn.solving.valid = false;
 	standIn.bounds = impl::computeAABB( standIn );
 }
-void impl::portalPast( const pod::Portal& portal, pod::Manifold& manifold ) {
+void impl::portalPast( const pod::Portal& portal, pod::Manifold& manifold, const pod::PhysicsBody* standIn ) {
 	auto& points = manifold.points;
-	points.erase( std::remove_if( points.begin(), points.end(), [&]( const pod::Contact& c ) { return localOf( portal, c.point ).z > -ON_PLANE; } ), points.end() );
+	const auto inverse = limen::quaternion::inverse( portal.orientation );
+	// a triangle of the stand-in lying in its plane: the surface its partner is on, met at whatever part of it (an edge of a strip of it under
+	// the opening, met by a capsule's round end as it walks in, pushed it back out)
+	const limen::Mesh* mesh = standIn && standIn->collider.type == pod::ShapeType::MESH ? standIn->collider.mesh.mesh : NULL;
+	const auto partnersOwn = [&]( const pod::Contact& c ) {
+		for ( const uint32_t feature : { c.featureA, c.featureB } ) {
+			if ( feature == (uint32_t) -1 ) continue;
+			// (one of its triangles: the other's feature may be a hull's piece)
+			const auto [ view, slot ] = pod::BVH::unpackID( feature );
+			if ( view >= mesh->buffer_views.size() || slot >= limen::mesh::triangleSlots( mesh->buffer_views[view] ) ) continue;
+			const auto triangle = impl::fetchTriangle( *mesh, feature, *standIn );
+			bool flat = std::fabs( limen::quaternion::rotate( inverse, triangle.normal ).z ) > 0.99f;
+			for ( const auto& corner : triangle.points ) flat = flat && std::fabs( localOf( portal, corner ).z ) < 2.0f * ON_PLANE;
+			if ( flat ) return true;
+		}
+		return false;
+	};
+	points.erase( std::remove_if( points.begin(), points.end(), [&]( const pod::Contact& c ) {
+		const auto local = localOf( portal, c.point );
+		if ( local.z > -ON_PLANE ) return true;
+		if ( mesh && partnersOwn( c ) ) return true;
+		// the surface its partner is on, brought back, is its plane: within the opening that is the hole in it, not a wall (a contact midway in a
+		// body's reach into it, pushing along the way it faces: what walks in was held at the plane)
+		const auto normal = limen::quaternion::rotate( inverse, c.normal );
+		return std::fabs( normal.z ) > 0.7f && std::fabs( local.x ) < portal.half.x && std::fabs( local.y ) < portal.half.y && local.z + c.penetration * 0.5f + ON_PLANE >= 0.0f;
+	} ), points.end() );
 }
 const impl::OpenPortal* impl::portalEntered( const limen::stl::vector<impl::OpenPortal>& open, const pod::Ray& ray, float distance, float& at ) {
 	const impl::OpenPortal* nearest = NULL;

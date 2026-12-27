@@ -188,6 +188,92 @@ TEST(Portal_ACharacterComesOutUpright, {
 	limen::physics::settings = saved;
 })
 
+// what walks into an opening slowly goes through: the wall its partner is on, brought back to the opening's plane, has the opening's hole in it
+TEST(Portal_ACharacterWalkingInGoesThrough, {
+	auto saved = limen::physics::settings;
+	{
+		Rooms rooms;
+		// (the partner's wall a mesh too, its face where the partner is, as a map's world is)
+		limen::Object meshWallObject, bodyObject;
+		const auto wallMesh = floorMesh( 4, 5.0f );
+		auto& meshWall = limen::physics::create( rooms.world, meshWallObject, 0.0f, pod::Vector3f{} );
+		limen::physics::initialize( meshWall, wallMesh, false );
+		meshWallObject.getComponent<pod::Transform<>>().orientation = meshWall.transform->orientation = limen::quaternion::axisAngle( pod::Vector3f{ 0, 0, 1 }, HALF_TURN * 0.5f ); // (its up towards -x)
+		place( meshWallObject, meshWall, { 30.0f, 2.0f, 0.0f } );
+		limen::physics::refresh( rooms.world );
+		auto& body = limen::physics::create( rooms.world, bodyObject, 80.0f, pod::Vector3f{} );
+		limen::physics::initialize( body, pod::Capsule{ .radius = 0.3f, .up = { 0, 0.5f, 0 } } );
+		body.angularFactor = {};
+		body.collider.category = pod::Collider::CATEGORY_PLAYER;
+		body.transform->position = { 0.0f, 0.85f, 0.0f };
+		// (as a walk drives it: a metre a second into the opening, set each step)
+		rooms.run( 3.0f, [&]{ if ( !body.portalPasses ) body.velocity = { 0.0f, -1.0f, 0.0f }; } );
+		EXPECT_EQ( body.portalPasses, 1u );
+		EXPECT_TRUE( body.transform->position.x > 20.0f && body.transform->position.x < 29.7f );
+		limen::physics::destroy( bodyObject );
+		limen::physics::destroy( meshWallObject );
+	}
+	limen::physics::settings = saved;
+})
+
+// a character walking into a wall portal whose bottom is a hair over the floor (Portal's fixed ones: 2 units), on the hair as a walk's step puts
+// it, its partner on a wall that is a mesh with an edge across its opening (a strip of it under 30 cm), goes through, in the middle and off it
+// (the partner's wall brought back lies in the opening's plane: the hole, whichever part of it a round end meets)
+TEST(Portal_ACharacterWalksIntoAWallPortalWhosePartnersWallHasAnEdgeAcrossIt, {
+	auto saved = limen::physics::settings;
+	for ( float across : { 0.0f, 0.2f, -0.3f } ) {
+		limen::physics::World world;
+		world.gravity = { 0, -9.81f, 0 };
+		limen::Object floorObject, wallObject, landingObject, partnerWallObject, bodyObject;
+		// the near room: its floor (top at y = 0, x 0 to 10) and the wall it is on (its face at x = 0)
+		auto& floor = limen::physics::create( world, floorObject, 0.0f, pod::Vector3f{} );
+		limen::physics::initialize( floor, pod::OBB{ .center = {}, .extent = { 5.0f, 0.5f, 5.0f } } );
+		place( floorObject, floor, { 5.0f, -0.5f, 0.0f } );
+		auto& wall = limen::physics::create( world, wallObject, 0.0f, pod::Vector3f{} );
+		limen::physics::initialize( wall, pod::OBB{ .center = {}, .extent = { 0.5f, 5.0f, 5.0f } } );
+		place( wallObject, wall, { -0.5f, 5.0f, 0.0f } );
+		// the far room: its floor (x 20 to 30) and its wall at x = 30, a strip 30 cm high under the rest
+		auto& landing = limen::physics::create( world, landingObject, 0.0f, pod::Vector3f{} );
+		limen::physics::initialize( landing, pod::OBB{ .center = {}, .extent = { 5.0f, 0.5f, 5.0f } } );
+		place( landingObject, landing, { 25.0f, -0.5f, 0.0f } );
+		limen::Mesh partnerWall;
+		partnerWall.bind<pod::Vertex_3F2F, uint16_t>();
+		limen::stl::vector<pod::Vertex_3F2F> vertices;
+		for ( const float y : { 0.0f, 0.3f, 5.0f } ) for ( const float z : { -5.0f, 5.0f } ) vertices.emplace_back( pod::Vertex_3F2F{ pod::Vector3f{ 30.0f, y, z }, pod::Vector2f{} } );
+		partnerWall.insertVertices<pod::Vertex_3F2F>( vertices );
+		partnerWall.insertIndices<uint16_t>( { 0, 1, 2, 1, 3, 2, 2, 3, 4, 3, 5, 4 } ); // (facing -x)
+		partnerWall.updateDescriptor();
+		auto& partnerWallBody = limen::physics::create( world, partnerWallObject, 0.0f, pod::Vector3f{} );
+		limen::physics::initialize( partnerWallBody, partnerWall, false );
+		limen::physics::refresh( world );
+		// the portals, their middles 1.42 m up (their bottoms 5 cm over the floor)
+		pod::Portal a, b;
+		a.position = { 0.0f, 1.4224f, 0.0f };
+		a.orientation = limen::quaternion::axisAngle( pod::Vector3f{ 0, 1, 0 }, HALF_TURN * 0.5f ); // (+z towards +x)
+		b.position = { 30.0f, 1.4224f - 0.025f, 0.0f }; // (its floor 2.5 cm under the near one's, brought back)
+		b.orientation = limen::quaternion::axisAngle( pod::Vector3f{ 0, 1, 0 }, -HALF_TURN * 0.5f ); // (+z towards -x)
+		a.id = limen::physics::addPortal( world, a );
+		b.id = limen::physics::addPortal( world, b );
+		a.partner = b.id; limen::physics::setPortal( world, a );
+		b.partner = a.id; limen::physics::setPortal( world, b );
+		// a player's capsule (0.39 round, 1.83 tall) 2 m out, driven at 4 m/s into it, on the hair as a walk's step puts it
+		auto& body = limen::physics::create( world, bodyObject, 80.0f, pod::Vector3f{} );
+		limen::physics::initialize( body, pod::Capsule{ .radius = 0.39f, .up = { 0, 0.525f, 0 } } );
+		body.angularFactor = {};
+		body.collider.category = pod::Collider::CATEGORY_PLAYER;
+		body.transform->position = { 2.0f, 0.915f + 0.05f, across };
+		const float dt = limen::physics::settings.timestep;
+		for ( int i = 0; i < int( 2.0f / dt ) && !body.portalPasses; ++i ) {
+			body.velocity.x = -4.0f; body.velocity.z = 0.0f;
+			if ( body.transform->position.y < 0.915f + 0.05f ) { body.transform->position.y = 0.915f + 0.05f; body.velocity.y = std::max( body.velocity.y, 0.0f ); }
+			limen::physics::substep( world, dt, limen::physics::settings.substeps );
+		}
+		EXPECT_EQ( body.portalPasses, 1u );
+		for ( auto* object : { &bodyObject, &partnerWallObject, &landingObject, &wallObject, &floorObject } ) limen::physics::destroy( *object );
+	}
+	limen::physics::settings = saved;
+})
+
 // a ray into the opening meets nothing; one that goes through meets what is past the partner, its whole way long
 TEST(Portal_RaysStopAtAnOpeningOrGoThrough, {
 	auto saved = limen::physics::settings;
