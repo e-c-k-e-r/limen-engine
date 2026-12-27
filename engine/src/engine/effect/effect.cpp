@@ -24,6 +24,7 @@ namespace {
 	constexpr float GLOW_NEAR = 0.3f; // metres before a glow's middle what is there does not hide it (its lamp)
 	limen::stl::vector<Shown> shown;
 	limen::stl::unordered_map<size_t, Shown> held; // on entities, by their uid
+	limen::stl::unordered_map<size_t, limen::effect::Strip> strips; // likewise
 	size_t scene = 0; // whose they are
 	// a picture's frames as textures, made the first time it is shown (after a restart, again: lost)
 	using Picture = limen::effect::Picture;
@@ -125,6 +126,7 @@ namespace {
 		::scene = uid;
 		::shown.clear();
 		::held.clear();
+		::strips.clear();
 	}
 }
 
@@ -163,12 +165,17 @@ void limen::effect::hold( size_t uid, const Sprite& sprite ) {
 	s.seen = seen;
 	s.path = std::move( path );
 }
-void limen::effect::release( size_t uid ) { ::held.erase( uid ); }
-size_t limen::effect::count() { return ::shown.size() + ::held.size(); }
+void limen::effect::holdStrip( size_t uid, Strip&& strip ) {
+	::own();
+	if ( !uid || strip.image.empty() || strip.points.size() < 2 ) { ::strips.erase( uid ); return; }
+	::strips[uid] = std::move( strip );
+}
+void limen::effect::release( size_t uid ) { ::held.erase( uid ); ::strips.erase( uid ); }
+size_t limen::effect::count() { return ::shown.size() + ::held.size() + ::strips.size(); }
 void limen::effect::lost() { ::pictures.clear(); }
 void limen::effect::draw( float dt ) {
 	::own();
-	if ( ::shown.empty() && ::scene == 0 ) return;
+	if ( ::shown.empty() && ::strips.empty() && ::scene == 0 ) return;
 	for ( auto& s : ::shown ) if ( s.drawn ) s.age += dt; // (each is drawn a frame at least: a long frame does not lose a muzzle's flash)
 	::shown.erase( std::remove_if( ::shown.begin(), ::shown.end(), []( const Shown& s ) { return s.drawn && s.age >= s.sprite.seconds; } ), ::shown.end() ); // (one of 0 s: once drawn)
 	if ( limen::scene::scenes.empty() ) return;
@@ -279,6 +286,36 @@ void limen::effect::draw( float dt ) {
 			for ( int k = 0; k < 4; ++k ) sprite.corners[k] = corners[k];
 		}
 		sprites.emplace_back( sprite );
+	}
+	// strips: a quad a step, along each, its picture's texels along it by length; one whose entity is gone, gone
+	for ( auto it = ::strips.begin(); it != ::strips.end(); ) {
+		if ( !limen::Entity::find( it->first ) ) { it = ::strips.erase( it ); continue; }
+		const auto& strip = it->second;
+		const auto* picture = ::pictureOf( strip.image );
+		++it;
+		if ( !picture || picture->frames.empty() ) continue;
+		const float tall = picture->aspect > 0.0f ? picture->width / picture->aspect : picture->width;
+		const float perMetre = strip.texel > 0.0f && tall > 0.0f ? 1.0f / ( strip.texel * tall ) : 0.0f;
+		float v = 0.0f;
+		for ( size_t i = 0; i + 1 < strip.points.size(); ++i ) {
+			const pod::Vector3f from = strip.points[i], to = strip.points[i + 1], along = to - from;
+			const float length = limen::vector::norm( along );
+			if ( length < 1.0e-6f ) continue;
+			limen::renderer::WorldSprite sprite;
+			sprite.texture = picture->frames.front();
+			const auto colorAt = [&]( size_t k ) { return k < strip.colors.size() ? strip.colors[k] : pod::Vector4f{ 1, 1, 1, 1 }; };
+			sprite.color = ( colorAt( i ) + colorAt( i + 1 ) ) * 0.5f;
+			sprite.blend = limen::renderer::WorldSprite::ALPHA;
+			sprite.facing = limen::renderer::WorldSprite::AXIS;
+			sprite.at = ( from + to ) * 0.5f;
+			sprite.axis = along / length;
+			const float x = strip.width * 0.5f, y = length * 0.5f;
+			sprite.corners[0] = { -x, -y, 0 }; sprite.corners[1] = { -x, y, 0 }; sprite.corners[2] = { x, y, 0 }; sprite.corners[3] = { x, -y, 0 };
+			const float next = perMetre > 0.0f ? v + length * perMetre : 1.0f;
+			sprite.uv = { 0.0f, perMetre > 0.0f ? v : 0.0f, 1.0f, next };
+			v = perMetre > 0.0f ? next : 0.0f;
+			sprites.emplace_back( sprite );
+		}
 	}
 	limen::particles::sprites( sprites ); // (the CPU's particles)
 	limen::portal::frames( sprites ); // (the portals' frames)

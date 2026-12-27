@@ -263,6 +263,7 @@ bool ext::valve::describesClass( const limen::stl::string& classname ) {
 		|| classname == "phys_ballsocket" || classname == "phys_constraint" || classname == "phys_hinge" || classname == "phys_slideconstraint" || classname == "phys_lengthconstraint"
 		|| classname == "phys_spring" || classname == "phys_ragdollconstraint" || classname == "phys_motor" || classname == "point_template" || classname == "env_entity_maker"
 		|| classname == "env_texturetoggle" || classname == "material_modify_control" || classname == "env_soundscape" || classname == "env_soundscape_triggerable"
+		|| classname == "keyframe_rope" || classname == "move_rope"
 		|| ext::valve::portal::describesClass( classname );
 }
 
@@ -639,6 +640,35 @@ bool ext::valve::describeClass( limen::graph::ImportContext& import, const pod::
 		b.set( "soundscape.radius", radius < 0.0f ? -1.0f : radius * units );
 		b.set( "soundscape.on", keys.number( "StartDisabled", 0.0 ) == 0.0 );
 		b.behavior( "SoundscapeBehavior" ).behavior( "AudioEmitterBehavior" );
+	}
+	// a rope from it to its NextKey's (rope.cpp, c_rope.cpp): none and not Dangling, nothing; Slack less Source's 100 more than they are apart (Type 0
+	// ten nodes, 1 four, 2 two, none five), Subdiv points between, Width, RopeMaterial (none: cable/cable), a texel every TextureScale / 4 units
+	// along, pulled by Source's rope gravity (1500 units/s^2); Dangling: its far end free
+	else if ( classname == "keyframe_rope" || classname == "move_rope" ) {
+		const auto next = keys.text( "NextKey" );
+		const bool dangling = keys.number( "Dangling", 0.0 ) != 0.0;
+		if ( !next.empty() || dangling ) {
+			const float slack = ( (float) keys.number( "Slack", 25.0 ) - 100.0f ) * units;
+			b.set( "rope.to", next );
+			b.set( "rope.slack", slack );
+			b.set( "rope.length", std::max( 0.0f, slack ) );
+			const int type = keys.has( "Type" ) ? (int) keys.number( "Type", 0.0 ) : -1;
+			b.set( "rope.nodes", (uint32_t) ( type == 0 ? 10 : type == 1 ? 4 : type == 2 ? 2 : 5 ) );
+			int subdiv = (int) keys.number( "Subdiv", 2.0 );
+			if ( subdiv == 255 ) subdiv = 2;
+			b.set( "rope.between", (uint32_t) std::clamp( subdiv, 0, 7 ) );
+			b.set( "rope.width", (float) keys.number( "Width", 2.0 ) * units );
+			auto material = keys.text( "RopeMaterial" );
+			if ( material.empty() ) { const int shader = (int) keys.number( "RopeShader", 0.0 ); material = shader == 1 ? "cable/rope" : shader == 2 ? "cable/chain" : "cable/cable"; }
+			material = limen::string::lowercase( limen::string::replace( material, "\\", "/" ) );
+			if ( !material.ends_with( ".vmt" ) ) material += ".vmt";
+			if ( !material.starts_with( "materials/" ) ) material = "materials/" + material;
+			b.set( "rope.image", "valve://" + material );
+			b.set( "rope.texel", (float) keys.number( "TextureScale", 4.0 ) * units / 4.0f );
+			b.set( "rope.gravity", pod::Vector3f{ 0.0f, -1500.0f * units, 0.0f } );
+			b.set( "rope.loose", dangling );
+			b.behavior( "RopeBehavior" );
+		}
 	}
 	// the frame its target's or its material's textures show, by I/O (its textures: the importer's describeTextureFrames)
 	else if ( classname == "env_texturetoggle" || classname == "material_modify_control" ) b.behavior( "TextureFrameBehavior" );

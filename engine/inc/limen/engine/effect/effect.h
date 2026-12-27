@@ -37,7 +37,16 @@ namespace limen {
 		void LIMEN_API add( const Sprite& );
 		// one shown on an entity while it is there (a glow, an energy ball): `at` from its place; again: its sprite changed
 		void LIMEN_API hold( size_t uid, const Sprite& );
-		void LIMEN_API release( size_t uid );
+		void LIMEN_API release( size_t uid ); // (a sprite or a strip)
+		// a strip through points (a rope, a cable): from each to the next a quad `width` across turned to the eye along it, its picture along it a texel
+		// every `texel` metres (0: once a quad), each point's colour (none: white), over what is behind by its alpha; held on an entity while it is there
+		struct LIMEN_API Strip {
+			limen::stl::vector<pod::Vector3f> points; // in the world
+			limen::stl::vector<pod::Vector4f> colors;
+			limen::stl::string image;
+			float width = 0.05f, texel = 0.0f;
+		};
+		void LIMEN_API holdStrip( size_t uid, Strip&& );
 		// a streak from `from` to `to` (a tracer), `width` metres across, turned to the eye along it
 		void LIMEN_API streak( const pod::Vector3f& from, const pod::Vector3f& to, const limen::stl::string& image, float width, const pod::Vector4f& color, float seconds );
 		// each frame: their ages, what of them shows given to the renderer
