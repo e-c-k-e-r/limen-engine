@@ -316,6 +316,8 @@ namespace limen {
 			limen::stl::vector<limen::stl::string> hulls; // ragdoll hull meshes it holds in Resources::meshes, given back with it
 			// async work such as a reload's reads checks this to know the instance still exists; a reset replaces it
 			std::shared_ptr<bool> lifetime = std::make_shared<bool>( true );
+			// what its node entities were described from where it took another read's build that is not alike (limen::graph::place); none: `model`
+			std::shared_ptr<const Model> described;
 			limen::Object* entityOf( int32_t node ) const { return 0 <= node && (size_t) node < entities.size() ? entities[node] : NULL; }
 		};
 		// what the game removed of an instance (its `gone`), kept on its root by limen::graph::unload for the instance its asset is read again as

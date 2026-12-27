@@ -123,6 +123,18 @@ bool limen::graph::place( limen::graph::ImportContext& import, limen::Object& ro
 			const auto found = resources.shared.models.find( import.sharedAs );
 			auto model = found != resources.shared.models.end() ? found->second.lock() : nullptr;
 			if ( model && model->built && !model->tagged && graphdetail::share( resources, *model ) ) {
+				// its node entities were made from what it read: described by the build it takes instead, node for node (the same model read
+				// alike), or what it read kept with it where they differ
+				if ( auto* instance = limen::graph::instanceOf( root ) ) {
+					const bool alike = model->nodes.size() == import.model->nodes.size();
+					for ( int32_t index = 0; index < (int32_t) instance->entities.size(); ++index ) {
+						auto* entity = instance->entityOf( index );
+						auto* origin = entity ? limen::description::originOf( *entity ) : nullptr;
+						if ( !origin || index >= (int32_t) import.model->nodes.size() || origin->description != import.model->nodes[index].description ) continue;
+						if ( alike && model->nodes[index].description ) origin->description = model->nodes[index].description;
+						else instance->described = import.model;
+					}
+				}
 				import.model = std::move( model );
 				import.taken = true;
 				import.store = nullptr;
