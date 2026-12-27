@@ -3,6 +3,6 @@
 	"name": "Portal",
 	"behaviors": [ "PortalBehavior" ],
 	"metadata": {
-		"portal": { "group": 0, "second": true, "open": false, "color": [ 1.0, 0.63, 0.13, 1.0 ] }
+		"portal": { "group": 0, "second": true, "open": false, "edge": "portal_2_edge", "color": [ 1.0, 0.63, 0.13, 1.0 ] }
 	}
 }

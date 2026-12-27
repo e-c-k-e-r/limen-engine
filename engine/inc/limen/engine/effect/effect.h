@@ -3,6 +3,8 @@
 #include <limen/config.h>
 #include <limen/utils/memory/string.h>
 #include <limen/utils/math/vector.h>
+#include <limen/utils/renderer/backend.h>
+#include <limen/utils/memory/vector.h>
 #include <functional>
 
 // pictures in the world for a while (Source's sprites, decals and tracers): an explosion's fire, a bullet's hole, its streak; the current scene's, gone with it
@@ -28,6 +30,10 @@ namespace limen {
 			struct { limen::stl::string image; float seconds = 0.0f, width = 0.0f; } trail;
 		};
 		constexpr size_t DECALS = 128; // the most lying on surfaces at once: the oldest go first
+		// a picture's frames as textures, made the first time it is asked for (a VTF's frames each one; `effect://disk` the engine's soft white disk): its
+		// width over its height and in texels; none there: NULL
+		struct LIMEN_API Picture { limen::stl::vector<limen::renderer::TextureId> frames; float aspect = 1.0f, width = 0.0f; bool tried = false; };
+		const Picture* LIMEN_API picture( const limen::stl::string& image );
 		void LIMEN_API add( const Sprite& );
 		// one shown on an entity while it is there (a glow, an energy ball): `at` from its place; again: its sprite changed
 		void LIMEN_API hold( size_t uid, const Sprite& );

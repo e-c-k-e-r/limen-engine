@@ -29,6 +29,7 @@ namespace limen {
 			bool open = true; // closed: it is the surface it is on
 			pod::Vector2f size = { 1.6256f, 2.7432f }; // (m) its opening, wide and high: Portal 1's 64 by 108 units
 			pod::Vector4f color = {}; // its opening's rim, seen about what it shows (w: how strong); none: none
+			limen::stl::string edge; // an effect (limen::particles::effect: Portal's portal_1_edge) sent out round its opening while it is open; none: none
 			float depth = 2.0f; // (m) how far behind it what is in it may reach
 			// (m/s) out of it while it faces up (within 45 degrees) at least this fast upwards: Portal 1's 50 units/s, 225 when in by one that
 			// faces up too, 300 for a character; out of it no faster than `fastest` (1000 units/s); 0: none
@@ -42,6 +43,7 @@ namespace limen {
 				bool placed = false;
 				pod::Vector3f position = {};
 				pod::Quaternion<> orientation = { 0, 0, 0, 1 };
+				size_t edge = 0; // its edge's emitter (an entity's uid)
 			} run;
 
 			static const limen::property::Table& properties();

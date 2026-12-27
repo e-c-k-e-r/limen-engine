@@ -1,0 +1,123 @@
+#pragma once
+
+// particles moved on the GPU (limen::particles, ext::vulkan::particles): an emitter's settings and its frame as float4s (ParticleEmitter below, the
+// backend's GpuEmitter), its particles two float4s each (position and age, velocity and life; life 0: none there). A particle starts as the CPU's does,
+// by the same hash of its seed and spawn index
+
+// its rows of float4s
+static const uint EMITTER_MODEL = 0; // its model (4 columns)
+static const uint EMITTER_INVERSE = 4; // its inverse (4 columns)
+static const uint EMITTER_VELOCITY = 8; // xyz its velocity, w how much of it they take
+static const uint EMITTER_EXTENTS = 9; // xyz its shape's, w its shape (0 point, 1 sphere, 2 box, 3 ring)
+static const uint EMITTER_DIRECTION = 10; // xyz their way, w how far from it (degrees)
+static const uint EMITTER_GRAVITY = 11; // xyz (in its space when they are local), w damping
+static const uint EMITTER_MOTION = 12; // speed from, to; life from, to
+static const uint EMITTER_SIZE = 13; // size at start, at end; stretch; facing (0 eye, 1 velocity)
+static const uint EMITTER_COLOR_START = 14;
+static const uint EMITTER_COLOR_END = 15;
+static const uint EMITTER_SHEET = 16; // columns, rows, fps, its picture's frame's width over its height
+static const uint EMITTER_SPAWN = 17; // (as bits) spawned before this frame, how many now, its cap, its seed
+static const uint EMITTER_FLAGS = 18; // (as bits) 1 on its surface, 2 local, 4 hidden; its mask; how many attractors; 0
+static const uint EMITTER_TIME = 19; // x: the frame's seconds; y, z: how fast away from its shape's middle, from, to
+// each attractor: its inverse (4 columns); its middle (xyz) and shape (w: 0 sphere, 1 box); its -z (xyz); its extents (xyz) and strength (w);
+// attenuation, directionality, its mask (as bits)
+static const uint EMITTER_ATTRACTORS = 20;
+static const uint ATTRACTOR_ROWS = 8;
+static const uint ATTRACTORS = 8;
+
+float4x4 particleMatrix( StructuredBuffer<float4> e, uint at ) { return transpose( float4x4( e[at], e[at + 1], e[at + 2], e[at + 3] ) ); }
+
+// Chris Wellons' lowbias32 (limen::particles::random's)
+uint particleHash( uint x ) {
+	x ^= x >> 16; x *= 0x7FEB352Du;
+	x ^= x >> 15; x *= 0x846CA68Bu;
+	x ^= x >> 16;
+	return x;
+}
+float particleRandom( uint seed, uint index, uint k ) {
+	const uint h = particleHash( particleHash( particleHash( seed ^ 0x9E3779B9u ) ^ index ) ^ ( k * 0xC2B2AE35u ) );
+	return float( h >> 8 ) * ( 1.0 / 16777216.0 );
+}
+
+static const float PARTICLE_TURN = 6.2831853;
+// any two ways across one (a unit one)
+void particleAcross( float3 n, out float3 a, out float3 b ) {
+	const float3 helper = abs( n.y ) < 0.9 ? float3( 0, 1, 0 ) : float3( 1, 0, 0 );
+	a = normalize( cross( helper, n ) );
+	b = cross( n, a );
+}
+// where a particle starts and how fast (in the world, or the emitter's space when local), and how long it lives (limen::particles::start)
+void particleStart( StructuredBuffer<float4> e, uint index, out float3 position, out float3 velocity, out float life ) {
+	const uint4 spawn = asuint( e[EMITTER_SPAWN] );
+	const uint flags = asuint( e[EMITTER_FLAGS].x ), seed = spawn.w;
+	const float4 extents = e[EMITTER_EXTENTS];
+	const bool surface = ( flags & 1u ) != 0u;
+	float r[10];
+	[unroll] for ( uint k = 0; k < 10; ++k ) r[k] = particleRandom( seed, index, k );
+	position = float3( 0 );
+	const uint shape = uint( extents.w );
+	if ( shape == 1u ) {
+		const float u = 2.0 * r[0] - 1.0, a = PARTICLE_TURN * r[1], ring = sqrt( max( 0.0, 1.0 - u * u ) );
+		const float radius = surface ? 1.0 : pow( r[2], 1.0 / 3.0 );
+		const float3 radii = float3( extents.x, extents.y > 0.0 ? extents.y : extents.x, extents.z > 0.0 ? extents.z : extents.x );
+		position = float3( ring * cos( a ) * radii.x, u * radii.y, ring * sin( a ) * radii.z ) * radius;
+	} else if ( shape == 2u ) {
+		position = float3( 2.0 * r[0] - 1.0, 2.0 * r[1] - 1.0, 2.0 * r[2] - 1.0 ) * extents.xyz;
+		if ( surface ) {
+			const float xy = extents.x * extents.y, yz = extents.y * extents.z, zx = extents.z * extents.x, all = max( xy + yz + zx, 1.0e-12 );
+			const float pick = r[3] * all, side = r[4] < 0.5 ? -1.0 : 1.0;
+			if ( pick < xy ) position.z = side * extents.z;
+			else if ( pick < xy + yz ) position.x = side * extents.x;
+			else position.y = side * extents.y;
+		}
+	} else if ( shape == 3u ) {
+		const float a = PARTICLE_TURN * r[0], out = surface ? 1.0 : 1.0 + ( r[1] - 0.5 ) * ( extents.y > 0.0 && extents.x > 0.0 ? extents.y / extents.x : 0.0 );
+		position = float3( cos( a ) * extents.x * out, 0.0, sin( a ) * extents.z * out );
+	}
+	const float4 direction = e[EMITTER_DIRECTION];
+	const float3 way = dot( direction.xyz, direction.xyz ) > 0.0 ? normalize( direction.xyz ) : float3( 0, 1, 0 );
+	const float cosMost = cos( clamp( direction.w, 0.0, 180.0 ) * ( PARTICLE_TURN / 360.0 ) );
+	const float cosT = 1.0 - r[5] * ( 1.0 - cosMost ), sinT = sqrt( max( 0.0, 1.0 - cosT * cosT ) ), a = PARTICLE_TURN * r[6];
+	float3 x, y;
+	particleAcross( way, x, y );
+	const float3 going = way * cosT + ( x * cos( a ) + y * sin( a ) ) * sinT;
+	const float4 motion = e[EMITTER_MOTION];
+	const float speed = motion.x + ( motion.y - motion.x ) * r[7];
+	life = max( 1.0e-3, motion.z + ( motion.w - motion.z ) * r[8] );
+	const float4 time = e[EMITTER_TIME];
+	const float outward = time.y + ( time.z - time.y ) * r[9], from = sqrt( dot( position, position ) );
+	const float3 away = from > 1.0e-6 ? position / from * outward : float3( 0 );
+	if ( ( flags & 2u ) != 0u ) { velocity = going * speed + away; return; }
+	const float4x4 model = particleMatrix( e, EMITTER_MODEL );
+	position = mul( model, float4( position, 1.0 ) ).xyz;
+	const float3 turned = mul( model, float4( going, 0.0 ) ).xyz;
+	const float length = sqrt( dot( turned, turned ) );
+	const float4 emitter = e[EMITTER_VELOCITY];
+	const float3 outward3 = mul( model, float4( away, 0.0 ) ).xyz;
+	const float awayLength = sqrt( dot( outward3, outward3 ) );
+	velocity = ( length > 1.0e-12 ? turned / length : going ) * speed + emitter.xyz * emitter.w + ( awayLength > 1.0e-12 ? outward3 / awayLength * sqrt( dot( away, away ) ) : float3( 0 ) );
+}
+// the attractors' pull on a place in the world (limen::particles::pull)
+float3 particlePull( StructuredBuffer<float4> e, float3 at ) {
+	const uint4 flags = asuint( e[EMITTER_FLAGS] );
+	float3 total = float3( 0 );
+	for ( uint i = 0; i < min( flags.z, ATTRACTORS ); ++i ) {
+		const uint row = EMITTER_ATTRACTORS + i * ATTRACTOR_ROWS;
+		const float4 middle = e[row + 4], axis = e[row + 5], extents = e[row + 6], rest = e[row + 7];
+		if ( ( asuint( rest.z ) & flags.y ) == 0u || extents.w == 0.0 ) continue;
+		const float3 local = mul( particleMatrix( e, row ), float4( at, 1.0 ) ).xyz;
+		const float distance = middle.w > 0.5 ? max( max( abs( local.x ) / max( extents.x, 1.0e-6 ), abs( local.y ) / max( extents.y, 1.0e-6 ) ), abs( local.z ) / max( extents.z, 1.0e-6 ) )
+			: sqrt( dot( local, local ) ) / max( extents.x, 1.0e-6 );
+		if ( distance >= 1.0 ) continue;
+		const float amount = extents.w * pow( 1.0 - distance, max( rest.x, 0.0 ) );
+		const float3 to = middle.xyz - at;
+		const float toLength = sqrt( dot( to, to ) );
+		const float3 toward = toLength > 1.0e-6 ? to / toLength : float3( 0 );
+		const float d = clamp( rest.y, 0.0, 1.0 );
+		const float3 way = toward * ( 1.0 - d ) + axis.xyz * d;
+		const float wayLength = sqrt( dot( way, way ) );
+		if ( wayLength <= 1.0e-6 ) continue;
+		total += way / wayLength * amount;
+	}
+	return total;
+}

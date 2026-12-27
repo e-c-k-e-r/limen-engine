@@ -4,6 +4,7 @@
 #include <limen/utils/time/time.h>
 #include <limen/engine/scene/scene.h>
 #include <limen/engine/effect/effect.h>
+#include <limen/engine/particles/behavior.h>
 #include <limen/engine/scene/behavior.h>
 #include <limen/engine/graph/graph.h>
 #include <limen/engine/graph/animated.h>
@@ -518,6 +519,7 @@ void limen::scene::tick() {
 
 	limen::debug::draw( limen::time::delta );
 	limen::text::drawWorlds( limen::time::delta );
+	{ LIMEN_PROFILE_ZONE("particles"); limen::particles::update( limen::time::delta ); }
 	limen::effect::draw( limen::time::delta );
 	{ LIMEN_PROFILE_ZONE("gui flush"); limen::gui::flush(); }
 }

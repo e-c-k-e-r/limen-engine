@@ -1,4 +1,5 @@
 #include <limen/engine/effect/effect.h>
+#include <limen/engine/particles/behavior.h>
 #include <limen/engine/scene/scene.h>
 #include <limen/engine/asset/asset.h>
 #include <limen/utils/renderer/backend.h>
@@ -22,7 +23,7 @@ namespace {
 	limen::stl::unordered_map<size_t, Shown> held; // on entities, by their uid
 	size_t scene = 0; // whose they are
 	// a picture's frames as textures, made the first time it is shown (after a restart, again: lost)
-	struct Picture { limen::stl::vector<limen::renderer::TextureId> frames; float aspect = 1.0f, width = 0.0f; bool tried = false; };
+	using Picture = limen::effect::Picture;
 	limen::stl::unordered_map<limen::stl::string, Picture> pictures;
 
 	const Picture* pictureOf( const limen::stl::string& file ) {
@@ -78,6 +79,7 @@ namespace {
 	}
 }
 
+const limen::effect::Picture* limen::effect::picture( const limen::stl::string& image ) { return image.empty() ? nullptr : ::pictureOf( image ); }
 void limen::effect::add( const Sprite& sprite ) {
 	::own();
 	if ( sprite.image.empty() || sprite.seconds < 0.0f || ( sprite.size <= 0.0f && sprite.texel <= 0.0f ) ) return; // (0: the next frame only)
@@ -229,5 +231,6 @@ void limen::effect::draw( float dt ) {
 		}
 		sprites.emplace_back( sprite );
 	}
+	limen::particles::sprites( sprites ); // (the CPU's particles)
 	limen::renderer::worldSprites( limen::renderer::WorldSprites{ sprites, view, projection } );
 }

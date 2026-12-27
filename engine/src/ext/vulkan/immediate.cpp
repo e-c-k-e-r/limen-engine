@@ -464,6 +464,155 @@ void ext::vulkan::worldSprites( const limen::renderer::WorldSprites& frame ) {
 		batch.drawn = true;
 	}
 }
+// particles moved on the GPU: an emitter a scene graphic in the forward pass, its cap's quads drawn from its places (base/particles/vert), which its compute
+// pipeline ("particles", dispatched before the frame's passes) sends out and moves each frame by what its emitter's buffer says
+namespace {
+	struct ParticleVertex {
+		pod::Vector3f position; // its corner (x, y), its place (z)
+		static limen::stl::vector<limen::renderer::AttributeDescriptor> descriptor;
+	};
+}
+LIMEN_VERTEX_DESCRIPTOR(ParticleVertex,
+	LIMEN_VERTEX_DESCRIPTION(ParticleVertex, R32G32B32_SFLOAT, position)
+)
+namespace {
+	// its emitter's buffer, as common/particles.slangh reads it
+	struct GpuAttractor { pod::Matrix4f inverse; pod::Vector4f middle, axis, extents, rest; };
+	struct GpuEmitter {
+		pod::Matrix4f model, inverse;
+		pod::Vector4f velocity, extents, direction, gravity, motion, size, colorStart, colorEnd, sheet;
+		uint32_t spawn[4] = {}, flags[4] = {};
+		pod::Vector4f time;
+		GpuAttractor attractors[8];
+	};
+	static_assert( sizeof( GpuAttractor ) == 8 * 16 && offsetof( GpuEmitter, attractors ) == 20 * 16, "common/particles.slangh's rows" );
+	struct ParticleBatch { limen::Mesh mesh; size_t emitterBuffer = 0, placesBuffer = 0; bool seen = false; };
+	limen::stl::unordered_map<limen::stl::string, ParticleBatch> particleBatches;
+
+	GpuEmitter gpuEmitterOf( const limen::renderer::ParticleEmitterFrame& e, const limen::stl::vector<pod::ParticleAttractor>& attractors, float dt ) {
+		const auto& s = e.settings;
+		GpuEmitter g;
+		g.model = e.model;
+		g.inverse = limen::matrix::inverse( e.model );
+		g.velocity = { e.velocity.x, e.velocity.y, e.velocity.z, s.inherit };
+		g.extents = { s.extents.x, s.extents.y, s.extents.z, (float) s.shape };
+		g.direction = { s.direction.x, s.direction.y, s.direction.z, s.spread };
+		pod::Vector3f gravity = s.gravity;
+		if ( s.local ) { const auto turned = limen::matrix::multiply( g.inverse, pod::Vector4f{ gravity.x, gravity.y, gravity.z, 0.0f } ); gravity = { turned.x, turned.y, turned.z }; }
+		g.gravity = { gravity.x, gravity.y, gravity.z, s.damping };
+		g.motion = { s.speed.x, s.speed.y, s.lifetime.x, s.lifetime.y };
+		g.size = { s.size.x, s.size.y, s.stretch, s.facing == pod::ParticleSettings::VELOCITY ? 1.0f : 0.0f };
+		g.colorStart = s.colorStart; g.colorEnd = s.colorEnd;
+		g.sheet = { (float) std::max<uint32_t>( e.columns, 1 ), (float) std::max<uint32_t>( e.rows, 1 ), e.fps, e.aspect };
+		g.spawn[0] = (uint32_t) e.spawned; g.spawn[1] = e.count; g.spawn[2] = std::max<uint32_t>( s.cap, 1 ); g.spawn[3] = s.seed;
+		uint32_t pulling = 0;
+		for ( const auto& a : attractors ) {
+			if ( pulling >= 8 ) break;
+			if ( !( a.mask & s.mask ) || a.strength == 0.0f ) continue;
+			auto& to = g.attractors[pulling++];
+			to.inverse = limen::matrix::inverse( a.model );
+			to.middle = { a.model(0,3), a.model(1,3), a.model(2,3), a.shape == pod::ParticleAttractor::BOX ? 1.0f : 0.0f };
+			pod::Vector3f axis = { -a.model(0,2), -a.model(1,2), -a.model(2,2) };
+			const float length = limen::vector::norm( axis );
+			axis = length > 1.0e-12f ? axis / length : pod::Vector3f{};
+			to.axis = { axis.x, axis.y, axis.z, 0.0f };
+			to.extents = { a.extents.x, a.extents.y, a.extents.z, a.strength };
+			uint32_t mask = a.mask;
+			float maskBits; std::memcpy( &maskBits, &mask, sizeof( maskBits ) );
+			to.rest = { a.attenuation, a.directionality, maskBits, 0.0f };
+		}
+		g.flags[0] = ( s.surface ? 1u : 0u ) | ( s.local ? 2u : 0u ); g.flags[1] = s.mask; g.flags[2] = pulling;
+		g.time = { dt, s.radial.x, s.radial.y, 0 };
+		return g;
+	}
+}
+void ext::vulkan::particles( const limen::renderer::Particles& frame ) {
+	if ( frame.emitters.empty() && ::particleBatches.empty() ) return;
+	if ( limen::scene::scenes.empty() ) return;
+	const auto graphScene = limen::graph::ofCurrentScene<limen::graph::Drawn>().scene;
+	auto* held = ext::vulkan::immediatesOf( graphScene );
+	if ( !held ) return;
+	auto& graphics = *held;
+	// (another scene's graphics: its batches went with it)
+	static limen::renderer::SceneId batchesScene = 0;
+	if ( batchesScene != graphScene ) { ::particleBatches.clear(); batchesScene = graphScene; }
+	for ( auto& [ key, batch ] : ::particleBatches ) batch.seen = false;
+	for ( const auto& e : frame.emitters ) {
+		// (by what its graphic is made with: its places, its picture and its blend)
+		const uint32_t cap = std::max<uint32_t>( e.settings.cap, 1 );
+		const auto key = FMT_FORMAT( "particles:{}:{}:{}:{}", e.owner, cap, e.texture, (int) e.blend );
+		auto& batch = ::particleBatches[key];
+		batch.seen = true;
+		const GpuEmitter gpu = ::gpuEmitterOf( e, frame.attractors, frame.dt );
+		auto& graphic = graphics[key];
+		if ( graphic.initialized ) { graphic.updateBuffer( (const void*) &gpu, sizeof( gpu ), batch.emitterBuffer ); continue; }
+		// its quads, each a place's
+		limen::stl::vector<ParticleVertex> vertices;
+		limen::stl::vector<uint32_t> indices;
+		vertices.reserve( cap * 4 ); indices.reserve( cap * 6 );
+		for ( uint32_t i = 0; i < cap; ++i ) {
+			const uint32_t at = (uint32_t) vertices.size();
+			for ( const pod::Vector2f c : { pod::Vector2f{ -1, -1 }, pod::Vector2f{ -1, 1 }, pod::Vector2f{ 1, 1 }, pod::Vector2f{ 1, -1 } } ) vertices.emplace_back( ParticleVertex{ { c.x, c.y, (float) i } } );
+			indices.insert( indices.end(), { at, at + 1, at + 2, at, at + 2, at + 3 } );
+		}
+		batch.mesh.bind<ParticleVertex, uint32_t>();
+		batch.mesh.insertVertices( vertices );
+		batch.mesh.insertIndices( indices );
+		batch.mesh.generateIndirect();
+		std::lock_guard<std::mutex> lock( ::texturesMutex );
+		const auto& texture = ::valid( e.texture ) ? ::textures[e.texture].texture : ext::vulkan::Texture2D::empty;
+		graphic.device = &ext::vulkan::device;
+		graphic.material.device = &ext::vulkan::device;
+		graphic.descriptor.depth.test = true;
+		graphic.descriptor.depth.write = false;
+		graphic.descriptor.renderTarget = 1; // "forward"
+		graphic.descriptor.blend.enabled = true;
+		if ( e.blend == limen::renderer::WorldSprite::MODULATE ) {
+			auto& blend = graphic.descriptor.blend;
+			blend.own = true;
+			blend.srcColorBlendFactor = VK_BLEND_FACTOR_DST_COLOR; blend.dstColorBlendFactor = VK_BLEND_FACTOR_SRC_COLOR; blend.colorBlendOp = VK_BLEND_OP_ADD;
+			blend.srcAlphaBlendFactor = VK_BLEND_FACTOR_ZERO; blend.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE; blend.alphaBlendOp = VK_BLEND_OP_ADD;
+		}
+		graphic.descriptor.cullMode = ext::vulkan::enums::CullMode::NONE;
+		// its places (two float4s each, none alive) and its emitter's buffer, read by the compute and the vertex shader
+		const limen::stl::vector<pod::Vector4f> places( cap * 2, pod::Vector4f{ 0, 0, 0, 0 } );
+		batch.placesBuffer = graphic.initializeBuffer( (const void*) places.data(), places.size() * sizeof( pod::Vector4f ), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT );
+		batch.emitterBuffer = graphic.initializeBuffer( (const void*) &gpu, sizeof( gpu ), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT );
+		graphic.material.metadata.autoInitializeUniformBuffers = false;
+		graphic.material.attachShader( limen::io::resolveURI( limen::io::root + "/shaders/base/particles/vert.spv" ), ext::vulkan::enums::Shader::VERTEX );
+		graphic.material.attachShader( limen::io::resolveURI( limen::io::root + "/shaders/base/sprite/frag.spv" ), ext::vulkan::enums::Shader::FRAGMENT );
+		graphic.material.attachShader( limen::io::resolveURI( limen::io::root + "/shaders/base/particles/comp.spv" ), ext::vulkan::enums::Shader::COMPUTE, "particles" );
+		graphic.material.metadata.autoInitializeUniformBuffers = true;
+		{
+			auto& shader = graphic.material.getShader( "vertex" );
+			shader.aliasBuffer( "camera", ext::vulkan::sceneArray( graphScene, limen::renderer::SceneArray::CAMERA ) );
+			shader.aliasBuffer( "portals", ext::vulkan::sceneArray( graphScene, limen::renderer::SceneArray::PORTALS ) );
+			shader.aliasBuffer( "emitter", graphic.buffers.at( batch.emitterBuffer ) );
+			shader.aliasBuffer( "particles", graphic.buffers.at( batch.placesBuffer ) );
+			shader.setSpecializationConstants({ { "PASSES", (uint32_t) 6 } });
+		}
+		{
+			auto& shader = graphic.material.getShader( "compute", "particles" );
+			shader.aliasBuffer( "emitter", graphic.buffers.at( batch.emitterBuffer ) );
+			shader.aliasBuffer( "particles", graphic.buffers.at( batch.placesBuffer ) );
+		}
+		graphic.material.getShader( "fragment" ).setSpecializationConstants({ { "BLEND", (uint32_t) e.blend } });
+		graphic.material.getShader( "fragment" ).aliasBuffer( "portals", ext::vulkan::sceneArray( graphScene, limen::renderer::SceneArray::PORTALS ) );
+		graphic.material.addTexture( "samplerTexture" ).aliasTexture( texture );
+		graphic.initialize();
+		graphic.initializeMesh( batch.mesh );
+		ext::vulkan::states::rebuild = true;
+	}
+	// one whose emitter is gone: its particles gone too
+	for ( auto& [ key, batch ] : ::particleBatches ) {
+		if ( batch.seen ) continue;
+		auto found = graphics.find( key );
+		if ( found == graphics.end() || !found->second.initialized ) continue;
+		GpuEmitter gone;
+		gone.spawn[2] = 1; gone.flags[0] = 4u;
+		found->second.updateBuffer( (const void*) &gone, sizeof( gone ), batch.emitterBuffer );
+	}
+}
 void ext::vulkan::debug( const limen::renderer::Debug& frame ) {
 	if ( limen::scene::scenes.empty() ) return;
 	const auto graphScene = limen::graph::ofCurrentScene<limen::graph::Drawn>().scene;

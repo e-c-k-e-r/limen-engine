@@ -1309,6 +1309,19 @@ void ext::vulkan::DeferredRenderMode::createCommandBuffers( const limen::stl::ve
 						descriptor.bind.height = 1;
 						descriptor.bind.depth = 1;
 						descriptor.bind.point = VK_PIPELINE_BIND_POINT_COMPUTE;
+					} else if ( pipeline == "particles" ) {
+						// particles moved on the GPU (ext::vulkan::particles): a thread a place (its quads' vertices, four a place); its pipeline made the first time
+						if ( !graphic->material.hasShader( "compute", "particles" ) ) continue;
+						descriptor.bind.width = graphic->descriptor.inputs.vertex.count / 4;
+						descriptor.bind.height = 1;
+						descriptor.bind.depth = 1;
+						descriptor.bind.point = VK_PIPELINE_BIND_POINT_COMPUTE;
+						if ( !graphic->hasPipeline( descriptor ) ) graphic->update( descriptor );
+						// (the frame before drew them and moved them: both done first)
+						VkMemoryBarrier before = { VK_STRUCTURE_TYPE_MEMORY_BARRIER };
+						before.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_SHADER_READ_BIT;
+						before.dstAccessMask = VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_SHADER_READ_BIT;
+						vkCmdPipelineBarrier( commandBuffer, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_VERTEX_SHADER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1, &before, 0, nullptr, 0, nullptr );
 					}
 					device->LIMEN_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, FMT_FORMAT("graphic[{}]", pipeline) );
 					graphic->record( commandBuffer, descriptor, 0, metadata.eyes, frame );

@@ -402,7 +402,7 @@ void ext::vulkan::RenderMode::bindPipelines( const limen::stl::vector<ext::vulka
 				ext::vulkan::GraphicDescriptor descriptor = bindGraphicDescriptor(graphic.descriptor, currentPass);
 				descriptor.pipeline = pipeline;
 				// pipelines push constants by the bind point they were created for
-				if ( pipeline == settings::pipelines::names::culling || pipeline == "skinning" ) descriptor.bind.point = VK_PIPELINE_BIND_POINT_COMPUTE;
+				if ( pipeline == settings::pipelines::names::culling || pipeline == "skinning" || pipeline == "particles" ) descriptor.bind.point = VK_PIPELINE_BIND_POINT_COMPUTE;
 				// ignore invalidated descriptors
 				if ( descriptor.invalidated ) continue;
 				// ignore if pipeline exists for this render mode

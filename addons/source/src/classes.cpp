@@ -185,7 +185,8 @@ bool ext::valve::describesClass( const limen::stl::string& classname ) {
 		|| classname.starts_with( "trigger_" ) || classname == "filter_activator_name" || classname == "filter_activator_class" || classname == "filter_multi"
 		|| classname == "func_tracktrain" || classname == "func_train" || classname == "path_track" || classname == "path_corner"
 		|| classname == "light" || classname == "light_spot" || classname == "light_dynamic" || classname == "light_environment" || classname == "ambient_generic"
-		|| classname == "func_breakable" || classname.starts_with( "prop_physics" ) || classname == "env_sprite" || classname == "env_glow" || classname == "prop_portal" || classname == "func_noportal_volume" || classname == "func_portal_bumper";
+		|| classname == "func_breakable" || classname.starts_with( "prop_physics" ) || classname == "env_sprite" || classname == "env_glow" || classname == "prop_portal" || classname == "func_noportal_volume" || classname == "func_portal_bumper"
+		|| classname == "info_particle_system";
 }
 
 bool ext::valve::describeClass( limen::graph::ImportContext& import, const pod::Node& node, Entity& keys, const pod::AABB* bounds, bool touched ) {
@@ -254,6 +255,15 @@ bool ext::valve::describeClass( limen::graph::ImportContext& import, const pod::
 		if ( mode == 3 || mode == 9 ) b.set( "sprite.glow", true );
 		b.set( "sprite.on", keys.text( "targetname" ).empty() || ( flags & 1 ) != 0 );
 		b.behavior( "SpriteBehavior" );
+		return true;
+	}
+	// a particle system (the game's PCFs: limen::particles::effect, the addon's), on as it starts with `start_active`; Start, Stop as the engine's
+	if ( classname == "info_particle_system" ) {
+		const auto effect = keys.text( "effect_name" );
+		if ( effect.empty() ) return false;
+		b.set( "particles.effect", effect );
+		b.set( "particles.emitting", keys.number( "start_active", 0.0 ) != 0.0 );
+		b.behavior( "ParticleEmitterBehavior" );
 		return true;
 	}
 	// breakables: health, none or flag 1 breaks only by Break; impacts hurt unless 0x400, 0x200 breaks on the first, scaled by physdamagescale
@@ -510,6 +520,7 @@ bool ext::valve::describeClass( limen::graph::ImportContext& import, const pod::
 		b.set( "portal.second", keys.number( "PortalTwo", 0.0 ) != 0.0 );
 		b.set( "portal.color", keys.number( "PortalTwo", 0.0 ) != 0.0 ? pod::Vector4f{ 1.0f, 0.63f, 0.13f, 1.0f } : pod::Vector4f{ 0.25f, 0.63f, 1.0f, 1.0f } ); // (its orange, its blue)
 		b.set( "portal.open", keys.number( "Activated", 0.0 ) != 0.0 );
+		b.set( "portal.edge", limen::stl::string( keys.number( "PortalTwo", 0.0 ) != 0.0 ? "portal_2_edge" : "portal_1_edge" ) ); // (its particles round it)
 		b.behavior( "PortalBehavior" );
 	}
 	// Portal's: where no portal may be put while it is active (flag 1: inactive at first); its box a body that meets nothing. A bumper's too: the gun's fit

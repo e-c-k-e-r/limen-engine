@@ -11,6 +11,8 @@
 #include <limen/engine/graph/graph.h>
 #include <limen/engine/inventory/behavior.h>
 #include <limen/engine/inventory/inventory.h>
+#include <limen/engine/particles/behavior.h>
+#include <limen/ext/json/json.h>
 
 #include <algorithm>
 
@@ -194,6 +196,34 @@ void limen::PortalBehavior::tick( limen::Object& self ) {
 	const bool unpaired = ( !m.partner.empty() || m.group >= 0 ) && m.open && !m.run.partner;
 	const bool elsewhere = m.run.world != &limen::physics::getWorld(); // (the scene's world made again)
 	if ( moved || unpaired || elsewhere ) limen::PortalBehavior::update( self );
+	// its edge: an emitter of its effect's look on a ring round its opening (the ring's plane, its y's, turned onto its own), on while it is open
+	if ( !m.edge.empty() ) {
+		auto* edge = m.run.edge ? limen::Entity::find( m.run.edge ) : nullptr;
+		if ( !edge ) {
+			limen::stl::vector<limen::particles::Part> parts;
+			if ( !limen::particles::effect( m.edge, parts ) || parts.empty() ) { LIMEN_MSG_WARNING( "portal: no edge effect {}", m.edge ); m.edge.clear(); return; }
+			ext::json::Value json;
+			json["name"] = m.edge;
+			json["behaviors"][0] = "ParticleEmitterBehavior";
+			auto& made = self.loadChild( json, true );
+			auto& transform = made.getComponent<pod::Transform<>>();
+			transform.reference = &this->getComponent<pod::Transform<>>();
+			transform.orientation = limen::quaternion::axisAngle( { 1, 0, 0 }, 1.5707963f );
+			auto& e = made.getComponent<limen::ParticleEmitterBehavior::State>();
+			const auto& part = parts.front();
+			e.settings = part.settings; e.image = part.image; e.columns = part.columns; e.rows = part.rows; e.fps = part.fps; e.blend = part.blend;
+			e.run.parted = true; // (its effect's first part's look alone)
+			e.settings.shape = pod::ParticleSettings::RING;
+			e.settings.extents = { m.size.x * 0.5f, 0.02f, m.size.y * 0.5f };
+			e.settings.surface = true;
+			e.settings.speed = { 0.0f, 0.2f }; e.settings.spread = 180.0f;
+			e.settings.radial = { 0.0f, 0.1f };
+			e.settings.gravity = {};
+			m.run.edge = made.uid();
+			edge = &made;
+		}
+		edge->getComponent<limen::ParticleEmitterBehavior::State>().emitting = m.open;
+	}
 }
 void limen::PortalBehavior::render( limen::Object& self ) {}
 void limen::PortalBehavior::destroy( limen::Object& self ) {
@@ -215,6 +245,7 @@ const limen::property::Table& limen::PortalBehavior::State::properties() {
 		LIMEN_PROPERTY( open, "portal.open", "it leads to its partner; closed it is the surface it is on" ),
 		LIMEN_PROPERTY( size, "portal.size", "its opening, wide and high (m)" ),
 		LIMEN_PROPERTY( color, "portal.color", "its opening's rim (alpha: how strong); none: none" ),
+		LIMEN_PROPERTY( edge, "portal.edge", "an effect sent out round its opening while it is open (Portal's portal_1_edge); none: none" ),
 		LIMEN_PROPERTY( depth, "portal.depth", "how far behind it what is in it may reach (m)" ).min( 0 ),
 		LIMEN_PROPERTY( rise, "portal.rise", "out of it facing up, at least this fast upwards (m/s)" ).min( 0 ),
 		LIMEN_PROPERTY( riseBetweenFloors, "portal.riseBetweenFloors", "as rise, in by one that faces up too (m/s)" ).min( 0 ),

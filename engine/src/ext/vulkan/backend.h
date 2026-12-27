@@ -30,6 +30,7 @@ namespace ext {
 		void LIMEN_API worldText( const limen::renderer::WorldText& );
 		void LIMEN_API debug( const limen::renderer::Debug& );
 		void LIMEN_API worldSprites( const limen::renderer::WorldSprites& );
+		void LIMEN_API particles( const limen::renderer::Particles& );
 
 		limen::renderer::ViewId LIMEN_API createView( const limen::renderer::ViewDesc& );
 		void LIMEN_API destroyView( limen::renderer::ViewId );

@@ -674,6 +674,7 @@ limen::renderer::ViewId ext::vulkan::createView( const limen::renderer::ViewDesc
 	if ( ext::vulkan::settings::pipelines::deferred ) renderMode.metadata.pipelines.emplace_back( ext::vulkan::settings::pipelines::names::deferred );
 	if ( ext::vulkan::settings::pipelines::culling ) renderMode.metadata.pipelines.emplace_back( ext::vulkan::settings::pipelines::names::culling );
 	if ( ext::vulkan::settings::pipelines::rt ) renderMode.metadata.pipelines.emplace_back( "skinning" );
+	renderMode.metadata.pipelines.emplace_back( "particles" ); // (ext::vulkan::particles: theirs moved before the frame's passes)
 	renderMode.metadata.name = "";
 	if ( ext::vulkan::settings::experimental::registerRenderMode ) {
 		ext::vulkan::addRenderMode( &renderMode, "" );

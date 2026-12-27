@@ -12,6 +12,7 @@
 namespace spec { namespace uni { class Window; } }
 
 #include <limen/utils/mesh/mesh.h>
+#include <limen/utils/particles/particles.h>
 
 namespace pod { struct Image; }
 namespace limen { namespace property { struct Table; } }
@@ -150,6 +151,26 @@ namespace limen {
 		};
 		// its corners in the world as an eye (its view) sees it (a backend that turns them itself: the vertex shader's way)
 		void LIMEN_API cornersOf( const WorldSprite&, const pod::Matrix4f& view, pod::Vector3f out[4] );
+
+		// particles a backend moves itself (limen::particles, the GPU's), a frame's worth: each emitter's settings, where it is, what it sends out now, its
+		// picture; the attractors
+		struct LIMEN_API ParticleEmitterFrame {
+			uint64_t owner = 0; // its entity's uid: kept from frame to frame
+			pod::ParticleSettings settings;
+			pod::Matrix4f model = limen::matrix::identity();
+			pod::Vector3f velocity = {};
+			uint64_t spawned = 0; // sent out before this frame
+			uint32_t count = 0; // sent out over this frame
+			TextureId texture = 0; // its picture, a sheet of columns by rows of frames (fps 0: over a particle's life)
+			uint32_t columns = 1, rows = 1;
+			float fps = 0.0f, aspect = 1.0f; // (a frame's width over its height)
+			WorldSprite::Blend blend = WorldSprite::ADDITIVE;
+		};
+		struct LIMEN_API Particles {
+			const limen::stl::vector<ParticleEmitterFrame>& emitters;
+			const limen::stl::vector<pod::ParticleAttractor>& attractors;
+			float dt = 0.0f;
+		};
 
 		// debug lines and labels in the world, a frame's worth (limen::debug: the physics' shapes, drawLine, drawText)
 		struct LIMEN_API DebugVertex {
@@ -387,6 +408,7 @@ namespace limen {
 			void (*worldText)( const WorldText& ) = NULL;
 			void (*debug)( const Debug& ) = NULL;
 			void (*worldSprites)( const WorldSprites& ) = NULL; // (none: not drawn)
+			void (*particles)( const Particles& ) = NULL; // each frame; none: limen::particles moves them on the CPU and they are world sprites
 
 			// views
 			ViewId (*createView)( const ViewDesc& ) = NULL;
@@ -460,6 +482,8 @@ namespace limen {
 		inline void worldText( const WorldText& frame ) { backend->worldText( frame ); }
 		inline void debug( const Debug& frame ) { backend->debug( frame ); }
 		inline void worldSprites( const WorldSprites& frame ) { if ( backend->worldSprites ) backend->worldSprites( frame ); }
+		inline bool movesParticles() { return backend && backend->particles; }
+		inline void particles( const Particles& frame ) { if ( backend->particles ) backend->particles( frame ); }
 
 		inline ViewId createView( const ViewDesc& desc ) { return backend->createView( desc ); }
 		inline void destroyView( ViewId view ) { if ( view ) backend->destroyView( view ); }

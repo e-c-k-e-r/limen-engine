@@ -1453,6 +1453,7 @@ namespace {
 		.worldText = ext::vulkan::worldText,
 		.debug = ext::vulkan::debug,
 		.worldSprites = ext::vulkan::worldSprites,
+		.particles = ext::vulkan::particles,
 		.createView = ext::vulkan::createView,
 		.destroyView = ext::vulkan::destroyView,
 		.setScale = ext::vulkan::setScale,
