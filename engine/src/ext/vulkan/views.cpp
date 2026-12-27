@@ -147,8 +147,9 @@ namespace {
 		limen::renderer::ViewSettings settings;
 		limen::renderer::Camera camera;
 		UniformDescriptor previous = {}; // what was uploaded when the view last changed (its model matrices are the frame before's)
-		struct { float threshold = -1, smoothness = -1; uint32_t size = 0; } bloom; // as uploaded
+		struct { float threshold = -1, smoothness = -1; uint32_t size = 0; float scale = -1; } bloom; // as uploaded
 		struct { uint64_t last = 0; } dof;
+		struct { uint64_t last = 0; } exposure;
 		uint32_t frameBase = 0; // the frame count the backend last saw the view change at (its textures): the accumulation counts from it
 		limen::renderer::TextureId sky = 0; // (the scene's: setSky)
 		ext::vulkan::Texture3D noise; // what its fog's density is read from
@@ -280,13 +281,14 @@ namespace {
 		if ( ext::vulkan::settings::pipelines::bloom && graphic.material.hasShader("compute", "bloom-down") ) {
 			const float smoothness = view.settings.bloom.smoothness;
 			const uint32_t size = view.settings.bloom.size;
-			if ( view.bloom.threshold != bloomThreshold || view.bloom.smoothness != smoothness || view.bloom.size != size ) {
+			const float scale = view.settings.bloom.scale;
+			if ( view.bloom.threshold != bloomThreshold || view.bloom.smoothness != smoothness || view.bloom.size != size || view.bloom.scale != scale ) {
 				auto& shader = graphic.material.getShader("compute", "bloom-down");
 				struct UniformDescriptor {
 					float threshold;
 					float smoothness;
 					uint32_t size;
-					uint32_t padding;
+					float scale;
 
 					float weights[32];
 				};
@@ -294,6 +296,7 @@ namespace {
 					.threshold = bloomThreshold,
 					.smoothness = smoothness,
 					.size = size,
+					.scale = scale,
 				};
 
 				uint kernelSize = uniforms.size * 2 + 1;
@@ -313,7 +316,7 @@ namespace {
 				// normalize
 				for ( auto i = 0; i < uniforms.size; ++i ) uniforms.weights[i] = tempWeights[i] / sum;
 
-				view.bloom = { bloomThreshold, smoothness, size };
+				view.bloom = { bloomThreshold, smoothness, size, scale };
 				if ( shader.hasUniform("UBO") ) shader.updateBuffer( (const void*) &uniforms, sizeof(uniforms), shader.getUniformBuffer("UBO") );
 			}
 		}
@@ -360,6 +363,19 @@ namespace {
 			}
 		}
 
+
+		// the exposure found from how bright the frame is (display/exposure): each frame, with the time since the last
+		if ( graphic.material.hasShader( "compute", "exposure" ) ) {
+			auto& shader = graphic.material.getShader( "compute", "exposure" );
+			const auto& a = settings.adaptation;
+			const uint64_t now = std::chrono::duration_cast<std::chrono::nanoseconds>( std::chrono::steady_clock::now().time_since_epoch() ).count();
+			const float dt = view.exposure.last ? std::clamp( float( double( now - view.exposure.last ) * 1.0e-9 ), 0.0f, 0.25f ) : 0.0f;
+			view.exposure.last = now;
+			struct { uint32_t enabled; float min, max, rate, bright, target, floor, hold, dt, padding[3]; } uniforms = {
+				.enabled = a.enabled ? 1u : 0u, .min = a.min, .max = a.max, .rate = a.rate, .bright = a.bright, .target = a.target, .floor = a.floor, .hold = a.hold, .dt = dt,
+			};
+			if ( shader.hasUniform( "UBO" ) ) shader.updateBuffer( (const void*) &uniforms, sizeof(uniforms), shader.getUniformBuffer( "UBO" ) );
+		}
 
 		// What is bound is the noise (samplerNoise), in the graphic's own list: an image is only written when what it should alias is not what it aliases already (view, sampler and layout),
 		// which is also how it is known whether the descriptor sets have to be rewritten (below)
@@ -648,7 +664,7 @@ namespace {
 				.curTime = limen::physics::time::current,
 				.gamma = view.settings.gamma * limen::renderer::settings::display.gamma,
 				.exposure = view.settings.exposure,
-				.flags = 1u | ( ext::vulkan::settings::formats::encoding() << 1 ),
+				.flags = 1u | ( ext::vulkan::settings::formats::encoding() << 1 ) | ( view.settings.curve == limen::renderer::ViewSettings::LINEAR ? 8u : 0u ),
 				.white = limen::renderer::settings::display.white,
 			};
 			if ( shader.hasUniform("UBO") ) shader.updateBuffer( (const void*) &uniforms, sizeof(uniforms), shader.getUniformBuffer("UBO") );

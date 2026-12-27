@@ -186,7 +186,7 @@ bool ext::valve::describesClass( const limen::stl::string& classname ) {
 		|| classname == "func_tracktrain" || classname == "func_train" || classname == "path_track" || classname == "path_corner"
 		|| classname == "light" || classname == "light_spot" || classname == "light_dynamic" || classname == "light_environment" || classname == "ambient_generic"
 		|| classname == "func_breakable" || classname.starts_with( "prop_physics" ) || classname == "env_sprite" || classname == "env_glow" || classname == "prop_portal" || classname == "func_noportal_volume" || classname == "func_portal_bumper"
-		|| classname == "info_particle_system";
+		|| classname == "info_particle_system" || classname == "env_tonemap_controller";
 }
 
 bool ext::valve::describeClass( limen::graph::ImportContext& import, const pod::Node& node, Entity& keys, const pod::AABB* bounds, bool touched ) {
@@ -448,6 +448,8 @@ bool ext::valve::describeClass( limen::graph::ImportContext& import, const pod::
 		b.behavior( "BrushBehavior" );
 		::standing( b, keys, node, bounds, "static" );
 	}
+	// what drives the exposure by I/O: the scene's adaptation and the bloom's strength (it has no keys)
+	else if ( classname == "env_tonemap_controller" ) b.behavior( "ExposureControlBehavior" );
 	// relays its input: flag 1 once, as source removes it; flag 2 refires at once, else after its last output
 	else if ( classname == "logic_relay" ) {
 		b.set( "relay.enabled", keys.number( "StartDisabled", 0.0 ) == 0.0 );

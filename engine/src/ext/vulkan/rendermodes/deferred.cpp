@@ -603,6 +603,16 @@ void ext::vulkan::DeferredRenderMode::initialize( Device& device ) {
 			}
 		}
 
+		// the exposure found from how bright the frame is: measured, then the frame scaled by it, before the bloom (a scene's light.adaptation; off: nothing)
+		{
+			blitter.material.attachShader( limen::io::resolveURI( limen::io::root + "/shaders/display/exposure/comp.spv" ), ext::vulkan::enums::Shader::COMPUTE, "exposure" );
+			auto& shader = blitter.material.getShader( "compute", "exposure" );
+			shader.aliasAttachment( "color", this, VK_IMAGE_LAYOUT_GENERAL );
+			const float none[4] = {};
+			this->exposure.initialize( (const void*) none, sizeof(none), ext::vulkan::enums::Buffer::STORAGE );
+			shader.aliasBuffer( "exposure", this->exposure );
+		}
+
 		if ( settings::pipelines::occlusion ) {
 			limen::stl::string computeShaderFilename = limen::io::resolveURI(limen::io::root+"/shaders/display/depth-pyramid/comp.spv");
 			blitter.material.attachShader(computeShaderFilename, ext::vulkan::enums::Shader::COMPUTE, "depth-pyramid");
@@ -884,6 +894,14 @@ void ext::vulkan::DeferredRenderMode::build( bool resized ) {
 			blitter.update( descriptor );
 		}
 
+		if ( blitter.material.hasShader( "compute", "exposure" ) ) {
+			descriptor.aux = {};
+			descriptor.pipeline = "exposure";
+			descriptor.subpass = 0;
+			descriptor.bind.point = VK_PIPELINE_BIND_POINT_COMPUTE;
+			blitter.update( descriptor );
+		}
+
 		if ( settings::pipelines::bloom ) {
 			descriptor.aux = mips;
 			descriptor.pipeline = "bloom-down";
@@ -1126,6 +1144,7 @@ void ext::vulkan::DeferredRenderMode::destroy() {
 	// cleanup
 	this->postprocesses.depthPyramid.atomicCounter.destroy(false);
 	this->postprocesses.dof.focus.destroy(false);
+	this->exposure.destroy(false);
 	for ( auto* buffer : { &this->gi.screen, &this->gi.history, &this->pt.history, &this->pt.temporal, &this->pt.filter, &this->pt.aux, &this->pt.sparse, &this->pt.specular } ) buffer->destroy(false);
 	this->depthPyramid.destroy(false);
 
@@ -1761,6 +1780,33 @@ void ext::vulkan::DeferredRenderMode::createCommandBuffers( const limen::stl::ve
 			}
 
 			recordPosts( commandBuffer, frame, "lit" );
+
+			// the exposure: measured (one group), then the frame scaled by it
+			if ( blitter.material.hasShader( "compute", "exposure" ) ) {
+				auto& shader = blitter.material.getShader( "compute", "exposure" );
+				ext::vulkan::GraphicDescriptor descriptor = blitter.descriptor;
+				descriptor.renderMode = "";
+				descriptor.pipeline = "exposure";
+				descriptor.bind.depth = 1;
+				descriptor.bind.point = VK_PIPELINE_BIND_POINT_COMPUTE;
+				descriptor.subpass = 0;
+				device->LIMEN_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, "setImageLayout" );
+				::transitionAttachmentsTo( this, shader, commandBuffer, frame );
+				device->LIMEN_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, "exposure" );
+				descriptor.constant = 0;
+				descriptor.bind.width = 16;
+				descriptor.bind.height = 16;
+				blitter.record( commandBuffer, descriptor );
+				::computeBarrier( commandBuffer );
+				descriptor.constant = 1;
+				descriptor.bind.width = width;
+				descriptor.bind.height = height;
+				blitter.record( commandBuffer, descriptor );
+				device->LIMEN_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, "setImageLayout" );
+				::transitionAttachmentsFrom( this, shader, commandBuffer, frame );
+				::computeBarrier( commandBuffer );
+				this->gpuMark( commandBuffer, frame, "exposure" );
+			}
 
 			if ( settings::pipelines::bloom && blitter.material.hasShader("compute", "bloom-down") ) {
 				auto& shader = blitter.material.getShader("compute", "bloom-down");

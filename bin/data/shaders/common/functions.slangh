@@ -144,9 +144,11 @@ float3 encodePq( float3 y ) {
 }
 // a layer as the swapchain is given it (the blit's `flags`): bit 0 a scene's frame, tone mapped (else the Gui's, sRGB values, made linear);
 // bits 1-2 what the swapchain takes: 0 linear (its format encodes sRGB), 1 sRGB encoded here, 2 scRGB (linear, 1 = 80 nits), 3 PQ (BT.2020);
+// bit 3 a scene's frame shown as its light is, white at 1 (Source's; else 1 - e^-x);
 // an HDR one shows the picture as an SDR monitor of gamma 2.2 shows its sRGB values (the piecewise curve lifts the darks it was made on)
 float4 display( float4 color, uint flags, float exposure, float gamma, float white ) {
-	if ( (flags & 1) != 0 ) toneMap( color.rgb, exposure );
+	if ( (flags & 9) == 9 ) color.rgb = saturate( color.rgb * exposure );
+	else if ( (flags & 1) != 0 ) toneMap( color.rgb, exposure );
 	else color.rgb = decodeSrgb( color.rgb );
 	gammaCorrect( color.rgb, gamma );
 	const uint encoding = (flags >> 1) & 3;

@@ -707,6 +707,11 @@ namespace {
 		}
 		settings.exposure = metadata.light.exposure;
 		settings.gamma = metadata.light.gamma;
+		settings.curve = metadata.light.curve;
+		{
+			const auto& a = metadata.light.adaptation;
+			settings.adaptation = { a.enabled, a.min, a.max, a.rate, a.bright, a.target, a.floor, a.hold };
+		}
 		settings.fog.color = metadata.fog.color;
 		settings.fog.stepScale = metadata.fog.stepScale;
 		settings.fog.offset = metadata.fog.density.offset * (float) metadata.fog.density.timescale * (float) limen::physics::time::current;
@@ -739,7 +744,7 @@ namespace {
 		settings.scalar = metadata.shader.scalar;
 		settings.parameters = metadata.shader.parameters;
 		settings.frame = metadata.shader.frameAccumulate;
-		settings.bloom = { metadata.bloom.threshold, metadata.bloom.smoothness, metadata.bloom.size };
+		settings.bloom = { metadata.bloom.threshold, metadata.bloom.smoothness, metadata.bloom.size, metadata.bloom.scale };
 		settings.dof = { metadata.dof.distance, metadata.dof.range, metadata.dof.maxCoc, metadata.dof.speed, metadata.dof.autofocus };
 		settings.rt = metadata.rt;
 		metadata.rt.rebuild = false; // one-shot: the view holds it until done
@@ -818,10 +823,20 @@ const limen::property::Table& limen::ExtSceneBehavior::State::properties() {
 		LIMEN_PROPERTY( light.ambient, "light.ambient", "ambient light" ),
 		LIMEN_PROPERTY( light.exposure, "light.exposure", "exposure" ).min( 0 ),
 		LIMEN_PROPERTY( light.gamma, "light.gamma", "gamma" ).min( 0 ),
+		LIMEN_PROPERTY( light.curve, "light.curve", "how the frame is shown: 1 - e^-x, or linear (white at 1, Source's)" ).named( { { "exponential", 0 }, { "linear", 1 } } ),
+		LIMEN_PROPERTY( light.adaptation.enabled, "light.adaptation.enabled", "exposure found from how bright the frame is (Source's auto exposure)" ),
+		LIMEN_PROPERTY( light.adaptation.min, "light.adaptation.min", "least exposure it takes" ).min( 0 ),
+		LIMEN_PROPERTY( light.adaptation.max, "light.adaptation.max", "most exposure it takes" ).min( 0 ),
+		LIMEN_PROPERTY( light.adaptation.rate, "light.adaptation.rate", "how fast it goes there (0: at once)" ).min( 0 ),
+		LIMEN_PROPERTY( light.adaptation.bright, "light.adaptation.bright", "the brightest share of the frame..." ).range( 0.001, 0.5 ),
+		LIMEN_PROPERTY( light.adaptation.target, "light.adaptation.target", "...is shown this bright" ).range( 0.01, 1 ),
+		LIMEN_PROPERTY( light.adaptation.floor, "light.adaptation.floor", "unless its middle would show darker than this" ).range( 0, 1 ),
+		LIMEN_PROPERTY( light.adaptation.hold, "light.adaptation.hold", "an exposure held instead (below 0: none)" ),
 		LIMEN_PROPERTY( light.useLightmaps, "light.lightmaps", "draw lightmaps" ),
 		LIMEN_PROPERTY( bloom.threshold, "light.bloom.threshold", "bloom threshold" ),
 		LIMEN_PROPERTY( bloom.smoothness, "light.bloom.smoothness", "bloom falloff" ).min( 0 ),
 		LIMEN_PROPERTY( bloom.size, "light.bloom.size", "bloom width, texels" ).range( 1, 32 ),
+		LIMEN_PROPERTY( bloom.scale, "light.bloom.scale", "bloom strength" ).min( 0 ),
 		LIMEN_PROPERTY( dof.distance, "light.dof.distance", "focus distance, metres" ).min( 0 ),
 		LIMEN_PROPERTY( dof.range, "light.dof.range", "focus range, metres" ).min( 0 ),
 		LIMEN_PROPERTY( dof.maxCoc, "light.dof.maxCoc", "max blur (circle of confusion)" ).min( 0 ),

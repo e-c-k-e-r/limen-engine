@@ -23,7 +23,7 @@ struct UBO {
 	float threshold;
 	float smoothness;
 	uint size;
-	float padding1;
+	float scale; // how strong (the final add's)
 
 	float weights[32];
 };

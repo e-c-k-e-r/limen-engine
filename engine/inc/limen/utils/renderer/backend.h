@@ -249,6 +249,17 @@ namespace limen {
 			pod::Vector3f ambient = {};
 			float exposure = 1.0f;
 			float gamma = 2.2f;
+			// how the frame is shown: its curve (Curve), and its exposure found from how bright it is (Source's auto exposure; Vulkan's): the
+			// brightest `bright` share of it is put at `target` (shown), unless its middle would show darker than `floor`, kept within min to max
+			// and gone toward at `rate` (down up to 3 times faster); `hold` (0 and up) is held instead (a blend's), and adapted from where it is let go
+			enum Curve : uint8_t { EXPONENTIAL, LINEAR }; // 1 - e^-x; the light as it is, white at 1 (Source's, the GL and PVR backends')
+			uint8_t curve = EXPONENTIAL;
+			struct {
+				bool enabled = false;
+				float min = 0.5f, max = 2.0f, rate = 1.0f;
+				float bright = 0.02f, target = 0.6f, floor = 0.03f;
+				float hold = -1.0f;
+			} adaptation;
 			struct {
 				pod::Vector3f color = {};
 				pod::Vector3f offset = {};
@@ -277,7 +288,7 @@ namespace limen {
 			pod::Vector4f parameters = {};
 			uint32_t frame = 0; // frames accumulated since the view last changed (all ones: every pass, as a GI warm-up wants)
 			float skyScale = 0.0f; // a map's 3D skybox's scale (its camera's: what the depth of field makes of its depths), 0: none
-			struct { float threshold = 1.0f, smoothness = 1.0f; uint32_t size = 1; } bloom;
+			struct { float threshold = 1.0f, smoothness = 1.0f; uint32_t size = 1; float scale = 1.0f; } bloom; // (scale: how strong)
 			struct { float distance = 7.5f, range = 40.0f, maxCoc = 0.6f, speed = 4.0f; bool autofocus = true; } dof;
 			RtSettings rt;
 		};

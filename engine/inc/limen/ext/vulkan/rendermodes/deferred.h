@@ -18,6 +18,7 @@ namespace ext {
 				ext::vulkan::Buffer focus; // the DOF's: the distance that is in focus
 			};
 			struct { Postprocess depthPyramid, bloom, dof; } postprocesses;
+			ext::vulkan::Buffer exposure; // the adaptation's (display/exposure): the exposure now, what the frame measured (limen::renderer::ViewSettings' adaptation)
 			// what its GI and path tracer keep from frame to frame, the frame's size (grown at a resize): the view's own, not its scene's
 			struct { ext::vulkan::Buffer screen, history; } gi; // history: each pixel's lit colour and depth, the last two frames, that reflections read
 			struct { ext::vulkan::Buffer history, temporal, filter, aux, sparse, specular; } pt;

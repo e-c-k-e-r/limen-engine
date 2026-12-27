@@ -22,7 +22,7 @@ struct UBO {
 	float threshold;
 	float smoothness;
 	uint size;
-	float padding1;
+	float scale; // how strong (the final add's)
 
 	float weights[32];
 };
@@ -105,5 +105,5 @@ void main( uint3 dispatchThreadID : SV_DispatchThreadID ) {
 	for ( uint i = 1; i < levels; ++i ) weightSum += ubo.weights[i];
 	if ( levels > 1 ) bloom += tent(uv, 1);
 	if ( weightSum > 0.0 ) bloom /= weightSum;
-	imageColor[texel] = float4(base + bloom, 1.0);
+	imageColor[texel] = float4(base + bloom * ubo.scale, 1.0);
 }

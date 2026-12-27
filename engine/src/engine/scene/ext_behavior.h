@@ -28,12 +28,15 @@ namespace limen {
 				float exposure = 1.0f;
 				float gamma = 1.0f;
 				bool useLightmaps = true;
+				uint8_t curve = 0; // limen::renderer::ViewSettings::Curve
+				struct { bool enabled = false; float min = 0.5f, max = 2.0f, rate = 1.0f, bright = 0.02f, target = 0.6f, floor = 0.03f, hold = -1.0f; } adaptation; // (the view's)
 			} light;
 			limen::stl::vector<pod::Light> lights; // this frame's LIGHTS array, rebuilt each tick
 			struct {
 				float threshold = 1.0f;
 				float smoothness = 1.0f;
 				uint32_t size = 1;
+				float scale = 1.0f; // how strong
 				bool outOfDate = true;
 			} bloom;
 			struct {
