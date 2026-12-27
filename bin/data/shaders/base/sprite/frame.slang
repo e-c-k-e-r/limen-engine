@@ -1,6 +1,7 @@
 // a portal's frame (limen::renderer::WorldSprite with a ramp; Portal's PortalRefract, stage 2: the fire round the rim of its opening): a noise picture
-// scrolled two ways, each read through the other, put through a row of colours; flames from a little outside the opening's oval (its 1.075) to a
-// third of the way in, thicker below; an unpaired portal's hole filled with them (its static). Drawn over what is behind by its alpha, premultiplied
+// scrolled two ways, each read through the other, put through a row of colours; flames from a little outside the opening's oval (its 1.075, seen
+// toward its quad's corners only: the quad is the opening, as Portal's) to a third of the way in, thicker below; an unpaired portal's hole filled with
+// them (its static). Drawn over what is behind by its alpha, premultiplied
 
 [[vk::binding(1, 0)]] Sampler2D samplerTexture; // the noise
 [[vk::binding(4, 0)]] Sampler2D samplerRamp; // the colours, dark to bright
@@ -32,7 +33,7 @@ float4 main( FragmentInput input ) : SV_Target0 {
 
 	const float OUTER = 0.075, INNER = OUTER * 4.0;
 	const float2 base = input.inUv;
-	const float2 uv = base * ( 1.0 + OUTER ) - OUTER * 0.5; // (the opening's oval at 1)
+	const float2 uv = base; // (the opening's oval at 1)
 	const float open = smoothstep( 0.0, 1.0, saturate( input.inColor.y ) ), hole = open * open;
 	const float2 stretched = uv * 2.0 - 1.0;
 	const float distance = length( stretched );

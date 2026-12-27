@@ -119,6 +119,7 @@ namespace {
 		portal.position = placed.position;
 		portal.orientation = placed.orientation;
 		portal.half = m.size * 0.5f;
+		portal.rectangle = m.rectangle;
 		portal.depth = m.depth;
 		portal.rise = m.rise; portal.riseBetweenFloors = m.riseBetweenFloors; portal.riseCharacter = m.riseCharacter; portal.fastest = m.fastest;
 		portal.owner = &self;
@@ -379,6 +380,7 @@ const limen::property::Table& limen::PortalBehavior::State::properties() {
 		LIMEN_PROPERTY( second, "portal.second", "the second of its group's two (Portal's orange)" ),
 		LIMEN_PROPERTY( open, "portal.open", "it leads to its partner; closed it is the surface it is on" ),
 		LIMEN_PROPERTY( size, "portal.size", "its opening, wide and high (m)" ),
+		LIMEN_PROPERTY( rectangle, "portal.rectangle", "seen through all of its rectangle (a doorway: Portal 2's world portals), else the oval in it (Portal 1's)" ),
 		LIMEN_PROPERTY( color, "portal.color", "its frame's colour where it has no ramp (alpha: how strong); none, and no ramp: no frame" ),
 		LIMEN_PROPERTY( noise, "portal.noise", "its frame's noise picture, scrolled two ways (none: the engine's)" ).file(),
 		LIMEN_PROPERTY( ramp, "portal.ramp", "the colours its frame's flames take, a row dark to bright (none: its colour's)" ).file(),
@@ -415,18 +417,21 @@ void limen::portal::frames( limen::stl::vector<limen::renderer::WorldSprite>& ou
 		const auto* noise = limen::effect::picture( m.noise.empty() ? "effect://noise" : m.noise );
 		const auto* ramp = limen::effect::picture( !m.ramp.empty() ? m.ramp : FMT_FORMAT( "effect://ramp/{},{},{}", m.color.x, m.color.y, m.color.z ) );
 		if ( !noise || !ramp ) continue;
+		const auto* ring = limen::effect::picture( "effect://ring" ); // (a backend without the fire's shader: a ring in its colour)
 		auto* partner = ::partnerOf( *portal );
 		const bool paired = partner && partner->getComponent<limen::PortalBehavior::State>().open;
-		// its quad: the opening and the rim's outer border (Portal's 1.075), a centimetre out of the surface; corners from its bottom left round
+		// its quad: the opening, as Portal draws it (the rim's outer border shows toward its corners only, not below it), a centimetre out of the surface;
+		// corners from its bottom left round
 		const auto frame = [&]( const pod::Transform<>& at, float openness, bool joined ) {
-			const auto right = limen::quaternion::rotate( at.orientation, pod::Vector3f{ m.size.x * 0.5f * 1.075f, 0, 0 } );
-			const auto up = limen::quaternion::rotate( at.orientation, pod::Vector3f{ 0, m.size.y * 0.5f * 1.075f, 0 } );
+			const auto right = limen::quaternion::rotate( at.orientation, pod::Vector3f{ m.size.x * 0.5f, 0, 0 } );
+			const auto up = limen::quaternion::rotate( at.orientation, pod::Vector3f{ 0, m.size.y * 0.5f, 0 } );
 			const auto middle = at.position + limen::quaternion::rotate( at.orientation, pod::Vector3f{ 0, 0, 0.01f } );
 			auto& sprite = out.emplace_back();
 			sprite.corners[0] = middle - right - up; sprite.corners[1] = middle - right + up; sprite.corners[2] = middle + right + up; sprite.corners[3] = middle + right - up;
 			sprite.texture = noise->frames.front();
 			sprite.ramp = ramp->frames.front();
 			sprite.color = { m.brightness * ( m.ramp.empty() ? m.color.w : 1.0f ), openness, joined ? 0.0f : 1.0f, time };
+			if ( ring ) { sprite.ring = ring->frames.front(); sprite.tint = { m.color.x * 1.5f, m.color.y * 1.5f, m.color.z * 1.5f, ( m.color.w > 0.0f ? m.color.w : 1.0f ) * openness }; }
 		};
 		if ( m.open ) frame( limen::transform::flatten( portal->getComponent<pod::Transform<>>() ), open, paired );
 		if ( closing > 0.0f ) frame( m.run.left, closing, false );

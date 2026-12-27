@@ -75,7 +75,7 @@ limen::renderer::ViewPortals limen::portal::views( const pod::Matrix4f& view, co
 			v.parentEye = { seer.eye.x, seer.eye.y, seer.eye.z, 0.0f };
 			const auto& p = pair.from;
 			const auto right = ::along( p, { p.half.x, 0, 0 } ), up = ::along( p, { 0, p.half.y, 0 } ), normal = ::along( p, { 0, 0, 1 } );
-			v.centre = { p.position.x, p.position.y, p.position.z, 0.0f };
+			v.centre = { p.position.x, p.position.y, p.position.z, p.rectangle ? 1.0f : 0.0f }; // (w: its shape)
 			v.right = { right.x, right.y, right.z, 0.0f };
 			v.up = { up.x, up.y, up.z, 0.0f };
 			v.normal = { normal.x, normal.y, normal.z, 0.0f };

@@ -30,6 +30,7 @@ namespace limen {
 			bool second = false;
 			bool open = true; // closed: it is the surface it is on
 			pod::Vector2f size = { 1.6256f, 2.7432f }; // (m) its opening, wide and high: Portal 1's 64 by 108 units
+			bool rectangle = false; // seen through all of its rectangle (a doorway), else the oval in it (Portal 1's); with no frame (no ramp, no colour) a seamless way through
 			// its frame round its opening (Portal's fire): a noise picture scrolled two ways through the colours of a ramp (a row of them, dark to
 			// bright), `brightness` times; no noise: the engine's; no ramp: one made of its colour (w: how strong); neither: no frame
 			pod::Vector4f color = {};

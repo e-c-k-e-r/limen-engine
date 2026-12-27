@@ -1421,8 +1421,19 @@ void ext::pvr::encodeWorld( State& s, const View* view, Frame& frame ) {
 		Pass pass;
 		pass.list = List::TR;
 		const Sprite* run = NULL;
-		for ( const auto& sprite : sprites.sprites ) {
-			if ( sprite.ramp ) continue; // (a portal's frame: its fire is a shader's)
+		// (a portal's frame: its fire is a shader's; here its ring in its colour, added)
+		static limen::stl::vector<Sprite> ringed;
+		ringed.clear();
+		for ( const auto& sprite : sprites.sprites ) if ( sprite.ramp && sprite.ring ) {
+			auto& r = ringed.emplace_back( sprite );
+			r.texture = sprite.ring; r.color = sprite.tint; r.blend = Sprite::ADDITIVE; r.ramp = 0;
+		}
+		static limen::stl::vector<const Sprite*> order;
+		order.clear();
+		for ( const auto& sprite : sprites.sprites ) if ( !sprite.ramp ) order.emplace_back( &sprite );
+		for ( const auto& sprite : ringed ) order.emplace_back( &sprite );
+		for ( const Sprite* each : order ) {
+			const auto& sprite = *each;
 			const auto* texture = s.textures.get( sprite.texture );
 			if ( !texture || texture->memory == vram::NONE ) continue;
 			if ( !run || run->texture != sprite.texture || run->blend != sprite.blend || run->depth != sprite.depth || run->view != sprite.view ) {
@@ -2172,7 +2183,8 @@ void ext::pvr::encodePortals( State& s, const View& view, Frame& frame ) {
 		bool near = false;
 		for ( uint32_t i = 0; i < SIDES; ++i ) {
 			const float a = 6.2831853f * (float) i / (float) SIDES;
-			const pod::Vector4f c = ::clipOf( clip, centre + right * std::cos( a ) + up * std::sin( a ) );
+			const float square = v.centre.w > 0.5f ? 1.0f / std::max( std::fabs( std::cos( a ) ), std::fabs( std::sin( a ) ) ) : 1.0f; // (its whole rectangle)
+			const pod::Vector4f c = ::clipOf( clip, centre + ( right * std::cos( a ) + up * std::sin( a ) ) * square );
 			if ( c.w <= 1.0e-3f ) { near = true; break; }
 			x0 = std::min( x0, c.x / c.w ); x1 = std::max( x1, c.x / c.w ); y0 = std::min( y0, c.y / c.w ); y1 = std::max( y1, c.y / c.w );
 		}
@@ -2240,7 +2252,8 @@ void ext::pvr::encodePortals( State& s, const View& view, Frame& frame ) {
 		for ( uint32_t i = 0; i < corners; ++i ) {
 			const uint32_t ring = i == 0 ? 0 : 1 + ( i - 1 ) / SIDES, at = i == 0 ? 0 : ( i - 1 ) % SIDES;
 			const float a = 6.2831853f * (float) at / (float) SIDES, r = (float) ring / (float) RINGS;
-			const pod::Vector4f c = ::clipOf( clip, middle + ( right * std::cos( a ) + up * std::sin( a ) ) * r );
+			const float square = v.centre.w > 0.5f ? 1.0f / std::max( std::fabs( std::cos( a ) ), std::fabs( std::sin( a ) ) ) : 1.0f;
+			const pod::Vector4f c = ::clipOf( clip, middle + ( right * std::cos( a ) + up * std::sin( a ) ) * ( r * square ) );
 			::make( transformed[i], extra[i], c.x, c.y, c.z, c.w, screen );
 			Vertex& m = *(Vertex*) &transformed[i];
 			const float w = c.w > 1.0e-6f ? c.w : 1.0e-6f;

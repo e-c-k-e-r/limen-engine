@@ -494,6 +494,7 @@ namespace pod {
 		pod::Vector3f position = {};
 		pod::Quaternion<> orientation = { 0, 0, 0, 1 };
 		pod::Vector2f half = { 0.8128f, 1.3716f }; // (m) half its width and height: Portal 1's 64 by 108 units
+		bool rectangle = false; // seen through its whole rectangle, else the oval in it (Portal 1's)
 		float depth = 2.0f; // (m) how far behind its plane what is in it is let in, and its lining reaches
 		// (m/s) a body leaving it while it faces up (within 45 degrees) rises at least this fast: Portal 1's 50 units/s, 225 when it came in by one
 		// that faces up too, 300 for a character; and none leaves faster than `fastest` (1000 units/s). 0: none

@@ -51,6 +51,24 @@ namespace {
 			picture.width = (float) SIDE;
 			return &picture;
 		}
+		// the engine's ring: soft white round just inside an opening's edge, its frame's quad (the fire's, inside it as Portal's), for a renderer without
+		// the frame's fire
+		if ( file == "effect://ring" ) {
+			constexpr uint32_t SIDE = 128;
+			pod::Image ring;
+			limen::stl::vector<uint8_t> pixels( SIDE * SIDE * 4 );
+			for ( uint32_t y = 0; y < SIDE; ++y ) for ( uint32_t x = 0; x < SIDE; ++x ) {
+				const float dx = ( x + 0.5f ) / SIDE * 2.0f - 1.0f, dy = ( y + 0.5f ) / SIDE * 2.0f - 1.0f;
+				const float r = std::sqrt( dx * dx + dy * dy ), edge = 0.93f;
+				const float a = r < edge ? std::clamp( ( r - edge * 0.72f ) / ( edge * 0.28f ), 0.0f, 1.0f ) : std::clamp( 1.0f - ( r - edge ) / ( 1.0f - edge ), 0.0f, 1.0f );
+				uint8_t* p = &pixels[( y * SIDE + x ) * 4];
+				p[0] = p[1] = p[2] = p[3] = (uint8_t) ( a * a * 255.0f );
+			}
+			limen::image::load( ring, pixels, { SIDE, SIDE }, 8, 4 );
+			picture.frames.emplace_back( limen::renderer::createTexture( ring ) );
+			picture.width = (float) SIDE;
+			return &picture;
+		}
 		// the engine's noise: a blurred one that tiles, its channels apart (a portal's frame's: scrolled two ways, each read through the other)
 		if ( file == "effect://noise" ) {
 			constexpr uint32_t SIDE = 256, CELLS = 16;

@@ -145,8 +145,11 @@ namespace limen {
 			bool view = false; // a view model's (a muzzle's flash): in their band of depth, hidden by the gun in front of it, over the world
 			// with one: a portal's frame (Portal's PortalRefract fire): its texture a noise picture scrolled two ways, this the colours its flames take
 			// (a row, dark to bright); its colour: x how bright, y how open (the hole's radius), z its static (1: the hole filled: unpaired), w the
-			// time (s); its uv 0 to 1 over its quad (the opening times 1.075, the rim's outer border), v down. A backend without its shader leaves it out
+			// time (s); its uv 0 to 1 over its quad (the opening, as Portal draws it), v down. A backend without its shader leaves it out
 			TextureId ramp = 0;
+			// what a backend without that shader draws for it: this picture (a ring round the opening) added over what is behind, in this colour
+			TextureId ring = 0;
+			pod::Vector4f tint = {};
 		};
 		struct LIMEN_API WorldSprites {
 			const limen::stl::vector<WorldSprite>& sprites;
@@ -313,7 +316,8 @@ namespace limen {
 			pod::Matrix4f previous; // last frame's projection * view (what moved, for motion)
 			pod::Vector4f eye = {}; // where its eye is; w: its parent
 			pod::Vector4f parentEye = {}; // where its parent's is
-			// the opening it is seen through, in the parent's world: its middle, its half width and half height along its right and up, the way it faces
+			// the opening it is seen through, in the parent's world: its middle (w: 1 its whole rectangle, 0 the oval in it), its half width and half height
+			// along its right and up, the way it faces
 			pod::Vector4f centre = {}, right = {}, up = {}, normal = {};
 		};
 		// what is halfway through a portal drawn again where it comes out (its object turned through, kept to what is past the partner): the engine gives its

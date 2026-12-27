@@ -11,7 +11,7 @@
 
 namespace {
 #if !LIMEN_ENV_DREAMCAST
-	// an opening's oval in the camera's world, a little in front of what it is on (portals.slangh's PORTAL_SKIN), as a fan
+	// an opening's oval (or its whole rectangle: its centre's w) in the camera's world, a little in front of what it is on (portals.slangh's PORTAL_SKIN), as a fan
 	void oval( const ext::opengl::DeferredRenderMode::Portal& p ) {
 		constexpr int SIDES = 32;
 		constexpr float SKIN = 0.01f;
@@ -19,7 +19,8 @@ namespace {
 		glBegin( GL_TRIANGLE_FAN );
 		glVertex3f( centre.x, centre.y, centre.z );
 		for ( int i = 0; i <= SIDES; ++i ) {
-			const float a = 6.2831853f * (float) i / (float) SIDES, c = std::cos( a ), s = std::sin( a );
+			const float a = 6.2831853f * (float) i / (float) SIDES, square = p.centre.w > 0.5f ? 1.0f / std::max( std::fabs( std::cos( a ) ), std::fabs( std::sin( a ) ) ) : 1.0f;
+			const float c = std::cos( a ) * square, s = std::sin( a ) * square;
 			glVertex3f( centre.x + p.right.x * c + p.up.x * s, centre.y + p.right.y * c + p.up.y * s, centre.z + p.right.z * c + p.up.z * s );
 		}
 		glEnd();

@@ -47,19 +47,20 @@ static const uint PORTAL_SHIFT = 27;
 uint idInstance( uint word ) { return word & ( ( 1u << PORTAL_SHIFT ) - 1u ); }
 uint idPortal( uint word ) { return word >> PORTAL_SHIFT; }
 
-// whether `x`, seen from `eye`, is past an opening (behind its plane, or `skin` in front of it) and seen within it (the oval in its rectangle, Portal's).
+// whether `x`, seen from `eye`, is past an opening (behind its plane, or `skin` in front of it) and seen within it (the oval in its rectangle, Portal's, or all of it).
 // What the opening hides takes the face of what it is on (its plane, give or take a little: `PORTAL_SKIN` in front); what it shows leaves it out (-PORTAL_SKIN)
 static const float PORTAL_SKIN = 0.01;
-bool portalThrough( float3 centre, float3 right, float3 up, float3 n, float3 eye, float3 x, float skin = 0.0 ) {
+bool portalThrough( float3 centre, float3 right, float3 up, float3 n, float3 eye, float3 x, float skin = 0.0, bool rectangle = false ) {
 	if ( dot( x - centre, n ) >= skin ) return false;
 	const float3 way = x - eye;
 	const float along = dot( way, n );
 	if ( along >= 0.0 ) return false;
 	const float3 off = eye + way * ( dot( centre - eye, n ) / along ) - centre;
 	const float u = dot( off, right ) / dot( right, right ), w = dot( off, up ) / dot( up, up );
-	return u * u + w * w <= 1.0;
+	return rectangle ? max( abs( u ), abs( w ) ) <= 1.0 : u * u + w * w <= 1.0;
 }
-bool portalThrough( PortalView v, float3 eye, float3 x, float skin = 0.0 ) { return portalThrough( v.centre.xyz, v.right.xyz, v.up.xyz, v.normal.xyz, eye, x, skin ); }
+// (its centre's w: its shape, 1 the whole rectangle)
+bool portalThrough( PortalView v, float3 eye, float3 x, float skin = 0.0 ) { return portalThrough( v.centre.xyz, v.right.xyz, v.up.xyz, v.normal.xyz, eye, x, skin, v.centre.w > 0.5 ); }
 
 // the 3D sky: its camera sees its room from where the eye is over its scale, so a point of it is where the eye sees it in the world at that scale
 float3 portalSkyWorld( float4 sky, float3 x ) { return ( x - sky.xyz ) * sky.w; }
