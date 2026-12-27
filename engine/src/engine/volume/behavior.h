@@ -229,6 +229,30 @@ namespace limen {
 		void entered( limen::Object&, size_t uid );
 	}
 
+	// a level change: to its map (a name alone: beside the one loaded), the player carried over by its landmark (limen::save::travel), as the player
+	// comes into its trigger (where `touch`) or by ChangeLevel (Source's trigger_changelevel; Dark's mission's end)
+	namespace LevelChangeBehavior {
+		LIMEN_BEHAVIOR_DEFINE_TYPE();
+		EXT_BEHAVIOR_DEFINE_TRAITS();
+		EXT_BEHAVIOR_DEFINE_FUNCTIONS();
+		LIMEN_BEHAVIOR_DEFINE_STATE(
+			limen::stl::string map;
+			limen::stl::string landmark;
+			limen::stl::string landmarkKind; // of those named as its landmark, the one of this class (Source's info_landmark); none: the first
+			bool touch = true;
+
+			// runtime state, not properties: it went (once); the player was put inside it arriving, and has not left it yet
+			struct { bool gone = false, waiting = false; } run;
+
+			static const limen::property::Table& properties();
+			void pack( limen::Object&, limen::record::Writer& );
+			void unpack( limen::Object&, limen::record::Reader& );
+		);
+		bool change( limen::Object& ); // false: it went already, or could not
+		void entered( limen::Object&, size_t uid );
+		void left( limen::Object&, size_t uid );
+	}
+
 	// removes from the world, on input, its targets or its signal links' targets as Dark's traps do; else those entering its trigger
 	// only bodies with mass when `dynamic`; never the player unless `player`
 	namespace RemoveBehavior {

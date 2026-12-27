@@ -46,6 +46,10 @@ namespace ext {
 		limen::stl::vector<limen::stl::string> clipsOf( const Entity& keys );
 		limen::stl::vector<int32_t> skinsOf( const Entity& keys );
 
+		// the game a file is of: its folder's name (hl2, portal, cstrike), the first mounted game's that has a valve:// one, else the folder a map's
+		// maps/ is in; "" none known
+		limen::stl::string gameOf( const limen::stl::string& file );
+
 		// what a game's classes share (Portal's, portal.h): a body of its brush model's box (in source units about its origin), metres
 		void boxed( limen::description::Builder&, const pod::AABB& bounds );
 		// a trigger's: who sets it off of its flags (clients, NPCs, pushables, physics), else `otherwise`; its behaviour and a box it passes through

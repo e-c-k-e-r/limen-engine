@@ -19,6 +19,8 @@ namespace {
 	}
 }
 
+bool ext::valve::portal::game( const limen::graph::ImportContext& import ) { return import.model && ext::valve::gameOf( import.model->uri ) == "portal"; }
+
 bool ext::valve::portal::describesClass( const limen::stl::string& classname ) {
 	return classname == "prop_portal" || classname == "func_noportal_volume" || classname == "func_portal_bumper" || classname == "trigger_portal_cleanser"
 		|| classname == "func_portal_detector";

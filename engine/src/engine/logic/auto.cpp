@@ -5,6 +5,7 @@
 #include <limen/engine/record/record.h>
 #include <limen/engine/record/entity.h>
 #include <limen/engine/property/entity.h>
+#include <limen/engine/save/save.h>
 #include <limen/utils/init/init.h>
 
 LIMEN_BEHAVIOR_REGISTER_CPP(limen::AutoBehavior)
@@ -20,7 +21,7 @@ namespace {
 		auto& m = e.getComponent<State>();
 		if ( m.run.fired ) return;
 		m.run.fired = true;
-		limen::io::fire( e, m.run.restored ? "OnLoadGame" : "OnNewGame" );
+		limen::io::fire( e, m.run.restored ? "OnLoadGame" : limen::save::travelled( e.getRootParent<limen::Entity>().uid() ) ? "OnMapTransition" : "OnNewGame" );
 		limen::io::fire( e, "OnMapSpawn" );
 		if ( !m.remove ) return;
 		limen::io::Message kill;
@@ -40,6 +41,7 @@ void limen::AutoBehavior::initialize( limen::Object& self ) {
 	limen::io::attach( self );
 	for ( const auto& [ name, description ] : std::initializer_list<std::pair<const char*, const char*>>{
 		{ "OnMapSpawn", "its scene has started" }, { "OnNewGame", "its scene has started, it made afresh" }, { "OnLoadGame", "its scene has started, it made from a record" },
+		{ "OnMapTransition", "its scene has started, a level change brought it in (not OnNewGame then)" },
 	} ) limen::io::declare( self, limen::io::Output{ name, Kind::NONE, description } );
 	if ( !m.run.fired ) limen::io::atStart( self, ::start );
 }

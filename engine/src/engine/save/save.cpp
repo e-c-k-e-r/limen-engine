@@ -1,7 +1,10 @@
 #include <limen/engine/save/save.h>
+#include <limen/utils/math/transform.h>
+#include <limen/engine/io/io.h>
 #include <limen/engine/game/game.h>
 #include <limen/engine/record/entity.h>
 #include <limen/engine/record/archive.h>
+#include <limen/engine/inventory/inventory.h>
 #include <limen/engine/scene/scene.h>
 #include <limen/engine/graph/graph.h>
 #include <limen/engine/graph/spawn.h>
@@ -62,6 +65,10 @@ const limen::property::Table& pod::SaveReport::properties() {
 }
 
 namespace {
+	double arrivedAt = -1.0; // (limen::save::arrived)
+	size_t travelledTo = 0; // (limen::save::travelled)
+}
+namespace {
 	constexpr uint32_t ICON_WIDTH = 320; // at most, halved down to it
 	constexpr double SCRIPTS_GRACE = 3.0; // seconds an entity's scripts have to say what they hold before its record is given as it is
 	constexpr double LOADS_GRACE = 10.0; // its assets have to come in
@@ -79,6 +86,15 @@ namespace {
 		limen::stl::vector<limen::record::Entry> entries;
 		limen::stl::vector<uint8_t> player;
 		bool playerGiven = false;
+		// a level change's: the landmark it is put by, and where it was from it (Source's landmarks do not turn: as the world's axes)
+		limen::stl::string landmark, landmarkKind; // (of those named so, the one of this class: Source's info_landmark)
+		pod::Vector3f offset = {};
+		bool travels = false, placed = false;
+		// and what the player holds, made again in the new map: what it is made from, its record, its ID in the map it was in (the player's record
+		// refers to it by that: to the new one's as it is made), as Source carries the player's weapons through a level change
+		struct Carried { limen::description::Spawn spawn; limen::stl::vector<uint8_t> record; limen::stl::string id, name; };
+		limen::stl::vector<Carried> carried;
+		limen::stl::unordered_set<limen::stl::string> carrying; // their IDs in the new map while their records wait: the player's waits for them
 		double asked = -1, started = -1, spawned = -1, checked = -1;
 		limen::stl::unordered_map<size_t, double> found; // an entity's uid: when it was first found
 		size_t given = 0, kept = 0, made = 0, unmade = 0;
@@ -432,6 +448,106 @@ limen::stl::string limen::save::load( const limen::stl::string& name ) {
 	return "";
 }
 
+double limen::save::arrived() { return ::arrivedAt; }
+bool limen::save::travelled( size_t scene ) { return scene && ( scene == ::travelledTo || ( ::pending.active && ::pending.travels && scene != ::pending.from ) ); }
+namespace {
+	// what a level change's landmark name means where it is: of those named so, the first of its kind where it says one, else the first
+	limen::Entity* landmarkOf( limen::Entity& from, const limen::stl::string& name, const limen::stl::string& kind ) {
+		auto* state = name.empty() ? nullptr : limen::io::stateOf( from );
+		if ( !state ) return nullptr;
+		const auto found = limen::io::targets( *state, name, &from );
+		if ( found.empty() ) return nullptr;
+		if ( !kind.empty() ) for ( auto* e : found ) if ( e->hasComponent<limen::io::Links>() && limen::string::lowercase( e->getComponent<limen::io::Links>().kind ) == limen::string::lowercase( kind ) ) return e;
+		return found.front();
+	}
+}
+namespace {
+	// what a holder holds as a level change carries it: a spawn's what it was made from, one the map placed (a gun taken from its pedestal) its
+	// description and the layers over it as one; its record as one spawned (where it is always said)
+	limen::stl::vector<::Pending::Carried> carriedBy( limen::Object& holder ) {
+		limen::stl::vector<::Pending::Carried> carried;
+		for ( auto* item : limen::inventory::items( holder ) ) {
+			if ( !item ) continue;
+			::Pending::Carried c;
+			c.id = limen::description::idOf( *item );
+			c.name = item->name();
+			if ( !limen::description::spawnOf( *item, c.spawn ) ) {
+				const auto* origin = limen::description::originOf( *item );
+				if ( !origin || !origin->description ) { LIMEN_MSG_WARNING( "Save: {} is not carried: it has no description", c.name ); continue; }
+				limen::description::Description whole = *origin->description;
+				for ( const auto* over : origin->over ) if ( over ) limen::description::overlay( whole, *over );
+				for ( const auto& own : origin->own ) if ( own ) limen::description::overlay( whole, *own );
+				c.spawn.source = whole.source;
+				c.spawn.description = limen::description::toStream( whole );
+			}
+			c.spawn.id = 0; // (the new map's next)
+			auto capture = limen::record::captureSpawned( *item );
+			if ( capture.kind == limen::record::Kind::DIRTY ) c.record = std::move( capture.bytes );
+			carried.emplace_back( std::move( c ) );
+		}
+		return carried;
+	}
+	// a level change's carried things made in the new map, their records given as any, the player's references to them the new ones'
+	void carry( limen::Scene& scene, Pending& p ) {
+		limen::stl::unordered_map<limen::stl::string, limen::stl::string> to;
+		for ( auto& c : p.carried ) {
+			auto* item = limen::description::respawn( scene.as<limen::Object>(), c.spawn );
+			if ( !item ) { LIMEN_MSG_WARNING( "Save: {} was not carried to {}: what it was made from ({}) is not there", c.name, p.map, c.spawn.source.empty() ? limen::stl::string( "its description" ) : c.spawn.source ); ++p.unmade; continue; }
+			++p.made;
+			const auto id = limen::description::idOf( *item );
+			if ( id.empty() ) continue;
+			if ( !c.id.empty() ) to[c.id] = id;
+			if ( c.record.empty() ) continue;
+			p.entries.emplace_back( limen::record::Entry{ id, c.name, std::move( c.record ) } );
+			p.carrying.insert( id );
+		}
+		p.carried.clear();
+		if ( !p.player.empty() ) p.player = limen::record::withReferences( p.player, to );
+	}
+}
+limen::stl::string limen::save::travel( const limen::stl::string& map, const limen::stl::string& landmark, const limen::stl::string& landmarkKind ) {
+	if ( limen::scene::scenes.empty() || map.empty() ) return "no scene, or no map";
+	auto& scene = limen::scene::current();
+	const auto& loaded = scene.getComponent<limen::SceneBehavior::State>();
+	// a name alone: beside the map it has, as its file is (valve://maps/testchmb_a_00.bsp -> valve://maps/testchmb_a_01.bsp)
+	limen::stl::string next = map;
+	if ( next.find( '/' ) == limen::stl::string::npos && next.find( ':' ) == limen::stl::string::npos && !loaded.map.empty() ) {
+		const auto slash = loaded.map.rfind( '/' );
+		const auto dot = loaded.map.rfind( '.' );
+		next = ( slash == limen::stl::string::npos ? limen::stl::string() : loaded.map.substr( 0, slash + 1 ) ) + map + ( dot != limen::stl::string::npos && ( slash == limen::stl::string::npos || dot > slash ) ? loaded.map.substr( dot ) : limen::stl::string() );
+	}
+	// the player: its record, where it is from the landmark here, what it holds
+	limen::stl::vector<uint8_t> record;
+	pod::Vector3f offset = {};
+	limen::stl::vector<::Pending::Carried> carried;
+	if ( auto& player = scene.getPlayer(); (limen::Entity*) &player != (limen::Entity*) &scene ) {
+		auto capture = limen::record::captureSpawned( player.as<limen::Object>() );
+		if ( capture.kind == limen::record::Kind::DIRTY ) record = std::move( capture.bytes );
+		if ( auto* mark = ::landmarkOf( player, landmark, landmarkKind ); mark && mark->hasComponent<pod::Transform<>>() ) offset = limen::transform::flatten( player.getComponent<pod::Transform<>>() ).position - limen::transform::flatten( mark->getComponent<pod::Transform<>>() ).position;
+		carried = ::carriedBy( player.as<limen::Object>() );
+	}
+	::pending = {};
+	::pending.active = true;
+	::pending.file = "a level change to " + next;
+	::pending.scene = loaded.name;
+	::pending.map = next;
+	::pending.from = scene.uid();
+	::pending.player = std::move( record );
+	::pending.landmark = landmark;
+	::pending.landmarkKind = landmarkKind;
+	::pending.offset = offset;
+	::pending.carried = std::move( carried );
+	::pending.travels = true;
+	::pending.asked = limen::time::current;
+	::held = true;
+	limen::gui::overlay( "save", ::cover );
+	pod::payloads::sceneLoad load;
+	load.scene = loaded.name;
+	load.map = next;
+	limen::hook::call( "game:Scene.Load", load );
+	return "";
+}
+
 limen::stl::vector<pod::Save> limen::save::list() {
 	limen::stl::vector<pod::Save> saves;
 	for ( const auto& listed : limen::vfs::list( "user://saves/", LIMEN_PACK_SUFFIX ) ) {
@@ -483,6 +599,7 @@ void limen::save::tick() {
 	}
 	if ( p.started < 0 ) {
 		p.started = now;
+		if ( p.travels ) ::travelledTo = scene.uid();
 		// the scene's runtime IDs counted from above the save's spawns, before a script spawns another
 		auto& spawns = scene.getComponent<limen::description::Spawns>();
 		for ( const auto& spawn : p.spawns ) spawns.highest = std::max( spawns.highest, spawn.id );
@@ -497,14 +614,28 @@ void limen::save::tick() {
 	if ( (limen::Entity*) &player != (limen::Entity*) &scene ) {
 		if ( p.spawned < 0 ) p.spawned = now;
 		auto& object = player.as<limen::Object>();
+		if ( !p.carried.empty() ) ::carry( scene, p );
 		const bool ready = limen::record::ready( object ) || now - p.spawned > ::SCRIPTS_GRACE;
 		const bool loaded = ::loaded( object ) || now - p.spawned > ::LOADS_GRACE;
 		const bool referred = ::referred( p.player, present ) || now - p.spawned > ::REFERENCES_GRACE;
-		if ( !p.player.empty() && ready && loaded && referred ) {
+		// (what it holds has its own first: an item not yet said to be held by it is let go of as it reads its list)
+		const bool carriedIn = std::none_of( p.entries.begin(), p.entries.end(), [&]( const limen::record::Entry& entry ) { return p.carrying.count( entry.id ) > 0; } ) || now - p.spawned > ::LOADS_GRACE;
+		if ( !p.player.empty() && ready && loaded && referred && carriedIn ) {
 			limen::record::apply( object, p.player );
 			limen::record::settle( object, p.player );
 			p.player.clear();
 			p.playerGiven = true;
+		}
+		// a level change's: by its landmark in the new map as it was by the old one's
+		if ( p.travels && !p.placed && p.player.empty() ) {
+			p.placed = true;
+			limen::Entity* landmark = ::landmarkOf( object, p.landmark, p.landmarkKind );
+			if ( landmark && landmark->hasComponent<pod::Transform<>>() ) {
+				// (its body follows its entity, as a teleport's)
+				object.getComponent<pod::Transform<>>().position = limen::transform::flatten( landmark->getComponent<pod::Transform<>>() ).position + p.offset;
+				object.wake();
+				::arrivedAt = limen::time::simulation::current;
+			} else if ( !p.landmark.empty() ) LIMEN_MSG_WARNING( "Save: the level change's landmark {} is not in {}", p.landmark, p.map );
 		}
 	}
 	if ( !p.entries.empty() ) ::give( scene, p, now, present );

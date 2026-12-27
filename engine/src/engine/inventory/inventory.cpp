@@ -538,6 +538,9 @@ void limen::InventoryBehavior::State::unpack( limen::Object& self, limen::record
 	run.started = ( flags & 1 ) != 0;
 	run.dropped = ( flags & 2 ) != 0;
 	if ( run.started ) run.unresolved.clear();
+	// its items look again at whether they are in hand (one whose own record came first slept as not yet held by it: a level change's carried
+	// weapon, its view left hidden)
+	for ( const size_t uid : run.items ) if ( auto* e = limen::Entity::find( uid ) ) e->wake();
 	self.wake();
 }
 

@@ -608,3 +608,24 @@ limen::stl::vector<uint8_t> limen::record::withSection( const limen::stl::vector
 	out.bytes( added.data().data(), added.size() );
 	return out.data();
 }
+
+limen::stl::vector<uint8_t> limen::record::withReferences( const limen::stl::vector<uint8_t>& bytes, const limen::stl::unordered_map<limen::stl::string, limen::stl::string>& to ) {
+	Reader reader( bytes );
+	if ( to.empty() || reader.u8() != VERSION ) return bytes;
+	const uint8_t flags = reader.u8();
+	if ( !( flags & REFERENCES ) ) return bytes;
+	if ( flags & POSE ) { reader.vec3(); reader.quat(); }
+	if ( flags & SCALE ) reader.vec3();
+	if ( flags & BODY ) { for ( size_t i = 0; i < 6; ++i ) reader.zigzag(); reader.u8(); }
+	const size_t head = reader.offset();
+	limen::stl::vector<limen::stl::string> ids( (size_t) reader.varint() );
+	for ( auto& id : ids ) if ( reader.ok() ) id = reader.string();
+	if ( !reader.ok() ) return bytes;
+	const size_t tail = reader.offset();
+	Writer out;
+	out.bytes( bytes.data(), head );
+	out.varint( ids.size() );
+	for ( const auto& id : ids ) { const auto found = to.find( id ); out.string( found != to.end() ? found->second : id ); }
+	out.bytes( bytes.data() + tail, bytes.size() - tail );
+	return out.data();
+}

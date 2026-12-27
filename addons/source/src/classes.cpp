@@ -8,12 +8,15 @@
 #include <limen/ext/valve/items.h>
 #include <limen/ext/valve/portal.h>
 #include <limen/engine/io/io.h>
+#include <limen/utils/io/file.h>
+#include <limen/utils/io/vfs.h>
 #include <limen/utils/string/ext.h>
 #include <limen/utils/math/quaternion.h>
 #include <limen/utils/renderer/backend.h>
 #include <limen/engine/light/behavior.h>
 
 #include <algorithm>
+#include <filesystem>
 #include <cmath>
 #include <cstdlib>
 
@@ -203,6 +206,28 @@ void ext::valve::boxed( Builder& b, const pod::AABB& bounds ) {
 	b.set( "physics.center", impl::convertPos( ( bounds.min + bounds.max ) * 0.5f ) );
 	b.set( "physics.extent", pod::Vector3f{ std::abs( extent.x ), std::abs( extent.y ), std::abs( extent.z ) } );
 }
+limen::stl::string ext::valve::gameOf( const limen::stl::string& file ) {
+	const auto folderOf = []( limen::stl::string path ) {
+		path = limen::string::replace( path, "\\", "/" );
+		while ( !path.empty() && path.back() == '/' ) path.pop_back();
+		if ( limen::string::lowercase( path ).ends_with( ".vpk" ) ) path = path.substr( 0, path.rfind( '/' ) ); // (an archive: the folder it is in)
+		return limen::string::lowercase( path.substr( path.rfind( '/' ) + 1 ) );
+	};
+	if ( file.starts_with( "valve://" ) ) {
+		const auto relative = file.substr( 8 );
+		limen::stl::string prefix, rest;
+		limen::io::splitUri( file, prefix, rest );
+		limen::vfs::Lock mounted;
+		for ( auto& mount : limen::vfs::mounts ) if ( mount.prefix == prefix && mount.exists && mount.exists( mount, relative ) ) return folderOf( mount.path );
+		return "";
+	}
+	// a map of a folder (a scene's maps/, maybe a link into a game's): the folder its maps/ is in
+	std::error_code error;
+	auto path = std::filesystem::weakly_canonical( std::filesystem::path( file.c_str() ), error ).generic_string();
+	if ( error ) path = file.c_str();
+	const auto maps = path.rfind( "/maps/" );
+	return maps == std::string::npos ? limen::stl::string() : folderOf( limen::stl::string( path.substr( 0, maps ).c_str() ) );
+}
 uint32_t ext::valve::triggeredBy( int flags, uint32_t otherwise ) {
 	uint32_t who = (uint32_t) flags & ( 1 | 2 | 64 );
 	if ( flags & ( 4 | 8 ) ) who |= 8;
@@ -231,7 +256,7 @@ bool ext::valve::describesClass( const limen::stl::string& classname ) {
 		|| classname == "func_tracktrain" || classname == "func_train" || classname == "path_track" || classname == "path_corner"
 		|| classname == "light" || classname == "light_spot" || classname == "light_dynamic" || classname == "light_environment" || classname == "ambient_generic"
 		|| classname == "func_breakable" || classname.starts_with( "prop_physics" ) || classname == "env_sprite" || classname == "env_glow" || classname == "info_particle_system" || classname == "env_tonemap_controller" || classname == "logic_choreographed_scene"
-		|| classname == "env_shake" || classname == "env_fade" || classname == "env_hudhint"
+		|| classname == "env_shake" || classname == "env_fade" || classname == "env_hudhint" || classname == "logic_autosave"
 		|| ext::valve::portal::describesClass( classname );
 }
 
@@ -572,6 +597,17 @@ bool ext::valve::describeClass( limen::graph::ImportContext& import, const pod::
 		b.behavior( "AutoBehavior" );
 	}
 	// retriggers after its wait: 0 is source's 0.2, below 0 once
+	// a level change: its map, the player carried over by its landmark (triggers.cpp's CChangeLevel; flag 2: by ChangeLevel only)
+	else if ( classname == "trigger_changelevel" ) {
+		::triggered( b, keys, flags, bounds, ::PLAYERS );
+		b.set( "levelChange.map", keys.text( "map" ) );
+		b.set( "levelChange.landmark", keys.text( "landmark" ) );
+		b.set( "levelChange.landmarkKind", "info_landmark" ); // (its trigger_transition is named as it is: Source's FindLandmark takes the info_landmark)
+		b.set( "levelChange.touch", ( flags & 2 ) == 0 );
+		b.behavior( "LevelChangeBehavior" );
+	}
+	// the game saved by I/O (logic_autosave's Save, SaveDangerous)
+	else if ( classname == "logic_autosave" ) b.behavior( "AutosaveBehavior" );
 	// set off by a look from within it at its target (triggers.cpp's CTriggerLook: FieldOfView a cosine, LookTime, timeout; flag 128 once)
 	else if ( classname == "trigger_look" ) {
 		::triggered( b, keys, flags, bounds, ::whoOf( flags, ::PLAYERS ) );
@@ -831,7 +867,9 @@ void ext::valve::describeEntity( limen::graph::ImportContext& import, int32_t in
 		// Start Asleep (a prop's flag 1, a physbox's 4096): where it was put until something touches it, a painting on a wall (cs_office's)
 		if ( mass > 0.0f && ( classname == "func_physbox" ? ( flags & 4096 ) : ( flags & 1 ) ) ) b.set( "physics.asleep", true );
 		keys.bodied = true;
-		if ( !keys.holdable ) { b.set( "holdable", mass > 0.0f && mass <= 35.0f && !preventPickup ); keys.holdable = true; } // a still prop's mass is 0
+		// (what the player lifts: Half-Life 2's 35 kg, Portal's 85: its cube is 40)
+		const float lift = ext::valve::portal::game( import ) ? ext::valve::portal::LIFT_MASS : 35.0f;
+		if ( !keys.holdable ) { b.set( "holdable", mass > 0.0f && mass <= lift && !preventPickup ); keys.holdable = true; } // a still prop's mass is 0
 	}
 	// a weapon or an item: an item of the inventory's, a body that moves, its model's mass (ext::valve::describeItem)
 	else if ( ( ext::valve::describesItem( classname ) || classname == "item_item_crate" ) && 0 <= node.mesh && node.mesh < (int32_t) import.model->meshes.size() ) {

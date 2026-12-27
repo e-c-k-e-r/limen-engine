@@ -507,6 +507,13 @@ TEST_WHEN(Record_AReferenceIsAPersistentIdAndNamesTheEntityWithItWhenGiven, !lim
 	const auto ids = limen::record::referencesOf( capture.bytes );
 	EXPECT_TRUE( std::find( ids.begin(), ids.end(), targetId ) != ids.end() );
 	if ( placed ) EXPECT_TRUE( std::find( ids.begin(), ids.end(), limen::description::idOf( *placed ) ) != ids.end() );
+	// its reference to one made again elsewhere under another ID is to that one (a level change carries what the player holds), the rest as it was
+	const auto moved = limen::record::withReferences( capture.bytes, { { targetId, "zz elsewhere#r9" } } );
+	const auto movedIds = limen::record::referencesOf( moved );
+	EXPECT_EQ( movedIds.size(), ids.size() );
+	EXPECT_TRUE( std::find( movedIds.begin(), movedIds.end(), limen::stl::string( "zz elsewhere#r9" ) ) != movedIds.end() );
+	EXPECT_TRUE( std::find( movedIds.begin(), movedIds.end(), targetId ) == movedIds.end() );
+	EXPECT_TRUE( limen::record::withReferences( moved, { { "zz elsewhere#r9", targetId } } ) == capture.bytes );
 	// the spawn made again from what a save keeps: another uid, the same ID
 	limen::description::Spawn kept;
 	EXPECT_TRUE( limen::description::spawnOf( target, kept ) );

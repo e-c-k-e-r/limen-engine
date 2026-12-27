@@ -42,6 +42,14 @@ namespace limen {
 		// each entity given its record once its scripts have run (one whose region is away keeps it for its return), and the player its own once it
 		// spawns; "" or why not
 		limen::stl::string LIMEN_API load( const limen::stl::string& file );
+		// a level change: the scene loaded again with another map (a name alone: a map beside the one it has, as its file is), the player carried over
+		// with its record (what it holds, its health), put where it is from `landmark` (a name, its I/O's) in the new one as it was from the one of
+		// that name here, looking as it looked (Source's changelevel and its info_landmark); "" or why not
+		limen::stl::string LIMEN_API travel( const limen::stl::string& map, const limen::stl::string& landmark = "", const limen::stl::string& landmarkKind = "" );
+		// when the player was last put by a level change's landmark (the simulation's clock), -1 never: what it was put inside is not taken until it leaves
+		double LIMEN_API arrived();
+		// a scene (its uid) a level change brought in: while it is on its way, and after (Source's MapLoad_Transition)
+		bool LIMEN_API travelled( size_t scene );
 		// the saves, newest first
 		limen::stl::vector<pod::Save> LIMEN_API list();
 		// what the last load still waits to give, or what it gave

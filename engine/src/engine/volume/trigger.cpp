@@ -40,17 +40,19 @@ namespace {
 	// effect behaviors on its entity, told of arrivals and departures and run while occupied
 	bool effects( limen::Object& self ) {
 		return self.hasComponent<limen::HurtBehavior::State>() || self.hasComponent<limen::PushBehavior::State>() || self.hasComponent<limen::GravityBehavior::State>()
-			|| self.hasComponent<limen::TeleportBehavior::State>() || self.hasComponent<limen::RemoveBehavior::State>();
+			|| self.hasComponent<limen::TeleportBehavior::State>() || self.hasComponent<limen::RemoveBehavior::State>() || self.hasComponent<limen::LevelChangeBehavior::State>();
 	}
 	void entered( limen::Object& self, size_t uid ) {
 		if ( self.hasComponent<limen::GravityBehavior::State>() ) limen::GravityBehavior::entered( self, uid );
 		if ( self.hasComponent<limen::TeleportBehavior::State>() ) limen::TeleportBehavior::entered( self, uid );
 		if ( self.hasComponent<limen::RemoveBehavior::State>() ) limen::RemoveBehavior::entered( self, uid );
 		if ( self.hasComponent<limen::CleanserBehavior::State>() ) limen::CleanserBehavior::entered( self, uid );
+		if ( self.hasComponent<limen::LevelChangeBehavior::State>() ) limen::LevelChangeBehavior::entered( self, uid );
 	}
 	void left( limen::Object& self, size_t uid ) {
 		if ( self.hasComponent<limen::HurtBehavior::State>() ) limen::HurtBehavior::left( self, uid );
 		if ( self.hasComponent<limen::GravityBehavior::State>() ) limen::GravityBehavior::left( self, uid );
+		if ( self.hasComponent<limen::LevelChangeBehavior::State>() ) limen::LevelChangeBehavior::left( self, uid );
 	}
 	void during( limen::Object& self ) {
 		if ( self.hasComponent<limen::HurtBehavior::State>() ) limen::HurtBehavior::during( self );

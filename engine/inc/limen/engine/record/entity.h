@@ -6,6 +6,7 @@
 #include <limen/engine/record/record.h>
 #include <limen/engine/object/object.h>
 #include <limen/utils/math/transform.h>
+#include <limen/utils/memory/unordered_map.h>
 #include <limen/utils/memory/unordered_set.h>
 #include <limen/utils/string/ext.h>
 #include <limen/utils/string/hash.h>
@@ -96,6 +97,8 @@ namespace limen {
 		limen::stl::vector<limen::stl::string> LIMEN_API referencesOf( const limen::stl::vector<uint8_t>& bytes );
 		// a record with one more section, or only that section if empty: mail held for an absent entity
 		limen::stl::vector<uint8_t> LIMEN_API withSection( const limen::stl::vector<uint8_t>& bytes, uint32_t id, const limen::stl::vector<uint8_t>& section );
+		// a record whose references to some entities are to others, by ID: what it refers to made again elsewhere under new IDs (a level change's)
+		limen::stl::vector<uint8_t> LIMEN_API withReferences( const limen::stl::vector<uint8_t>& bytes, const limen::stl::unordered_map<limen::stl::string, limen::stl::string>& to );
 	}
 }
 
