@@ -94,7 +94,7 @@ namespace {
 		limen::audio::spatial( source, true );
 		limen::audio::loop( source, unique && clip->info.loop.has );
 		limen::audio::pitch( source, sound.pitch );
-		limen::audio::gain( source, sound.volume * loudness );
+		limen::audio::level( source, "sfx", sound.volume * loudness );
 		if ( !source.alSource.playing() ) {
 			limen::audio::play( source );
 			LIMEN_MSG_DEBUG_IN( Audio, "{}: {} at {}{}", object.name(), filename, loudness, source.settings.loop ? " (looped)" : "" );
@@ -179,7 +179,7 @@ void limen::graph::soundCollisions( limen::physics::World& world ) {
 				held.slid = true;
 				if ( held.scraping && object.hasComponent<limen::AudioEmitter>() && object.getComponent<limen::AudioEmitter>().has( "scrape" ) ) {
 					auto& source = object.getComponent<limen::AudioEmitter>().get( "scrape" );
-					if ( source.alSource.playing() ) { limen::audio::gain( source, loudness ); continue; }
+					if ( source.alSource.playing() ) { limen::audio::level( source, "sfx", loudness ); continue; }
 				}
 				held.scraping = ::play( object, limen::sound::waveOf( material, sliding >= settings.scrapeRough ? "scraperough" : "scrapesmooth" ), loudness, "scrape", true ) != NULL;
 			}

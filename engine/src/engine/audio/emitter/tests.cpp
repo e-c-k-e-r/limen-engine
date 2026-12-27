@@ -95,3 +95,17 @@ TEST(Audio_TracksThatSetNothingAreStillRead, {
 	limen::description::read( file["metadata"], menu );
 	EXPECT_EQ( menu.bgm.tracks.count( "/ui/bgm.wav" ), size_t( 1 ) );
 })
+
+// a source keeps the mix it is heard in and its share of it, so it is heard at that mix's volume again when the volume changes; a number of its own is
+// no mix's (`test SoundLevel`)
+TEST(SoundLevel_ASourceKeepsItsMixAndItsShareOfIt, {
+	limen::audio::Source source;
+	limen::audio::level( source, "sfx", 0.3f );
+	EXPECT_EQ( source.level.mix, limen::stl::string( "sfx" ) );
+	EXPECT_FLOAT_EQ( source.level.share, 0.3f );
+	limen::audio::Source moved( std::move( source ) );
+	EXPECT_EQ( moved.level.mix, limen::stl::string( "sfx" ) ); // (with it as an emitter's list grows)
+	limen::audio::level( moved, "", 0.5f );
+	EXPECT_TRUE( moved.level.mix.empty() );
+	EXPECT_FLOAT_EQ( limen::audio::volumeOf( "" ), 1.0f );
+})

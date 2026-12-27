@@ -3,6 +3,7 @@
 // scripts/game_sounds*.txt has each script's waves, volume and pitch
 #include <limen/config.h>
 #if LIMEN_USE_VALVE
+#include <limen/ext/valve/soundscapes.h>
 #include <limen/ext/valve/common.h>
 #include <limen/ext/valve/keyvalues.h>
 #include <limen/utils/io/file.h>
@@ -12,6 +13,7 @@
 #include <limen/utils/init/init.h>
 #include <cmath>
 
+#include <cstring>
 #include <mutex>
 
 namespace {
@@ -94,17 +96,28 @@ namespace {
 		if ( !text.empty() && !parts.empty() ) { low = valueOf( parts[0], fallback ); high = parts.size() > 1 ? valueOf( parts[1], low ) : low; }
 		return { low, high };
 	}
-	// a sound script's soundlevel in decibels: SNDLVL_NORM (75), SNDLVL_GUNFIRE (140), SNDLVL_<n>dB, or a number; 0 none or unset
-	float levelOf( const limen::stl::string& text ) {
-		const auto name = limen::string::uppercase( limen::string::trim( text ) );
-		if ( name.empty() ) return 0.0f;
-		static const limen::stl::unordered_map<limen::stl::string, float> NAMED = { { "SNDLVL_NONE", 0 }, { "SNDLVL_IDLE", 60 }, { "SNDLVL_STATIC", 66 }, { "SNDLVL_NORM", 75 },
-			{ "SNDLVL_TALKING", 80 }, { "SNDLVL_GUNFIRE", 140 } };
-		if ( const auto it = NAMED.find( name ); it != NAMED.end() ) return it->second;
-		const auto digits = name.starts_with( "SNDLVL_" ) ? name.substr( 7 ) : name;
-		char* end = NULL;
-		const float level = std::strtof( digits.c_str(), &end );
-		return end != digits.c_str() ? level : 0.0f;
+	// a sound script's soundlevel in decibels: SNDLVL_NORM (75), SNDLVL_GUNFIRE (140), SNDLVL_<n>dB, or a number, else its older attenuation (ATTN_NORM,
+	// 50 dB + 20 over it: soundflags.h's ATTN_TO_SNDLVL); 0 heard everywhere alike (SNDLVL_NONE, ATTN_NONE), NAN unset
+	constexpr float EVERYWHERE = 1.0e6f; // metres heard whole: everywhere
+	float levelOf( const ext::valve::KeyValues& script ) {
+		const auto number = []( const limen::stl::string& text, const limen::stl::unordered_map<limen::stl::string, float>& named, const char* prefix ) -> float {
+			const auto name = limen::string::uppercase( limen::string::trim( text ) );
+			if ( name.empty() ) return NAN;
+			if ( const auto it = named.find( name ); it != named.end() ) return it->second;
+			const auto digits = name.starts_with( prefix ) ? name.substr( strlen( prefix ) ) : name;
+			char* end = NULL;
+			const float value = std::strtof( digits.c_str(), &end );
+			return end != digits.c_str() ? value : NAN;
+		};
+		static const limen::stl::unordered_map<limen::stl::string, float> LEVELS = { { "SNDLVL_NONE", 0 }, { "SNDLVL_IDLE", 60 }, { "SNDLVL_STATIC", 66 },
+			{ "SNDLVL_NORM", 75 }, { "SNDLVL_TALKING", 80 }, { "SNDLVL_GUNFIRE", 140 } };
+		static const limen::stl::unordered_map<limen::stl::string, float> ATTENUATIONS = { { "ATTN_NONE", 0 }, { "ATTN_NORM", 0.8f }, { "ATTN_IDLE", 2.0f },
+			{ "ATTN_STATIC", 1.25f }, { "ATTN_RICOCHET", 1.5f }, { "ATTN_GUNFIRE", 0.27f } };
+		const float level = number( script.get( "soundlevel" ), LEVELS, "SNDLVL_" );
+		if ( !std::isnan( level ) ) return std::max( 0.0f, level );
+		const float attenuation = number( script.get( "attenuation" ), ATTENUATIONS, "ATTN_" );
+		if ( std::isnan( attenuation ) ) return NAN;
+		return attenuation > 0.0f ? 50.0f + 20.0f / attenuation : 0.0f;
 	}
 	// a sound script's waves as archive paths, their playback prefix characters stripped, and its volume and pitch factor
 	limen::sound::SurfaceSound soundOf( const ext::valve::KeyValues& script ) {
@@ -140,9 +153,10 @@ namespace {
 		// its channel: a weapon's, an item's, a voice's, a body's cut the entity's last on it; auto and static play over others (snd_dma.cpp)
 		const auto channel = limen::string::lowercase( limen::string::trim( found->second.get( "channel" ) ) );
 		if ( channel == "chan_weapon" || channel == "chan_item" || channel == "chan_voice" || channel == "chan_body" || channel == "chan_stream" ) out.channel = channel.substr( 5 );
-		// its soundlevel as where it is heard whole: 36 inches at 60 dB, ten times as far for each 20 dB more (sound_shared.cpp); none: everywhere
-		const float level = ::levelOf( found->second.get( "soundlevel" ) );
-		if ( level > 0.0f ) out.reference = 0.9144f * std::pow( 10.0f, ( level - 60.0f ) / 20.0f );
+		// its soundlevel as where it is heard whole (sound_shared.cpp); none: everywhere alike; unset: the entity's (Source's SNDLVL_NORM)
+		const float level = ::levelOf( found->second );
+		if ( level > 0.0f ) out.reference = ext::valve::soundlevelDistance( level );
+		else if ( level == 0.0f ) out.reference = ::EVERYWHERE;
 		return !out.waves.empty();
 	}
 	static limen::init::Registration scriptSounds( []{ limen::sound::resolver( "script", &::script ); }, []{ limen::sound::resolver( "script", nullptr ); } );

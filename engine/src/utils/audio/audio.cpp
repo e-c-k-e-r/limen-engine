@@ -5,6 +5,12 @@
 
 #if LIMEN_USE_OPENAL
 	#include <limen/ext/openal/openal.h>
+	#if __has_include(<AL/alext.h>)
+		#include <AL/alext.h>
+	#endif
+	#if __has_include(<AL/efx.h>)
+		#include <AL/efx.h>
+	#endif
 #endif
 #if LIMEN_USE_AICA
 	#include <limen/ext/aica/aica.h>
@@ -46,7 +52,7 @@ limen::audio::Source::Source( limen::audio::Source&& other ) noexcept
 	: alSource( other.alSource ),
 	  alFilter( other.alFilter ),
 	  streamBuffers( std::move( other.streamBuffers ) ), clip( other.clip ), transform( other.transform ),
-	  info{ other.info.timer, other.info.elapsed, std::move( other.info.pending ) }, settings( other.settings ), streamState( other.streamState ) {
+	  info{ other.info.timer, other.info.elapsed, std::move( other.info.pending ) }, settings( other.settings ), level( std::move( other.level ) ), streamState( other.streamState ) {
 	other.alSource = ext::al::Source{};
 	other.alFilter = ext::al::Filter{};
 	other.streamBuffers = ext::al::Buffer{};
@@ -72,6 +78,7 @@ limen::audio::Source& limen::audio::Source::operator=( limen::audio::Source&& ot
 	info.elapsed = other.info.elapsed;
 	info.pending = std::move( other.info.pending );
 	settings = other.settings;
+	level = std::move( other.level );
 	streamState = other.streamState;
 	other.alSource = ext::al::Source{};
 	other.alFilter = ext::al::Filter{};
@@ -108,6 +115,22 @@ size_t limen::audio::bufferSize = 1024 * 16;
 	float limen::audio::volumes::voice = 1.0f;
 #endif
 
+float limen::audio::volumeOf( const limen::stl::string& mix ) {
+#if LIMEN_AUDIO_MAPPED_VOLUMES
+	const auto found = limen::audio::volumes.find( mix );
+	return found != limen::audio::volumes.end() ? found->second : 1.0f;
+#else
+	if ( mix == "bgm" ) return limen::audio::volumes::bgm;
+	if ( mix == "sfx" ) return limen::audio::volumes::sfx;
+	if ( mix == "voice" ) return limen::audio::volumes::voice;
+	return 1.0f;
+#endif
+}
+void limen::audio::level( limen::audio::Source& source, const limen::stl::string& mix, float share ) {
+	source.level.mix = mix;
+	source.level.share = share;
+	limen::audio::gain( source, ( mix.empty() ? 1.0f : limen::audio::volumeOf( mix ) ) * share );
+}
 void limen::audio::initialize( limen::audio::Clip& clip, uint8_t buffers ) {
 	clip.alBuffer.initialize( buffers );
 }
@@ -115,6 +138,8 @@ void limen::audio::initialize( limen::audio::Source& source ) {
 	source.alSource.initialize();
 	source.alSource.set( AL_PITCH, 1.0f );
 	source.alSource.set( AL_GAIN, 1.0f );
+	limen::audio::rolloff( source, 1.0f ); // (the reverb's send falls off with it)
+	limen::audio::spatial( source, source.settings.spatial ); // (OpenAL's own default is a place, the world's origin, which nothing moves)
 
 #if LIMEN_USE_AICA
 	source.settings.buffers = 1;
@@ -338,8 +363,12 @@ float limen::audio::rolloff( const limen::audio::Source& source ) {
 	source.alSource.get( AL_ROLLOFF_FACTOR, v );
 	return v;
 }
+// what it sends to its emitter's reverb falls off as it does (EFX's room rolloff is none by default: the reverb of a sound far off as loud as near)
 void limen::audio::rolloff( limen::audio::Source& source, float v ) {
 	source.alSource.set( AL_ROLLOFF_FACTOR, v );
+#if defined(AL_ROOM_ROLLOFF_FACTOR)
+	source.alSource.set( AL_ROOM_ROLLOFF_FACTOR, v );
+#endif
 }
 float limen::audio::maxDistance( const limen::audio::Source& source ) {
 	float v;
@@ -359,6 +388,17 @@ void limen::audio::referenceDistance( limen::audio::Source& source, float v ) {
 	source.alSource.set( AL_REFERENCE_DISTANCE, v );
 }
 
+namespace {
+	// a wave of more than one channel heard where it is and less as it is further, as a mono one is (OpenAL Soft plays one as it is, everywhere
+	// alike, unless told; Source attenuates its stereo waves as its mono ones); not spatial: as it is
+	void spatialize( limen::audio::Source& source, bool on ) {
+	#if LIMEN_USE_OPENAL && defined(AL_SOURCE_SPATIALIZE_SOFT)
+		static int8_t supported = -1;
+		if ( supported < 0 && alcGetCurrentContext() ) supported = alIsExtensionPresent( "AL_SOFT_source_spatialize" ) == AL_TRUE;
+		if ( supported > 0 ) source.alSource.set( AL_SOURCE_SPATIALIZE_SOFT, (ALint) ( on ? AL_TRUE : AL_AUTO_SOFT ) );
+	#endif
+	}
+}
 void limen::audio::spatial( limen::audio::Source& source, bool s ) {
 	if ( (source.settings.spatial = s) ) {
 		source.alSource.set( AL_SOURCE_RELATIVE, AL_FALSE );
@@ -366,6 +406,7 @@ void limen::audio::spatial( limen::audio::Source& source, bool s ) {
 		source.alSource.set( AL_SOURCE_RELATIVE, AL_TRUE );
 		source.alSource.set( AL_POSITION, 0.0f, 0.0f, 0.0f );
 	}
+	::spatialize( source, s );
 }
 
 //

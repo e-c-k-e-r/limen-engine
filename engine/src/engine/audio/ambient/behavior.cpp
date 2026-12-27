@@ -33,7 +33,7 @@ namespace {
 		const bool loop = m.loop == Loop::YES || ( m.loop == Loop::AUTO && resolved.loop > 0 );
 		const bool fileLoops = m.loop == Loop::AUTO && resolved.loop < 0;
 		m.run.file = limen::sound::play( self, resolved, { .loop = loop, .spatial = m.spatial, .unique = true, .fileLoops = fileLoops,
-			.volume = std::max( 0.0f, m.run.volume ) * m.run.gain, .pitch = m.run.pitch, .radius = m.radius > 0.0f ? m.radius : NAN } );
+			.volume = std::max( 0.0f, m.run.volume ) * m.run.gain, .pitch = m.run.pitch, .radius = m.radius > 0.0f ? m.radius : NAN, .reference = m.reference > 0.0f ? m.reference : NAN } );
 	}
 	void silence( limen::Object& self, State& m ) {
 		limen::sound::stop( self, m.run.file );
@@ -165,6 +165,7 @@ const limen::property::Table& limen::AmbientSoundBehavior::State::properties() {
 		LIMEN_PROPERTY( spatial, "ambientSound.spatial", "positional (else everywhere)" ),
 		LIMEN_PROPERTY( volume, "ambientSound.volume", "volume" ).min( 0 ),
 		LIMEN_PROPERTY( radius, "ambientSound.radius", "audible radius, metres; 0 = the sound's" ).min( 0 ),
+		LIMEN_PROPERTY( reference, "ambientSound.reference", "heard whole this far, metres, then falling as one over the distance; 0 = the sound's" ).min( 0 ),
 		LIMEN_PROPERTY( pitch, "ambientSound.pitch", "pitch; 1 = unchanged" ).min( 0.01 ),
 		LIMEN_PROPERTY( fade, "ambientSound.fade", "fade in/out, seconds" ),
 		LIMEN_PROPERTY( volumeUnits, "ambientSound.volumeUnits", "volume per unit of Volume" ).min( 0 ),

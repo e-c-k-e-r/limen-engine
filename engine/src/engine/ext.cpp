@@ -1,3 +1,4 @@
+#include <limen/engine/sound/sound.h>
 #include <limen/engine/ext.h>
 #include <limen/utils/tests/tests.h>
 #include <limen/engine/settings/settings.h>
@@ -197,6 +198,7 @@ namespace {
 				else if ( kind == "bgm" ) limen::audio::volumes::bgm = volume;
 				else limen::audio::volumes::voice = volume;
 			#endif
+				limen::sound::remix( kind ); // (what plays already too)
 			} );
 		}
 		// window.mouse.sensitivity is limen::PlayerCameraBehavior's block

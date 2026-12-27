@@ -4,6 +4,7 @@
 // and item_healthvial health (items.cpp, healthkit.cpp); all taken by a touch. Metres (a unit is 0.0254), seconds
 #include <limen/config.h>
 #if LIMEN_USE_VALVE
+#include <limen/ext/valve/soundscapes.h>
 #include <limen/ext/valve/items.h>
 #include <limen/ext/valve/portal.h>
 #include <limen/ext/valve/vtf.h>
@@ -503,7 +504,7 @@ void ext::valve::describeCharger( Builder& b, const limen::stl::string& classnam
 	}
 	b.set( "charger.rate", 10.0f );
 	b.behavior( "ChargerBehavior" );
-	b.behavior( "AudioEmitterBehavior" );
+	ext::valve::sounding( b );
 }
 void ext::valve::describeCrate( Builder& b, const limen::stl::string& itemClass, uint32_t count ) {
 	// a wooden crate (items.cpp's CItem_ItemCrate over its model's prop data): broken by a blow or a fall, silent but for its wood
@@ -514,7 +515,7 @@ void ext::valve::describeCrate( Builder& b, const limen::stl::string& itemClass,
 	b.set( "breakable.sound", limen::stl::string( "script:Wood_Box.Break" ) );
 	b.behavior( "HealthBehavior" );
 	b.behavior( "BreakableBehavior" );
-	b.behavior( "AudioEmitterBehavior" );
+	ext::valve::sounding( b );
 	// what it holds: made as it starts, stowed, spilt where it breaks; not given by a use
 	const auto item = limen::string::lowercase( itemClass );
 	if ( item.empty() || !ext::valve::describesItem( item ) ) return;

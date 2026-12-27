@@ -25,6 +25,7 @@ namespace limen {
 			bool spatial = true; // false: heard everywhere
 			float volume = 1.0f;
 			float radius = 0.0f; // metres, 0: as resolved, else the emitter's
+			float reference = 0.0f; // metres heard whole, 0: as resolved, else the emitter's
 			float pitch = 1.0f;
 			pod::Vector2f fade = { 0, 0 }; // seconds in on start, out on stop
 			float volumeUnits = 1.0f, pitchUnits = 1.0f; // scale of Volume and Pitch inputs, Source's: 1/10, 1/100

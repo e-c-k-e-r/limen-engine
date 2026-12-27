@@ -61,7 +61,8 @@ limen::stl::string limen::sound::play( limen::Entity& entity, const Resolved& re
 	if ( pitch != 1.0f ) emit.pitch = pitch;
 	if ( !limen::property::isUnset( how.radius ) ) emit.maxDistance = how.radius;
 	else if ( !limen::property::isUnset( resolved.radius ) ) emit.maxDistance = resolved.radius;
-	if ( !limen::property::isUnset( resolved.reference ) ) emit.referenceDistance = resolved.reference;
+	if ( !limen::property::isUnset( how.reference ) ) emit.referenceDistance = how.reference;
+	else if ( !limen::property::isUnset( resolved.reference ) ) emit.referenceDistance = resolved.reference;
 	emit.channel = resolved.channel;
 	if ( how.fileLoops ) emit.wantsLoop = 1; else emit.loop = how.loop;
 	emit.spatial = how.spatial && !::listening( entity );
@@ -85,12 +86,7 @@ void limen::sound::adjust( limen::Entity& entity, const limen::stl::string& file
 	auto& pools = entity.getComponent<limen::AudioEmitter>().get();
 	auto found = pools.find( filename );
 	if ( found == pools.end() ) return;
-#if LIMEN_AUDIO_MAPPED_VOLUMES
-	const float mix = limen::audio::volumes.count( "sfx" ) > 0 ? limen::audio::volumes.at( "sfx" ) : 1.0f;
-#else
-	const float mix = limen::audio::volumes::sfx;
-#endif
-	for ( auto& source : found->second ) { limen::audio::gain( source, mix * std::max( 0.0f, volume ) ); limen::audio::pitch( source, std::max( 0.01f, pitch ) ); }
+	for ( auto& source : found->second ) { limen::audio::level( source, "sfx", std::max( 0.0f, volume ) ); limen::audio::pitch( source, std::max( 0.01f, pitch ) ); }
 }
 limen::stl::string limen::sound::surfaceOf( int32_t materialID ) {
 	auto& resources = limen::graph::ofCurrentScene<limen::graph::Resources>();
@@ -103,6 +99,16 @@ namespace {
 	// the scene's sounds played at a place: their emitter is moved by nothing, each source stays where it was played
 	struct Points { limen::AudioEmitter emitter; };
 }
+void limen::sound::remix( const limen::stl::string& mix ) {
+	const auto level = [&]( limen::AudioEmitter& emitter ) {
+		for ( auto& [ key, sources ] : emitter.get() ) for ( auto& source : sources ) if ( source.level.mix == mix ) limen::audio::level( source, mix, source.level.share );
+	};
+	for ( auto* scene : limen::scene::scenes ) {
+		if ( !scene ) continue;
+		if ( scene->hasComponent<::Points>() ) level( scene->getComponent<::Points>().emitter );
+		scene->process( [&]( limen::Entity* entity ) { if ( entity->hasComponent<limen::AudioEmitter>() ) level( entity->getComponent<limen::AudioEmitter>() ); } );
+	}
+}
 limen::stl::string limen::sound::playAt( const pod::Vector3f& at, const Wave& wave, float radius ) {
 	if ( wave.filename.empty() || limen::scene::scenes.empty() ) return "";
 	limen::stl::string filename = wave.filename;
@@ -113,18 +119,13 @@ limen::stl::string limen::sound::playAt( const pod::Vector3f& at, const Wave& wa
 		filename = limen::asset::load( payload );
 		if ( filename.empty() ) return "";
 	}
-#if LIMEN_AUDIO_MAPPED_VOLUMES
-	const float mix = limen::audio::volumes.count( "sfx" ) > 0 ? limen::audio::volumes.at( "sfx" ) : 1.0f;
-#else
-	const float mix = limen::audio::volumes::sfx;
-#endif
 	auto& points = limen::scene::current().getComponent<::Points>();
 	auto& source = points.emitter.emit( filename, &limen::asset::get<limen::audio::Clip>( filename ), false );
 	limen::audio::spatial( source, true );
 	limen::audio::loop( source, false );
 	limen::audio::position( source, at );
 	limen::audio::pitch( source, wave.pitch );
-	limen::audio::gain( source, mix * wave.volume );
+	limen::audio::level( source, "sfx", wave.volume );
 	if ( !limen::property::isUnset( radius ) ) limen::audio::maxDistance( source, radius );
 	limen::audio::play( source );
 	return filename;

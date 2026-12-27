@@ -9,6 +9,7 @@
 #include <limen/utils/io/fmt.h>
 #include <limen/utils/string/ext.h>
 
+#include <cmath>
 #include <mutex>
 
 namespace {
@@ -165,5 +166,12 @@ bool ext::valve::soundscape( const limen::stl::string& name, const limen::stl::s
 	b.set( "soundscape.loops", loops );
 	b.set( "soundscape.randoms", randoms );
 	return true;
+}
+float ext::valve::soundlevelDistance( float decibels ) {
+	return decibels > 0.0f ? 0.9144f * std::pow( 10.0f, ( decibels - 60.0f ) / 20.0f ) : NAN;
+}
+void ext::valve::sounding( limen::description::Builder& b ) {
+	b.behavior( "AudioEmitterBehavior" );
+	b.set( "audio.referenceDistance", ext::valve::soundlevelDistance( 75.0f ) );
 }
 #endif

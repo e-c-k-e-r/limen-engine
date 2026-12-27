@@ -825,6 +825,8 @@ TEST(SourceClass_ADoorSlidesItsSizeLessItsLipAtItsSpeedInMetres, {
 	EXPECT_TRUE( ::describeClass( door, &size ) );
 	const auto& mover = door.description()["mover"];
 	EXPECT_TRUE( lists( door.description(), "MoverBehavior" ) && lists( door.description(), "AudioEmitterBehavior" ) );
+	// its files heard whole as far as SNDLVL_NORM's are (75 dB: 36 inches at 60, ten times as far for each 20 dB more)
+	EXPECT_NEAR( door.description()["audio"]["referenceDistance"].as<float>( 0.0f ), 0.9144f * std::pow( 10.0f, 0.75f ), 1.0e-3f );
 	EXPECT_EQ( mover["mode"].as<limen::stl::string>( "" ), limen::stl::string( "slide" ) );
 	const auto way = vec( mover["direction"] );
 	EXPECT_NEAR( way.x, -1.0f, 1.0e-5f ); EXPECT_NEAR( way.y, 0.0f, 1.0e-5f ); EXPECT_NEAR( way.z, 0.0f, 1.0e-5f ); // (Source's +y)

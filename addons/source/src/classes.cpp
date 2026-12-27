@@ -308,11 +308,13 @@ bool ext::valve::describeClass( limen::graph::ImportContext& import, const pod::
 		b.set( "ambientSound.volume", std::clamp( (float) keys.number( "health", 10.0 ) / 10.0f, 0.0f, 1.0f ) );
 		b.set( "ambientSound.pitch", std::clamp( (float) keys.number( "pitch", 100.0 ), 1.0f, 255.0f ) / 100.0f );
 		b.set( "ambientSound.radius", std::max( 0.0f, (float) keys.number( "radius", 1250.0 ) ) * units );
+		// (its radius is its soundlevel, over its script's: 40 dB at 36 units, plus 20 log10 of its radius over 36, so heard whole to a tenth of it)
+		b.set( "ambientSound.reference", std::max( 0.0f, (float) keys.number( "radius", 1250.0 ) ) * units * 0.1f );
 		b.set( "ambientSound.fade", pod::Vector2f{ std::clamp( (float) keys.number( "fadein", 0.0 ), 0.0f, 100.0f ), std::clamp( (float) keys.number( "fadeout", 0.0 ), 0.0f, 100.0f ) } );
 		b.set( "ambientSound.volumeUnits", 0.1f );
 		b.set( "ambientSound.pitchUnits", 0.01f );
 		b.behavior( "AmbientSoundBehavior" );
-		b.behavior( "AudioEmitterBehavior" );
+		ext::valve::sounding( b );
 		return true;
 	}
 	// a sprite (env_sprite; env_glow its other name): its picture (a .spr is its material sprites/<name>.vmt), `scale` a texel's units, `rendercolor` and
@@ -361,7 +363,7 @@ bool ext::valve::describeClass( limen::graph::ImportContext& import, const pod::
 		b.set( "health.health", triggered ? 0.0f : health );
 		b.behavior( "HealthBehavior" );
 		b.behavior( "BreakableBehavior" );
-		b.behavior( "AudioEmitterBehavior" );
+		ext::valve::sounding( b );
 		if ( !prop ) ::standing( b, keys, node, bounds, "static" );
 		return true;
 	}
@@ -518,7 +520,7 @@ bool ext::valve::describeClass( limen::graph::ImportContext& import, const pod::
 		b.set( "rotator.blockDamage", (float) keys.number( "dmg", 0.0 ) );
 		const bool sounded = ::put( b, "rotator.sound", ::sound( keys.text( "message" ) ) );
 		b.behavior( "RotatorBehavior" );
-		if ( sounded ) b.behavior( "AudioEmitterBehavior" );
+		if ( sounded ) ext::valve::sounding( b );
 		::standing( b, keys, node, bounds, ( flags & 64 ) ? "trigger" : "static" ); // 64: not solid
 	}
 	// turned off and on
@@ -642,7 +644,7 @@ bool ext::valve::describeClass( limen::graph::ImportContext& import, const pod::
 		const float radius = (float) keys.number( "radius", 128.0 );
 		b.set( "soundscape.radius", radius < 0.0f ? -1.0f : radius * units );
 		b.set( "soundscape.on", keys.number( "StartDisabled", 0.0 ) == 0.0 );
-		b.behavior( "SoundscapeBehavior" ).behavior( "AudioEmitterBehavior" );
+		b.behavior( "SoundscapeBehavior" ); ext::valve::sounding( b );
 	}
 	// a rope from it to its NextKey's (rope.cpp, c_rope.cpp): none and not Dangling, nothing; Slack less Source's 100 more than they are apart (Type 0
 	// ten nodes, 1 four, 2 two, none five), Subdiv points between, Width, RopeMaterial (none: cable/cable), a texel every TextureScale / 4 units
@@ -899,7 +901,7 @@ bool ext::valve::describeClass( limen::graph::ImportContext& import, const pod::
 	}
 	// tools/toolstrigger with no other class: a trigger for its outputs, touched as its flags set, else by the player
 	else if ( touched ) ::triggered( b, keys, flags, bounds, ::whoOf( flags, ::PLAYERS ) );
-	if ( voiced ) b.behavior( "AudioEmitterBehavior" );
+	if ( voiced ) ext::valve::sounding( b );
 	return true;
 }
 

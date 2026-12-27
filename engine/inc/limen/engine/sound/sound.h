@@ -40,6 +40,7 @@ namespace limen {
 			bool fileLoops = false; // loops on the wave's own loop points, not by `loop`
 			float volume = 1.0f, pitch = 1.0f; // times the resolved ones
 			float radius = NAN; // metres, nan: the resolved one, else the emitter's
+			float reference = NAN; // metres heard whole, then falling as one over the distance; nan: the resolved one, else the emitter's
 		};
 		// plays one of its waves on the entity's emitter (sound:Emit); returns the file, "" if none
 		limen::stl::string LIMEN_API play( limen::Entity&, const Resolved&, const Play& = {} );
@@ -48,6 +49,8 @@ namespace limen {
 		void LIMEN_API stop( limen::Entity&, const limen::stl::string& filename );
 		// sets a playing file's volume (a factor of the mix) and pitch
 		void LIMEN_API adjust( limen::Entity&, const limen::stl::string& filename, float volume, float pitch );
+		// what plays in a mix (sfx, bgm, voice) heard at its volume as it is now: each scene's emitters', after the volume changes
+		void LIMEN_API remix( const limen::stl::string& mix );
 
 		// a sound found by name or tags (Dark schemas: `schema:`, `tags:`); tags lowercased key/value ("" = any); volume, radius (metres), once or looped
 		struct LIMEN_API Schema {

@@ -60,19 +60,10 @@ namespace {
 		if ( emit.loop >= 0 ) limen::audio::loop( source, emit.loop > 0 ); // explicitly set it
 		else if ( emit.wantsLoop >= 0 ) limen::audio::loop( source, emit.wantsLoop > 0 && clip && clip->info.loop.has ); // requests looping, but only if the audio file has it (for Valve-sourced WAVs)
 
-		float volume = 1.0f;
-		if ( !isUnset( emit.volume.value ) ) volume = emit.volume.value;
-		else if ( !emit.volume.mix.empty() ) {
-			const auto& key = emit.volume.mix;
-		#if LIMEN_AUDIO_MAPPED_VOLUMES
-			if ( limen::audio::volumes.count(key) > 0 ) volume = limen::audio::volumes.at(key);
-		#else
-			if ( key == "bgm" ) volume = limen::audio::volumes::bgm;
-			else if ( key == "sfx" ) volume = limen::audio::volumes::sfx;
-			else if ( key == "voice" ) volume = limen::audio::volumes::voice;
-		#endif
-		}
-		limen::audio::gain( source, volume * ( isUnset( emit.gain ) ? 1.0f : emit.gain ) );
+		// a number its own, else its share of its mix (again as the mix's volume changes)
+		const float share = isUnset( emit.gain ) ? 1.0f : emit.gain;
+		if ( !isUnset( emit.volume.value ) ) limen::audio::level( source, "", emit.volume.value * share );
+		else limen::audio::level( source, emit.volume.mix, share );
 		limen::audio::play( source );
 	}
 }
@@ -102,12 +93,7 @@ void limen::AudioEmitterBehavior::initialize( limen::Object& self ) {
 		if ( !limen::audio::load( spoken.clip, emit.waveform ) ) return;
 		limen::audio::Source& source = emitter.emit( "pcm", &spoken.clip, true );
 		limen::audio::spatial( source, metadata.audio.spatial != limen::property::Toggle::OFF );
-	#if LIMEN_AUDIO_MAPPED_VOLUMES
-		const float volume = limen::audio::volumes.count( "voice" ) > 0 ? limen::audio::volumes.at( "voice" ) : 1.0f;
-	#else
-		const float volume = limen::audio::volumes::voice;
-	#endif
-		limen::audio::gain( source, volume * metadata.audio.gain );
+		limen::audio::level( source, "voice", metadata.audio.gain );
 		limen::audio::play( source );
 	});
 
@@ -193,9 +179,8 @@ void limen::AudioEmitterBehavior::tick( limen::Object& self ) {
 	auto& metadata = this->getComponent<limen::AudioEmitterBehavior::State>();
 	auto& emitter = this->getComponent<limen::SoundEmitter>();
 
-
-	auto& transform = this->getComponent<pod::Transform<>>();
-	float distance = limen::audio::distance( transform.position );
+	// (where it is in the world: under a parent, its own transform is from it)
+	float distance = limen::audio::distance( limen::transform::flatten( this->getComponent<pod::Transform<>>() ).position );
 
 	bool bgmFound = false;
 

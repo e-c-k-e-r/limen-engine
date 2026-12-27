@@ -102,6 +102,9 @@ namespace limen {
 				uint8_t buffers = 4;
 				uint8_t loopMode = 0;
 			} settings;
+			// the mix it is heard in (sfx, bgm, voice; "": none, its gain its own) and its share of it: its gain is the mix's volume times that,
+			// again as the volume changes (limen::audio::level)
+			struct { limen::stl::string mix; float share = 1.0f; } level;
 
 			struct {
 				void* context = NULL;
