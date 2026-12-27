@@ -4,7 +4,7 @@
 #include <limen/ext/valve/classes.h>
 
 // Portal's own entities (the game's, over Source's: classes.cpp asks these first) as the engine's: its portals and their frames, where no portal may
-// be put, its emancipation grid
+// be put, its emancipation grid, what tells of portals put in it
 namespace ext {
 	namespace valve {
 		namespace portal {

@@ -1,5 +1,5 @@
 // Portal's own entities as the engine's, following its server's prop_portal.cpp, func_noportal_volume.cpp, func_portal_bumper.cpp,
-// trigger_portal_cleanser.cpp; metres, seconds
+// trigger_portal_cleanser.cpp, func_portal_detector.cpp; metres, seconds
 #include <limen/config.h>
 #if LIMEN_USE_VALVE
 #include <limen/ext/valve/portal.h>
@@ -20,7 +20,8 @@ namespace {
 }
 
 bool ext::valve::portal::describesClass( const limen::stl::string& classname ) {
-	return classname == "prop_portal" || classname == "func_noportal_volume" || classname == "func_portal_bumper" || classname == "trigger_portal_cleanser";
+	return classname == "prop_portal" || classname == "func_noportal_volume" || classname == "func_portal_bumper" || classname == "trigger_portal_cleanser"
+		|| classname == "func_portal_detector";
 }
 
 bool ext::valve::portal::describeClass( limen::graph::ImportContext& import, const pod::Node& node, Entity& keys, const pod::AABB* bounds, Builder& b, int flags ) {
@@ -49,6 +50,21 @@ bool ext::valve::portal::describeClass( limen::graph::ImportContext& import, con
 			b.set( "physics.mask", "none" );
 		}
 		b.behavior( "NoPortalBehavior" );
+		return true;
+	}
+	// what tells when a portal of its group (LinkageGroupID) is put where its box is (func_portal_detector.cpp; flag 1 inactive at first)
+	if ( classname == "func_portal_detector" ) {
+		b.set( "portalDetector.active", ( flags & 1 ) == 0 );
+		b.set( "portalDetector.group", (int32_t) keys.number( "LinkageGroupID", 0.0 ) );
+		if ( !keys.bodied ) {
+			keys.bodied = true;
+			if ( bounds ) ext::valve::boxed( b, *bounds );
+			else b.set( "physics.type", "bounding box" );
+			b.set( "physics.mass", 0.0f );
+			b.set( "physics.category", "trigger" );
+			b.set( "physics.mask", "none" );
+		}
+		b.behavior( "PortalDetectorBehavior" );
 		return true;
 	}
 	// its emancipation grid: a gun's portals close as its carrier passes, what is loose is taken out (its cubes told apart)

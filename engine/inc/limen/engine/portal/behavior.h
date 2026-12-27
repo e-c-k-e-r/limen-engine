@@ -98,6 +98,23 @@ namespace limen {
 		);
 	}
 
+	// tells when a portal of its group is put where its box is (opened or placed there: Portal's func_portal_detector): OnStartTouchPortal1 (its
+	// group's first), OnStartTouchPortal2 (second), OnStartTouchLinkedPortal (one leading on), OnStartTouchBothLinkedPortals (and its partner in it
+	// too); Enable (a look at those there are now), Disable, Toggle
+	namespace PortalDetectorBehavior {
+		LIMEN_BEHAVIOR_DEFINE_TYPE();
+		EXT_BEHAVIOR_DEFINE_TRAITS();
+		EXT_BEHAVIOR_DEFINE_FUNCTIONS();
+		LIMEN_BEHAVIOR_DEFINE_STATE(
+			bool active = true;
+			int32_t group = 0; // the portals' group it tells of; -1: any
+
+			static const limen::property::Table& properties();
+			void pack( limen::Object&, limen::record::Writer& );
+			void unpack( limen::Object&, limen::record::Reader& );
+		);
+	}
+
 	namespace portal {
 		// a point no portal may cover (in an active NoPortal volume)
 		bool LIMEN_API refused( const pod::Vector3f& point );

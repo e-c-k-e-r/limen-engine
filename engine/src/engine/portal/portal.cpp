@@ -22,6 +22,8 @@ LIMEN_BEHAVIOR_REGISTER_CPP(limen::PortalBehavior)
 LIMEN_BEHAVIOR_TRAITS_CPP(limen::PortalBehavior, ticks = true, renders = false, thread = "")
 LIMEN_BEHAVIOR_REGISTER_CPP(limen::NoPortalBehavior)
 LIMEN_BEHAVIOR_TRAITS_CPP(limen::NoPortalBehavior, ticks = false, renders = false, thread = "")
+LIMEN_BEHAVIOR_REGISTER_CPP(limen::PortalDetectorBehavior)
+LIMEN_BEHAVIOR_TRAITS_CPP(limen::PortalDetectorBehavior, ticks = false, renders = false, thread = "")
 LIMEN_BEHAVIOR_REGISTER_CPP(limen::CleanserBehavior)
 LIMEN_BEHAVIOR_TRAITS_CPP(limen::CleanserBehavior, ticks = false, renders = false, thread = "")
 #define this (&self)
@@ -31,7 +33,34 @@ namespace {
 	using Kind = limen::io::Kind;
 
 	// the portals there are (by group they find each other), and where none may be put
-	limen::stl::vector<limen::Object*> portals, noPortals;
+	limen::stl::vector<limen::Object*> portals, noPortals, detectors;
+	limen::Object* partnerOf( limen::Object& self );
+	// a portal's opening (its rectangle, flat) meets a detector's box
+	bool meets( limen::Object& portal, limen::Object& detector ) {
+		if ( !detector.hasComponent<pod::PhysicsBody>() ) return false;
+		const auto& box = detector.getComponent<pod::PhysicsBody>().bounds;
+		const auto& m = portal.getComponent<limen::PortalBehavior::State>();
+		const auto at = limen::transform::flatten( portal.getComponent<pod::Transform<>>() );
+		const auto right = limen::quaternion::rotate( at.orientation, pod::Vector3f{ m.size.x * 0.5f, 0, 0 } ), up = limen::quaternion::rotate( at.orientation, pod::Vector3f{ 0, m.size.y * 0.5f, 0 } );
+		pod::Vector3f lo = at.position, hi = at.position;
+		for ( const float x : { -1.0f, 1.0f } ) for ( const float y : { -1.0f, 1.0f } ) { const auto corner = at.position + right * x + up * y; lo = limen::vector::min( lo, corner ); hi = limen::vector::max( hi, corner ); }
+		return lo.x <= box.max.x && hi.x >= box.min.x && lo.y <= box.max.y && hi.y >= box.min.y && lo.z <= box.max.z && hi.z >= box.min.z;
+	}
+	// what each active detector of its group whose box it meets is told of a portal put there (Portal's CProp_Portal::NewLocation)
+	void detect( limen::Object& portal, limen::Object* only = nullptr ) {
+		const auto& m = portal.getComponent<limen::PortalBehavior::State>();
+		if ( !m.open ) return;
+		for ( auto* detector : ::detectors ) {
+			if ( only && detector != only ) continue;
+			const auto& d = detector->getComponent<limen::PortalDetectorBehavior::State>();
+			if ( !d.active || ( d.group >= 0 && d.group != m.group ) || !::meets( portal, *detector ) ) continue;
+			limen::io::fire( *detector, m.second ? "OnStartTouchPortal2" : "OnStartTouchPortal1", {}, portal.uid() );
+			auto* partner = ::partnerOf( portal );
+			if ( !partner || !partner->getComponent<limen::PortalBehavior::State>().open ) continue;
+			limen::io::fire( *detector, "OnStartTouchLinkedPortal", {}, portal.uid() );
+			if ( ::meets( *partner, *detector ) ) limen::io::fire( *detector, "OnStartTouchBothLinkedPortals", {}, detector->uid() );
+		}
+	}
 	// by group, as Portal links them (CProp_Portal::UpdatePortalLinkage): an open one keeps the open one it was with while that one keeps it, else takes
 	// one of its group that is open and with none (the other of the two first)
 	limen::Object* portalOf( size_t uid ) {
@@ -118,7 +147,7 @@ namespace {
 	void changed( limen::Entity& entity, const limen::property::Property& ) {
 		if ( entity.hasComponent<State>() && entity.getComponent<State>().run.placed ) limen::PortalBehavior::update( entity.as<limen::Object>() );
 	}
-	static limen::init::Registration portalProperties( []{ limen::property::bind<limen::PortalBehavior::State>( ::changed ); limen::property::bind<limen::CleanserBehavior::State>(); limen::property::bind<limen::NoPortalBehavior::State>(); } );
+	static limen::init::Registration portalProperties( []{ limen::property::bind<limen::PortalBehavior::State>( ::changed ); limen::property::bind<limen::CleanserBehavior::State>(); limen::property::bind<limen::NoPortalBehavior::State>(); limen::property::bind<limen::PortalDetectorBehavior::State>(); } );
 }
 
 void limen::PortalBehavior::update( limen::Object& self ) {
@@ -152,6 +181,7 @@ void limen::PortalBehavior::place( limen::Object& self, const pod::Vector3f& at,
 	}
 	this->getComponent<State>().open = true;
 	limen::PortalBehavior::update( self );
+	::detect( self );
 }
 bool limen::portal::takes( const pod::PhysicsBody& body, uint32_t feature ) {
 	if ( body.inverseMass != 0.0f || body.activity.kinematic ) return false;
@@ -168,7 +198,13 @@ void limen::PortalBehavior::initialize( limen::Object& self ) {
 	limen::description::load( self, m );
 	LIMEN_BEHAVIOR_STATE_BIND_RECORD_HOOKS( m );
 	limen::io::attach( self );
-	auto set = []( limen::Entity& e, bool open ) { auto& o = e.as<limen::Object>(); o.getComponent<State>().open = open; limen::PortalBehavior::update( o ); };
+	auto set = []( limen::Entity& e, bool open ) {
+		auto& o = e.as<limen::Object>();
+		const bool was = o.getComponent<State>().open;
+		o.getComponent<State>().open = open;
+		limen::PortalBehavior::update( o );
+		if ( open && !was ) ::detect( o );
+	};
 	limen::io::declare( self, limen::io::Input{ "Open", Kind::NONE, "it leads to its partner", [set]( limen::Entity& e, const limen::io::Message& ) { set( e, true ); } } );
 	limen::io::declare( self, limen::io::Input{ "Close", Kind::NONE, "it is the surface it is on", [set]( limen::Entity& e, const limen::io::Message& ) { set( e, false ); } } );
 	limen::io::declare( self, limen::io::Input{ "Toggle", Kind::NONE, "open if closed, else closed", [set]( limen::Entity& e, const limen::io::Message& ) { set( e, !e.getComponent<State>().open ); } } );
@@ -359,6 +395,43 @@ bool limen::portal::refused( const pod::Vector3f& point ) {
 	}
 	return false;
 }
+
+#define this (&self)
+void limen::PortalDetectorBehavior::initialize( limen::Object& self ) {
+	auto& m = this->getComponent<State>();
+	limen::description::load( self, m );
+	LIMEN_BEHAVIOR_STATE_BIND_RECORD_HOOKS( m );
+	limen::io::attach( self );
+	// (enabled: told of the portals in it now, as Portal's OnActivate)
+	const auto enable = []( limen::Entity& e, bool on ) {
+		auto& m = e.getComponent<State>();
+		const bool was = m.active;
+		m.active = on;
+		if ( on && !was ) for ( auto* portal : ::portals ) ::detect( *portal, &e.as<limen::Object>() );
+	};
+	limen::io::declare( self, limen::io::Input{ "Enable", Kind::NONE, "it tells of portals put in it (and of those in it now)", [=]( limen::Entity& e, const limen::io::Message& ) { enable( e, true ); } } );
+	limen::io::declare( self, limen::io::Input{ "Disable", Kind::NONE, "it tells of none", [=]( limen::Entity& e, const limen::io::Message& ) { enable( e, false ); } } );
+	limen::io::declare( self, limen::io::Input{ "Toggle", Kind::NONE, "as it is not", [=]( limen::Entity& e, const limen::io::Message& ) { enable( e, !e.getComponent<State>().active ); } } );
+	for ( const auto& [ name, description ] : std::initializer_list<std::pair<const char*, const char*>>{
+		{ "OnStartTouchPortal1", "its group's first portal was put in it" }, { "OnStartTouchPortal2", "its group's second portal was put in it" },
+		{ "OnStartTouchLinkedPortal", "one leading on was put in it" }, { "OnStartTouchBothLinkedPortals", "and its partner is in it too" },
+	} ) limen::io::declare( self, limen::io::Output{ name, Kind::NONE, description } );
+	::detectors.emplace_back( &self );
+}
+void limen::PortalDetectorBehavior::tick( limen::Object& self ) {}
+void limen::PortalDetectorBehavior::render( limen::Object& self ) {}
+void limen::PortalDetectorBehavior::destroy( limen::Object& self ) { ::detectors.erase( std::remove( ::detectors.begin(), ::detectors.end(), &self ), ::detectors.end() ); }
+#undef this
+const limen::property::Table& limen::PortalDetectorBehavior::State::properties() {
+	using Self = limen::PortalDetectorBehavior::State;
+	static const auto table = limen::property::table<Self>( "portalDetector", {
+		LIMEN_PROPERTY( active, "portalDetector.active", "it tells of portals put in it" ),
+		LIMEN_PROPERTY( group, "portalDetector.group", "the portals' group it tells of; -1 any" ),
+	} );
+	return table;
+}
+void limen::PortalDetectorBehavior::State::pack( limen::Object& self, limen::record::Writer& writer ) {}
+void limen::PortalDetectorBehavior::State::unpack( limen::Object& self, limen::record::Reader& reader ) {}
 
 #define this (&self)
 void limen::NoPortalBehavior::initialize( limen::Object& self ) {
