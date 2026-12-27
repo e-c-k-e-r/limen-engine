@@ -306,5 +306,7 @@ namespace limen {
 		void LIMEN_API wheel( float notches );
 		// a script holds the wheel this frame (the physics gun pushing and pulling what it holds): its binds (MWheelUp, MWheelDown) do not run
 		extern LIMEN_API bool wheelTaken;
+		// the cursor is over a Gui that is up (a menu, the paused game's): the wheel scrolls it, no bind (the binds the next frame runs read it)
+		extern LIMEN_API bool wheelOver;
 	}
 }

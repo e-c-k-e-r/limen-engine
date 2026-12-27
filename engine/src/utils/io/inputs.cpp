@@ -481,6 +481,7 @@ namespace {
 void limen::inputs::look( const analog2_t& delta ) { limen::inputs::kbm::states::Mouse = delta; ::looked = true; }
 namespace { bool wheeled = false; }
 bool limen::inputs::wheelTaken = false;
+bool limen::inputs::wheelOver = false;
 void limen::inputs::wheel( float notches ) { limen::inputs::kbm::states::MouseWheel = notches * 120.0f; ::wheeled = true; } // (a notch is 120)
 void limen::inputs::endFrame() {
 	if ( ::looked ) { limen::inputs::kbm::states::Mouse = {}; ::looked = false; }
@@ -585,7 +586,7 @@ namespace {
 	}
 	// pressed: its commands run (an action's held while it is)
 	void runBinds() {
-		const float turned = limen::inputs::wheelTaken ? 0.0f : limen::inputs::kbm::states::MouseWheel;
+		const float turned = limen::inputs::wheelTaken || limen::inputs::wheelOver ? 0.0f : limen::inputs::kbm::states::MouseWheel;
 		::wheelUp = turned > 0.0f; ::wheelDown = turned < 0.0f;
 		limen::stl::vector<limen::stl::string> run;
 		{

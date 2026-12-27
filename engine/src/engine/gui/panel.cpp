@@ -762,6 +762,7 @@ void limen::gui::panels() {
 	}
 	::wasDown = down;
 	over = limen::gui::find( ::hoveredId );
+	limen::inputs::wheelOver = over && open; // (its, not the binds': a scrolled menu does not change what is in hand)
 	if ( over && open && limen::inputs::kbm::states::MouseWheel != 0.0f ) over->fire( Event{ "wheel", mouse, limen::inputs::kbm::states::MouseWheel / 120.0f } );
 
 	// the keys (and a pad's), for the front-most modal root: Up and Down choose, Left and Right step, Enter uses, Escape goes back
