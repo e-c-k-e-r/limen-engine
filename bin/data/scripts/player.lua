@@ -360,7 +360,7 @@ ent:addHook( "entity:Use.%UID%", function( payload )
 	if carry.uid == 0 and payload.depth > 0 then
 		local prop = entities.get( payload.uid )
 		if not prop then
-		elseif prop:property("holdable") and not prop:property("item.take") then -- (an item to take is taken, its own Use)
+		elseif prop:property("holdable") and not prop:property("item.take") and not ( prop:hasComponent( "PhysicsBody" ) and prop:getComponent( "PhysicsBody" ):frozen() ) then -- (an item to take is taken, its own Use; one held still stays)
 			validUse = true
 			takeHold( prop )
 		else

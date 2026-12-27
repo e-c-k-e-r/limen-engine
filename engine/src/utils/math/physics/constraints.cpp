@@ -2,6 +2,7 @@
 #include <limen/engine/settings/settings.h>
 #include <limen/utils/math/physics/constraints.h>
 #include <limen/utils/math/physics/common.h>
+#include <limen/utils/math/physics/impl.h>
 #include <limen/engine/ext.h>
 
 namespace {
@@ -56,6 +57,7 @@ void impl::prepareConstraints( limen::stl::vector<pod::Constraint*>& constraints
 			case pod::ConstraintType::PIN: {
 				constraint->pin.accumulatedImpulse = {};
 			} break;
+			default: break;
 		}
 		constraint->motor.accumulatedMotorImpulse = 0.0f;
 	}
@@ -157,6 +159,9 @@ void impl::solveConstraint( pod::Constraint& constraint, float dt ) {
 		case pod::ConstraintType::PIN: {
 			return impl::solvePinConstraint( constraint, dt );
 		} break;
+		case pod::ConstraintType::MOTOR: {
+			return impl::solveSpinConstraint( constraint, dt );
+		} break;
 	}
 }
 
@@ -195,10 +200,48 @@ void limen::physics::unconstrain( pod::PhysicsBody& body ) {
 		if ( constraint->a == &body || constraint->b == &body ) {
 			if ( constraint->a->activity.constraints ) --constraint->a->activity.constraints;
 			if ( constraint->b->activity.constraints ) --constraint->b->activity.constraints;
+			if ( constraint->owner ) constraint->owner->wake(); // (it makes it again, or knows it is gone)
 			it = constraints.erase(it);
 			delete constraint;
 		} else {
 			++it;
 		}
 	}
+}
+void limen::physics::unconstrain( pod::Constraint& constraint ) {
+	auto* world = constraint.a && constraint.a->world ? constraint.a->world : constraint.b ? constraint.b->world : NULL;
+	if ( !world ) return;
+	auto& constraints = world->constraints;
+	auto it = std::find( constraints.begin(), constraints.end(), &constraint );
+	if ( it == constraints.end() ) return;
+	if ( constraint.a->activity.constraints ) --constraint.a->activity.constraints;
+	if ( constraint.b->activity.constraints ) --constraint.b->activity.constraints;
+	// what it held moves on its own again
+	impl::wakeBody( *constraint.a );
+	impl::wakeBody( *constraint.b );
+	constraints.erase( it );
+	delete &constraint;
+}
+pod::Constraint* limen::physics::constraintOf( const limen::physics::World& world, const limen::Object& owner ) {
+	for ( auto* constraint : world.constraints ) if ( constraint->owner == &owner ) return constraint;
+	return NULL;
+}
+void limen::physics::loadOf( const pod::Constraint& constraint, float dt, float& force, float& torque ) {
+	using namespace limen::vector;
+	float linear = 0.0f, angular = 0.0f;
+	switch ( constraint.type ) {
+		case pod::ConstraintType::BALL_AND_SOCKET: linear = norm( constraint.ballSocket.accumulatedImpulse ); break;
+		case pod::ConstraintType::HINGE: linear = norm( constraint.hinge.accumulatedImpulse ); angular = norm( constraint.hinge.accumulatedAngularImpulse ); break;
+		case pod::ConstraintType::CONE_TWIST: linear = norm( constraint.coneTwist.accumulatedImpulse ); angular = norm( constraint.coneTwist.accumulatedAngularImpulse ); break;
+		case pod::ConstraintType::RAGDOLL: linear = norm( constraint.ragdoll.accumulatedImpulse ); angular = norm( constraint.ragdoll.accumulatedAngularImpulse ); break;
+		case pod::ConstraintType::SLIDER: linear = norm( constraint.slider.accumulatedLinearImpulse ) + std::fabs( constraint.slider.accumulatedLimitImpulse ); angular = norm( constraint.slider.accumulatedAngularImpulse ); break;
+		case pod::ConstraintType::DISTANCE: linear = std::fabs( constraint.distance.accumulatedImpulse ); break;
+		case pod::ConstraintType::WELD: linear = norm( constraint.weld.accumulatedLinearImpulse ); angular = norm( constraint.weld.accumulatedAngularImpulse ); break;
+		case pod::ConstraintType::SPRING: linear = std::fabs( constraint.spring.accumulatedImpulse ); break;
+		case pod::ConstraintType::PIN: linear = norm( constraint.pin.accumulatedImpulse ); break;
+		case pod::ConstraintType::MOTOR: angular = std::fabs( constraint.motor.accumulatedMotorImpulse ); break;
+		default: break;
+	}
+	force = dt > 0.0f ? linear / dt : 0.0f;
+	torque = dt > 0.0f ? angular / dt : 0.0f;
 }

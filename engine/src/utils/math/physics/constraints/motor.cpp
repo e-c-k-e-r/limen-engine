@@ -1,4 +1,5 @@
 #include <limen/utils/math/physics/impl.h>
+#include <limen/utils/math/physics/common.h>
 #include <limen/utils/math/physics/integration.h>
 #include <limen/utils/math/physics/constraints.h>
 
@@ -52,4 +53,18 @@ pod::Constraint& limen::physics::constrainMotor( pod::Constraint& constraint, fl
 	motor.accumulatedMotorImpulse = 0.0f;
 
 	return constraint;
+}
+pod::Constraint& limen::physics::constrainSpin( pod::Constraint& constraint, const pod::Vector3f& axis, float targetVelocity, float maxTorque ) {
+	const auto tB = impl::getTransform( *constraint.b );
+	constraint.type = pod::ConstraintType::MOTOR;
+	constraint.hinge.localAxisB = limen::quaternion::rotate( limen::quaternion::inverse( tB.orientation ), limen::vector::normalize( axis ) );
+	constraint.hinge.accumulatedImpulse = {};
+	constraint.hinge.accumulatedAngularImpulse = {};
+	return limen::physics::constrainMotor( constraint, targetVelocity, maxTorque );
+}
+void impl::solveSpinConstraint( pod::Constraint& constraint, float dt ) {
+	auto& motor = constraint.motor;
+	if ( !motor.enabled ) return;
+	const auto axis = limen::quaternion::rotate( impl::getTransform( *constraint.b ).orientation, constraint.hinge.localAxisB );
+	impl::solve1DAngularMotor( *constraint.a, *constraint.b, axis, motor.targetVelocity, motor.maxMotorTorque, motor.accumulatedMotorImpulse, dt );
 }

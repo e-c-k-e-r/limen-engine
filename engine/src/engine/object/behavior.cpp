@@ -220,6 +220,7 @@ void limen::ObjectBehavior::configure( pod::PhysicsBody& body, const limen::Obje
 	body.angularDamping = physics.angularDamping;
 	if ( !physics.inertia ) body.inverseInertiaTensor = { 0.0f, 0.0f, 0.0f };
 	if ( physics.asleep ) limen::physics::sleep( body );
+	if ( physics.still ) limen::physics::freeze( body, true );
 }
 // its physics description, read as its first load would when it has not loaded yet
 const limen::ObjectBehavior::State::Physics& limen::ObjectBehavior::physicsOf( limen::Object& self ) {
@@ -388,6 +389,7 @@ const limen::property::Table& limen::ObjectBehavior::State::properties() {
 		LIMEN_PROPERTY( physics.angularFactor, "physics.angularFactor", "rotation per axis" ).effects( BODY ),
 		LIMEN_PROPERTY( physics.allowSleep, "physics.allowSleep", "sleep when still" ).effects( BODY ),
 		LIMEN_PROPERTY( physics.asleep, "physics.asleep", "starts asleep where it is put, until something that moves wakes it (a painting on a wall)" ).effects( BODY ),
+		LIMEN_PROPERTY( physics.still, "physics.still", "held where it is with its mass until let move (EnableMotion)" ).effects( STILL ),
 		LIMEN_PROPERTY( physics.friction, "physics.friction", "static friction (player: floor slowdown)" ).min( 0 ).effects( BODY ),
 		LIMEN_PROPERTY( physics.dynamicFriction, "physics.dynamicFriction", "sliding friction" ).min( 0 ).effects( BODY ),
 		LIMEN_PROPERTY( physics.rollingFriction, "physics.rollingFriction", "rolling friction" ).min( 0 ).effects( BODY ),
@@ -472,6 +474,10 @@ namespace {
 		if ( changes & limen::ObjectBehavior::BODY ) limen::ObjectBehavior::rebody( self );
 		if ( changes & limen::ObjectBehavior::MEDIA ) { limen::physics::removeMedia( self ); limen::ObjectBehavior::media( self ); }
 		if ( changes & limen::ObjectBehavior::WAKE ) self.wake();
+		if ( ( changes & limen::ObjectBehavior::STILL ) && self.hasComponent<pod::PhysicsBody>() && !self.frozen() ) {
+			auto& body = self.getComponent<pod::PhysicsBody>();
+			if ( body.world ) limen::physics::freeze( body, self.getComponent<limen::ObjectBehavior::State>().physics.still );
+		}
 	}
 	void changed( limen::Entity& self, const limen::property::Property& property ) {
 		auto& metadata = self.getComponent<limen::ObjectBehavior::State>();

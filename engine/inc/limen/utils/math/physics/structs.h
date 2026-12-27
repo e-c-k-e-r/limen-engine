@@ -75,6 +75,7 @@ namespace pod {
 		WELD,
 		SPRING,
 		PIN,
+		MOTOR, // its motor alone, about an axis of B's (hinge.localAxisB): turns B without holding it anywhere
 		//CONTACT
 	};
 
@@ -244,6 +245,12 @@ namespace pod {
 		pod::ConstraintType type = {};
 		pod::PhysicsBody* a = NULL;
 		pod::PhysicsBody* b = NULL;
+		// what made it, woken as it breaks or goes with a body (limen::physics::constraintOf finds it by this)
+		limen::Object* owner = NULL;
+		// breaks once a step's load passes either, N and N m (0: never); broken, it is no longer solved and waits for its owner to take it out
+		float breakForce = 0.0f, breakTorque = 0.0f;
+		bool broken = false;
+		bool collide = false; // the two it holds still meet
 
 		union {
 			pod::BallSocket ballSocket;

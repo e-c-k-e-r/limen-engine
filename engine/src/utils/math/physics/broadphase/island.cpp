@@ -73,6 +73,7 @@ void impl::buildIslands( const pod::BVH::pairs_t& pairs, const limen::stl::vecto
 	}
 
 	for ( auto* constraint : constraints ) {
+		if ( constraint->broken ) continue; // (held by nothing until its owner takes it out)
 		auto itA = bodyToIndex.find(constraint->a);
 		auto itB = bodyToIndex.find(constraint->b);
 
@@ -149,6 +150,7 @@ void impl::buildIslands( const pod::BVH::pairs_t& pairs, const limen::stl::vecto
 	}
 
 	for ( auto* constraint : constraints ) {
+		if ( constraint->broken ) continue;
 		auto itA = bodyToIndex.find(constraint->a);
 		auto itB = bodyToIndex.find(constraint->b);
 		if ( itA == bodyToIndex.end() || itB == bodyToIndex.end() ) continue;

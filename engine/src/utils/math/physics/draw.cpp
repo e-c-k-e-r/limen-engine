@@ -120,6 +120,7 @@ void impl::drawConstraint( const pod::Constraint& constraint, bool always ) {
 			impl::drawSpring( constraint );
 		break;
 		case pod::ConstraintType::PIN:
+		case pod::ConstraintType::MOTOR:
 		break;
 	}
 }

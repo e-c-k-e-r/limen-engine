@@ -19,7 +19,7 @@ namespace limen {
 		LIMEN_BEHAVIOR_DEFINE_TRAITS();
 		LIMEN_BEHAVIOR_DEFINE_FUNCTIONS();
 		// what a property change rebuilds, see limen::property
-		enum Changes : uint32_t { BODY = 1, MEDIA = 2, WAKE = 4 }; // its body, its volumes, its tick: what it follows and its file checks
+		enum Changes : uint32_t { BODY = 1, MEDIA = 2, WAKE = 4, STILL = 8 }; // its body, its volumes, its tick: what it follows and its file checks; its body held still or let move
 		// a body's shape, `physics.type`; NONE: no body
 		enum Shape : uint8_t { NONE, OBB, AABB, PLANE, SPHERE, CAPSULE, MESH, HULL };
 		// a volume it is, `medium` one or a list: buoyant, dragging water or a ladder, a world-space box; see pod::Medium
@@ -60,6 +60,7 @@ namespace limen {
 				pod::Vector3f linearFactor = { 1, 1, 1 }, angularFactor = { 1, 1, 1 };
 				bool allowSleep = true;
 				bool asleep = false; // it starts asleep where it is put, until something that moves wakes it (Source's Start Asleep)
+				bool still = false; // held where it is with its mass, as the physics gun freezes, until let move (Source's Motion Disabled, EnableMotion)
 				float friction = 0.5f, dynamicFriction = 0.3f, rollingFriction = 0.0f, spinningFriction = 0.0f, restitution = 0.2f;
 				uint8_t frictionCombine = 0, restitutionCombine = 1; // pod::CombineMode: average, min, multiply, max
 				float linearDamping = 0.0f, angularDamping = 0.02f;

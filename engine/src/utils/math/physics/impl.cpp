@@ -639,11 +639,10 @@ void limen::physics::step( limen::physics::World& world, float dt ) {
 		// sleeping island, skip (asleep islands shouldn't ever be in here)
 		if ( !island.awake ) return;
 
-		// pairs of bodies that shouldn't ever collide
+		// pairs of bodies that shouldn't ever collide: what a joint holds, unless it says they meet
 		limen::stl::unordered_set<size_t> ignorePairs;
-		// mark constraining objects as non-colliding (to-do: add a flag)
 		for ( auto& constraint : constraints ) {
-			ignorePairs.insert( impl::makePairKey( *constraint->a, *constraint->b ) );
+			if ( !constraint->collide ) ignorePairs.insert( impl::makePairKey( *constraint->a, *constraint->b ) );
 		}
 
 		// a body that comes inside something still (a map's prop put in another's solid) starts asleep where it was put, until something that moves
@@ -802,6 +801,13 @@ void limen::physics::step( limen::physics::World& world, float dt ) {
 		for ( auto index : island.indices ) bodies[index]->activity.settled = true;
 		// pass manifolds to solver
 		{ LIMEN_PROFILE_ZONE("physics: velocity solver"); impl::solveIsland( manifolds, constraints, dt ); }
+		// a joint that took more than it holds breaks (its owner is woken after the step: limen::physics::constraintOf)
+		for ( auto* constraint : constraints ) {
+			if ( constraint->breakForce <= 0.0f && constraint->breakTorque <= 0.0f ) continue;
+			float force = 0.0f, torque = 0.0f;
+			limen::physics::loadOf( *constraint, dt, force, torque );
+			if ( ( constraint->breakForce > 0.0f && force > constraint->breakForce ) || ( constraint->breakTorque > 0.0f && torque > constraint->breakTorque ) ) constraint->broken = true;
+		}
 		// do position correction
 		{ LIMEN_PROFILE_ZONE("physics: position solver"); impl::solvePositions( manifolds, dt ); }
 		manifolds.resize( paired );
@@ -835,6 +841,7 @@ void limen::physics::step( limen::physics::World& world, float dt ) {
 			activeCollisions.insert(activeCollisions.end(), island.active.begin(), island.active.end());
 			collisionEvents.insert(collisionEvents.end(), island.events.begin(), island.events.end());
 			for ( auto& event : island.events ) wake( event );
+			for ( auto* constraint : island.constraints ) if ( constraint->broken && constraint->owner ) constraint->owner->wake();
 		}
 
 		std::sort(activeCollisions.begin(), activeCollisions.end());
@@ -1144,6 +1151,7 @@ void limen::physics::freeze( pod::PhysicsBody& body, bool frozen ) {
 			if ( !each->activity.frozen ) continue;
 			// what was done to it while frozen is only done by something that doesn't know it's frozen, so it isn't what it does otherwise
 			each->activity.frozen = false;
+			each->activity.settled = true; // (let move on purpose: not a body put inside something, which starts asleep where it is)
 			each->inverseMass = each->activity.frozenInverseMass;
 			each->velocity = each->angularVelocity = each->forceAccumulator = each->torqueAccumulator = pod::Vector3f{};
 			impl::wakeBody( *each );
