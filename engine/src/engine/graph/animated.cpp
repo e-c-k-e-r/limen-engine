@@ -15,6 +15,7 @@ const limen::property::Table& limen::graph::TextureAnimation::properties() {
 		LIMEN_PROPERTY( mode, "mode", "how it plays" ).named( { { "loop", Self::LOOP }, { "bounce", Self::BOUNCE }, { "once", Self::ONCE } } ),
 		LIMEN_PROPERTY( reverse, "reverse", "last frame first" ),
 		LIMEN_PROPERTY( scroll, "scroll", "uv a second" ),
+		LIMEN_PROPERTY( frame, "frame", "the frame it shows until told another; -1: it plays" ),
 	} );
 	return table;
 }
@@ -45,7 +46,9 @@ size_t limen::graph::frameAt( const TextureAnimation& animation, double time ) {
 void limen::graph::addAnimations( TextureAnimations& to, const TextureAnimations& from ) {
 	for ( const auto& animation : from.list ) {
 		if ( animation.texture.empty() || animation.frames.empty() || to.played.count( animation.texture ) ) continue; // (another instance of its model's: playing)
-		to.played[animation.texture].animation = animation;
+		auto& played = to.played[animation.texture];
+		played.animation = animation;
+		played.held = animation.frame;
 		to.images = SIZE_MAX;
 	}
 }
@@ -76,7 +79,7 @@ bool limen::graph::animateTextures( TextureAnimations& animations, limen::graph:
 		if ( texture == resources.textures.map.end() ) { it = animations.played.erase( it ); continue; } // given back
 		if ( !played.ready ) { played.own = texture->second; played.ready = true; }
 		pod::Texture value = played.own;
-		const size_t frame = limen::graph::frameAt( played.animation, time );
+		const size_t frame = played.held >= 0 ? std::min<size_t>( (size_t) played.held, played.animation.frames.empty() ? 0 : played.animation.frames.size() - 1 ) : limen::graph::frameAt( played.animation, time );
 		if ( frame < played.slots.size() && played.slots[frame] >= 0 ) value.index = played.slots[frame];
 		const auto& scroll = played.animation.scroll;
 		if ( scroll.x != 0.0f || scroll.y != 0.0f ) {
@@ -96,4 +99,12 @@ void limen::graph::sendTextures( limen::graph::Drawn& drawn, limen::graph::Resou
 	textures.clear();
 	for ( auto& key : resources.textures.keys ) textures.emplace_back( resources.textures.map[key] );
 	limen::renderer::setTextures( drawn.scene, textures );
+}
+void limen::graph::holdFrame( TextureAnimations& animations, const limen::stl::string& texture, int32_t frame ) {
+	auto found = animations.played.find( texture );
+	if ( found != animations.played.end() ) found->second.held = frame;
+}
+size_t limen::graph::framesOf( const TextureAnimations& animations, const limen::stl::string& texture ) {
+	auto found = animations.played.find( texture );
+	return found != animations.played.end() ? found->second.animation.frames.size() : 0;
 }
