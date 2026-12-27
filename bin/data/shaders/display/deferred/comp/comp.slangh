@@ -14,6 +14,8 @@
 #if BAKE
 	#define LIGHTING_IN_WORLD_SPACE 1
 #endif
+// a pixel is lit in the space of the eye it was drawn by: a portal's view through its opening, else the camera's (surfaceView)
+#define VIEW_MATRIX surfaceView()
 
 #include "../../../common/macros.slangh"
 
@@ -73,6 +75,11 @@ struct UBO {
 	Settings settings;
 };
 [[vk::binding(12, 0)]] ConstantBuffer<UBO> ubo;
+
+#include "../../../common/portals.slangh"
+[[vk::binding(46, 0)]] ConstantBuffer<Portals> portals;
+#define PORTALS_DECLARED 1
+float4x4 surfaceView() { return surface.portal > 0u && surface.portal < GHOST_TAG ? portals.views[surface.portal - 1u].view : ubo.eyes[surface.pass].view; }
 
 [[vk::binding(13, 0)]] StructuredBuffer<DrawCommand, Std140DataLayout> drawCommands;
 [[vk::binding(14, 0)]] StructuredBuffer<Instance, Std140DataLayout> instances;
@@ -295,6 +302,21 @@ void postProcess() {
 	}
 */
 
+	// seen through a portal near its opening's edge: its rim's colour (where the way from the eye meets the opening, the oval's outer part)
+	if ( surface.portal > 0 && surface.portal < GHOST_TAG ) {
+		const PortalView v = portals.views[surface.portal - 1];
+		if ( v.color.w > 0.0 ) {
+			const float3 x = mul( v.back, float4( surface.position.world, 1.0 ) ).xyz, eye = v.parentEye.xyz, way = x - eye;
+			const float along = dot( way, v.normal.xyz );
+			if ( abs( along ) > 1.0e-6 ) {
+				const float3 off = eye + way * ( dot( v.centre.xyz - eye, v.normal.xyz ) / along ) - v.centre.xyz;
+				const float u = dot( off, v.right.xyz ) / dot( v.right.xyz, v.right.xyz ), w = dot( off, v.up.xyz ) / dot( v.up.xyz, v.up.xyz );
+				const float edge = smoothstep( 0.82, 1.0, sqrt( u * u + w * w ) ) * v.color.w;
+				outFragColor.rgb = lerp( outFragColor.rgb, v.color.rgb * 2.0, edge );
+			}
+		}
+	}
+
 	IMAGE_STORE( imageColor, outFragColor );
 	//IMAGE_STORE( imageBright, outFragBright );
 	IMAGE_STORE( imageMotion, outFragMotion );
@@ -323,24 +345,41 @@ void populateSurface() {
 	surface.material.absorption = float3(0);
 
 	float depth = IMAGE_LOAD(samplerDepth).r;
+#if !MULTISAMPLING
+	uint2 ID = IMAGE_LOAD(samplerId).xy;
+#else
+	uint2 ID = msaa.IDs[msaa.currentID];
+#endif
+	// the view it was drawn by: a portal's eye in place of the camera's (with the camera's projection)
+	// (or a ghost: the camera's eye, its object turned through: populateSurface)
+	const uint tag = idPortal( ID.y );
+	surface.portal = tag >= GHOST_TAG ? ( tag - GHOST_TAG < portals.count.y ? tag : 0u ) : min( tag, portals.count.x );
+	ID.y = idInstance( ID.y );
 	{
-
 	#if USE_CAMERA_VIEWPORT
-		const float4x4 iProjection = inverse( camera.viewport[surface.pass].projection );
-		const float4x4 iView = inverse( camera.viewport[surface.pass].view );
-		const float4x4 iProjectionView = /*iProjection * iView;*/ inverse( mul(camera.viewport[surface.pass].projection, toMat4((float3x3) camera.viewport[surface.pass].view)) );
+		const float4x4 projection = camera.viewport[surface.pass].projection;
+		float4x4 iView = inverse( camera.viewport[surface.pass].view );
+		float3x3 rotation = (float3x3) camera.viewport[surface.pass].view;
 	#else
-		const float4x4 iView = ubo.eyes[surface.pass].iView;
-		const float4x4 iProjection = ubo.eyes[surface.pass].iProjection;
-		const float4x4 iProjectionView = /*iProjection * iView;*/ inverse( mul(ubo.eyes[surface.pass].projection, toMat4((float3x3) ubo.eyes[surface.pass].view)) );
+		const float4x4 projection = ubo.eyes[surface.pass].projection;
+		float4x4 iView = ubo.eyes[surface.pass].iView;
+		float3x3 rotation = (float3x3) ubo.eyes[surface.pass].view;
 	#endif
+		const float4x4 iProjection = inverse( projection );
+		surface.ray.origin = ubo.eyes[surface.pass].eyePos.xyz; // near3.xyz; // eyePos.xyz
+		if ( surface.portal > 0 && surface.portal < GHOST_TAG ) {
+			const PortalView through = portals.views[surface.portal - 1];
+			iView = inverse( through.view );
+			rotation = (float3x3) through.view;
+			surface.ray.origin = through.eye.xyz;
+		}
+		const float4x4 iProjectionView = /*iProjection * iView;*/ inverse( mul( projection, toMat4( rotation ) ) );
 		const float4 near4 = mul(iProjectionView, float4(surface.fragCoord, -1.0, 1.0));
 		const float4 far4 = mul(iProjectionView, float4(surface.fragCoord, 1.0, 1.0));
 		const float3 near3 = near4.xyz / near4.w;
 		const float3 far3 = far4.xyz / far4.w;
 
 		surface.ray.direction = normalize( far3 - near3 );
-		surface.ray.origin = ubo.eyes[surface.pass].eyePos.xyz; // near3.xyz; // eyePos.xyz
 
 		float4 eye = mul(iProjection, float4(surface.fragCoord, depth, 1.0));
 		if ( eye.w > 0.0001 ) eye /= eye.w;
@@ -349,16 +388,27 @@ void populateSurface() {
 		surface.position.world = mul(iView, eye).xyz;
 	}
 
-
-#if !MULTISAMPLING
-	const uint2 ID = IMAGE_LOAD(samplerId).xy;
-#else
-	const uint2 ID = msaa.IDs[msaa.currentID];
-#endif
-
 	// nothing drawn here: no instance, none of its rows read (a scene's are unwritten until its draws are sent)
 	const bool drawn = ID.x != 0 && ID.y != 0;
 	if ( !drawn ) USE_SKYBOX_ON_DIVERGENCE = true;
+	// nothing drawn where an opening is seen: what is past it is the sky along the way through it (as deep as its views go)
+	if ( !drawn && portals.count.x > 0 ) {
+		uint self = 0;
+		for ( uint depth = 0; depth < 4; ++depth ) {
+			bool found = false;
+			for ( uint j = 0; j < portals.count.x && !found; ++j ) {
+				const PortalView v = portals.views[j];
+				if ( uint( v.eye.w ) != self || !portalThrough( v, v.parentEye.xyz, surface.ray.origin + surface.ray.direction * 1.0e4 ) ) continue;
+				// (the way in its world: the parent's turned as its eye is; back is rigid, its turn's inverse its transpose)
+				surface.ray.direction = normalize( mul( transpose( (float3x3) v.back ), surface.ray.direction ) );
+				surface.ray.origin = v.eye.xyz;
+				self = j + 1;
+				found = true;
+			}
+			if ( !found ) break;
+		}
+		surface.portal = self;
+	}
 /*
 	if ( ID.x == 0 || ID.y == 0 || depth <= 0.0 ) {
 		if ( 0 <= ubo.settings.lighting.indexSkybox && ubo.settings.lighting.indexSkybox < CUBEMAPS ) {
@@ -408,8 +458,11 @@ void populateSurface() {
 		float4 previousWorld = float4(previousLocal, 1);
 		if ( !drawn ) previousWorld = float4(surface.position.world, 1);
 		else previousWorld = mul(surface.object.previous, previousWorld);
-		float4 pNDC = mul(ubo.eyes[surface.pass].previous, previousWorld);
-		float4 cNDC = mul(ubo.eyes[surface.pass].model, float4(surface.position.world, 1));
+		// (through a portal: its eye's, now and last frame)
+		float4x4 previousEye = ubo.eyes[surface.pass].previous, currentEye = ubo.eyes[surface.pass].model;
+		if ( surface.portal > 0 && surface.portal < GHOST_TAG ) { previousEye = portals.views[surface.portal - 1].previous; currentEye = mul( ubo.eyes[surface.pass].projection, portals.views[surface.portal - 1].view ); }
+		float4 pNDC = mul(previousEye, previousWorld);
+		float4 cNDC = mul(currentEye, float4(surface.position.world, 1));
 		pixelPreviousDepth = pNDC.w;
 		pixelDepth = drawn && surface.object.flags.x != 1u ? cNDC.w : 0.0; // (none: nothing, or the sky's room, which its own eye sees)
 		pNDC /= pNDC.w;
@@ -500,7 +553,7 @@ void directLighting() {
 	if ( surface.object.flags.x == 1u && ( surface.object.flags.y & 0x1000000u ) != 0 ) {
 		const float fogStart = asfloat( surface.object.flags.z ), fogEnd = asfloat( surface.object.flags.w );
 		const float3 fogColor = float3( surface.object.flags.y & 255u, ( surface.object.flags.y >> 8 ) & 255u, ( surface.object.flags.y >> 16 ) & 255u ) / 255.0;
-		const float fogged = saturate( ( length( surface.position.world - ubo.eyes[surface.pass].skyEye.xyz ) - fogStart ) / max( fogEnd - fogStart, 0.0001 ) );
+		const float fogged = saturate( ( length( surface.position.world - skyEyeOf() ) - fogStart ) / max( fogEnd - fogStart, 0.0001 ) );
 		surface.fragment.rgb = lerp( surface.fragment.rgb, fogColor, fogged );
 	}
 }

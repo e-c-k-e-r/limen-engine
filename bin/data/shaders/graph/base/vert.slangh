@@ -59,6 +59,9 @@ struct Camera {
 	[[vk::binding(4, 0)]] StructuredBuffer<Joint, Std140DataLayout> joints;
 #endif
 
+#include "../../common/portals.slangh"
+[[vk::binding(5, 0)]] ConstantBuffer<Portals> portals;
+
 float4 snap(float4 vertex, float2 resolution) {
     float4 snappedPos = vertex;
     snappedPos.xyz = vertex.xyz / vertex.w;
@@ -85,14 +88,20 @@ VertexOutput main(
 	const Object object = objects[instance.objectID];
 	const int jointID = instance.jointID;
 
+	// the sky's room: its camera's eyes (the camera's, or a portal view's seen from its sky camera)
+	const bool skyRoom = PushConstant.aux == 1 || ( PushConstant.aux >= SKY_AUX && PushConstant.aux < SKY_AUX + 8 );
 	uint viewportIndex = viewIndex;
-	if ( PushConstant.aux == 1 ) viewportIndex += 2;
+	if ( skyRoom ) viewportIndex += 2;
+	// a view through a portal: its eye's, with the camera's projection (1 + which; one past what there are draws nothing)
+	const uint portal = PushConstant.aux >= PORTAL_AUX && PushConstant.aux < GHOST_AUX ? PushConstant.aux - PORTAL_AUX + 1 : ( PushConstant.aux >= SKY_AUX && PushConstant.aux < SKY_AUX + 8 ? PushConstant.aux - SKY_AUX + 1 : 0 );
+	// a ghost: only its object, turned through (1 + which)
+	const uint ghost = PushConstant.aux >= GHOST_AUX && PushConstant.aux < SKY_AUX ? PushConstant.aux - GHOST_AUX + 1 : 0;
 
 #if BAKING
 	const float4x4 view = IDENTITY;
 	const float4x4 projection = IDENTITY;
 #else
-	const float4x4 view = camera.viewport[viewportIndex].view;
+	const float4x4 view = portal == 0 ? camera.viewport[viewportIndex].view : skyRoom ? portalSkyView( portals.sky, portals.views[min( portal - 1, 7u )] ) : portals.views[min( portal - 1, 7u )].view;
 	const float4x4 projection = camera.viewport[viewportIndex].projection;
 #endif
 #if SKINNED 
@@ -103,7 +112,8 @@ VertexOutput main(
 #else
 	const float4x4 skinned = IDENTITY;
 #endif
-	const float4x4 model = instances.getCount() <= 0 ? skinned : mul(object.model, skinned);
+	float4x4 model = instances.getCount() <= 0 ? skinned : mul(object.model, skinned);
+	if ( ghost > 0 ) model = mul( portals.ghosts[min( ghost - 1, 7u )].through, model );
 //	const float4x4 model = mul(object.model, skinned);
 
 
@@ -115,11 +125,16 @@ VertexOutput main(
 	if ( PushConstant.aux == 2 ) seen.xy *= ( 1.0 / tan( 0.5 * asfloat( object.flags.z ) ) ) / abs( projection[1][1] );
 	output.position = mul(projection, seen);
 	if ( PushConstant.aux == 2 && projection[2][2] == 0.0 ) output.position.z = VIEW_NEAR;
+	if ( portal > portals.count.x ) output.position = float4( 0, 0, 0, 1 );
+	if ( ghost > 0 && ( ghost > portals.count.y || portals.ghosts[ghost - 1].object.x != instance.objectID ) ) output.position = float4( 0, 0, 0, 1 );
 #endif
 	output.outPOS0 = output.position;
 	output.outPOS1 = output.position;
 
-	output.outId = uint4(triangleID, drawID, instanceID, /*PushConstant.pass*/viewIndex);
+	// its eye's view (a headset's), the portal view (1 + which, 0 the camera's), and how the portals keep it to theirs (a view model's: not; the sky's room's:
+	// as where its camera sees it in the world)
+	const uint kept = PushConstant.aux == 2 || ( skyRoom && portals.sky.w <= 0.0 ) ? PORTAL_UNTESTED : skyRoom ? PORTAL_SKY : 0u;
+	output.outId = uint4(triangleID, drawID, instanceID, /*PushConstant.pass*/viewIndex | ( ( ghost > 0 ? GHOST_TAG + ghost - 1 : portal ) << 8 ) | kept);
 	
 	output.outPosition = mul(model, float4(input.inPos.xyz, 1.0)).xyz;
 	output.outUv = input.inUv;

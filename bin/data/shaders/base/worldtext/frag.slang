@@ -1,8 +1,14 @@
 [[vk::binding(1, 0)]] Sampler2D samplerTexture;
 
+#include "../../common/portals.slangh"
+[[vk::binding(3, 0)]] ConstantBuffer<Portals> portals;
+#include "../../common/portalclip.slangh"
+
 struct FragmentInput {
 	[[vk::location(0)]] float2 inUv;
 	[[vk::location(1)]] float4 inColor;
+	[[vk::location(2)]] nointerpolation uint inFlags;
+	[[vk::location(3)]] float3 inWorld;
 };
 
 // signed distance glyphs, 0.5 at the outline, the edge is below that out to EDGE
@@ -22,6 +28,8 @@ float coverage( float2 uv, float edge ) {
 
 [shader("fragment")]
 float4 main( FragmentInput input ) : SV_Target0 {
+	// (drawn by a portal's view: only through its opening, and not where an opening shows another)
+	if ( !portalKept( input.inFlags, input.inWorld ) ) discard;
 	// a negative alpha is a glyph's edge, drawn under every fill
 	const bool edge = input.inColor.a < 0.0;
 	const float alpha = edge ? -input.inColor.a * coverage( input.inUv, EDGE ) : input.inColor.a * coverage( input.inUv, 0.5 );

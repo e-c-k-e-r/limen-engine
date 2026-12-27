@@ -1,4 +1,5 @@
 #if LIMEN_USE_VALVE
+#include <limen/engine/portal/behavior.h>
 #include <limen/ext/valve/import.h>
 #include <limen/engine/graph/importer.h>
 #include <limen/ext/valve/bsp.h>
@@ -2337,8 +2338,10 @@ namespace impl {
 			// parse angles
 			auto angles = entity.text( "angles" );
 			if ( angles != "" ) {
-				auto pyr = impl::triple( angles ) * -DEG_2_RAD;
-				builder.orientation( limen::quaternion::euler( pyr ) );
+				// (Source's yaw and roll turn the other way in engine axes, which mirror Source's (convertPos); its pitch, about the mirrored left, does not: a
+				// pitched one was turned over, Portal's clock its back to the room)
+				const auto pyr = impl::triple( angles ) * DEG_2_RAD;
+				builder.orientation( limen::quaternion::euler( pyr.x, -pyr.y, -pyr.z ) );
 			}
 
 			// parse model: a weapon's or an item's its own (ext::valve::describeItem)
@@ -2754,6 +2757,13 @@ void ext::valve::loadBsp( limen::graph::ImportContext& import, const limen::stl:
 		}
 	}
 	impl::readMaterials( import, resources, context );
+	// what takes no portal: Portal's faces compiled with SURF_NOPORTAL (0x20), by their material
+	for ( const auto& texinfo : context.texinfos ) {
+		if ( !( texinfo.flags & 0x20 ) || texinfo.texData < 0 || texinfo.texData >= (int32_t) context.texdataToMaterial.size() ) continue;
+		const size_t material = context.texdataToMaterial[texinfo.texData];
+		const auto& materials = limen::graph::ownModel( import ).materials;
+		if ( material < materials.size() ) resources.materials[materials[material]].flags |= pod::Material::Flags::NO_PORTAL;
+	}
 	auto faceLightmaps = impl::readLightmaps( context );
 	impl::readEntities( import, context );
 	impl::loadSkybox( import, resources, context );

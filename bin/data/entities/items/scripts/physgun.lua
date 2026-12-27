@@ -147,6 +147,7 @@ ent:bind( "tick", function( self )
 	local hold = eye.position + forward * grab.distance
 	local origin = hold - want:rotate( grab.offset )
 	local ragdoll = entities.whole( prop ):uid() ~= prop:uid()
+	origin, want = physics:heldThrough( eye.position, origin, want ) -- (gone through a portal the eye looks through: held past it)
 	physics:driveTo( origin, want, ragdoll and 0.1 or 0.05, 5000 * 0.0254, math.rad( 5000 ) )
 	beam( eye, transform.position + transform.orientation:rotate( grab.offset ), grab.distance )
 end )

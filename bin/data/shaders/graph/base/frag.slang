@@ -31,6 +31,11 @@
 
 #include "../../common/functions.slangh"
 
+#include "../../common/portals.slangh"
+[[vk::binding(13, 0)]] ConstantBuffer<Portals> portals;
+
+#include "../../common/portalclip.slangh"
+
 struct FragmentInput {
 	[[vk::location(0)]] nointerpolation uint4 inId;
 	[[vk::location(1)]] nointerpolation float4 inPOS0;
@@ -117,7 +122,37 @@ FragmentOutput main(
 
 #endif
 
-	output.outId = uint2(triangleID + 1, instanceID + 1);
+	// kept to its portal view's opening, and not where an opening it sees leads to another view
+	const uint portal = ( uint(input.inId.w) >> 8 ) & 0xFFu;
+	if ( portals.count.x + portals.count.y > 0 && ( uint(input.inId.w) & PORTAL_UNTESTED ) == 0 ) {
+		const float3 x = input.inPosition;
+		if ( ( uint(input.inId.w) & PORTAL_SKY ) != 0 ) {
+			// the sky's room: as where its camera sees it in the world
+			const float3 w = portalSkyWorld( portals.sky, x );
+			if ( portal > 0 && !portalSeen( portal - 1, w ) ) discard;
+			if ( portalHidden( portal, w ) ) discard;
+		} else if ( portal >= GHOST_TAG ) {
+			// a ghost: what of it has come out of the partner
+			const PortalGhost g = portals.ghosts[portal - GHOST_TAG];
+			if ( dot( g.exit.xyz, x ) - g.exit.w <= 0.0 ) discard;
+			if ( portalHidden( 0, x ) ) discard;
+		} else {
+			if ( portal > 0 && !portalSeen( portal - 1, x ) ) discard;
+			// what is halfway through: its part past the opening only as seen through it (its ghost is the rest), and then not hidden by it
+			bool through = false;
+			const uint object = instances[instanceID].objectID;
+			for ( uint i = 0; i < portals.count.y; ++i ) {
+				const PortalGhost g = portals.ghosts[i];
+				if ( g.object.x != object || dot( x - g.centre.xyz, g.normal.xyz ) >= 0.0 ) continue;
+				const float3 eye = portal > 0 ? portals.views[portal - 1].eye.xyz : portals.eye.xyz;
+				if ( !portalThrough( g.centre.xyz, g.right.xyz, g.up.xyz, g.normal.xyz, eye, x ) ) discard;
+				through = true;
+				break;
+			}
+			if ( !through && portalHidden( portal, x ) ) discard;
+		}
+	}
+	output.outId = uint2(triangleID + 1, ( instanceID + 1 ) | ( portal << PORTAL_SHIFT ));
 
 #if BARYCENTRIC && !BARYCENTRIC_CALCULATE
 	float3 bary = float3(baryCoord.xy, 1 - baryCoord.x - baryCoord.y);

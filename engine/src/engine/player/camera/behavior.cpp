@@ -123,6 +123,36 @@ void limen::PlayerCameraBehavior::tick( limen::Object& self ) {
 	// dead: the eye is its death's (PlayerLifeBehavior), not the mouse's
 	if ( this->hasComponent<limen::HealthBehavior::State>() && this->getComponent<limen::HealthBehavior::State>().run.dead ) return;
 
+	// a portal turned the body past what it shows (it keeps its up): the eye takes the rest, its turn about up given to the body (what walks where it
+	// looks), its roll kept apart and eased back to level
+	if ( this->hasComponent<pod::PhysicsBody>() ) {
+		auto& body = this->getComponent<pod::PhysicsBody>();
+		const auto turn = body.portalTurn;
+		if ( std::fabs( turn.w ) < 1.0f - 1.0e-6f ) {
+			body.portalTurn = { 0, 0, 0, 1 };
+			const auto now = limen::quaternion::multiply( turn, limen::quaternion::multiply( cameraTransform.orientation, limen::quaternion::inverse( metadata.applied ) ) );
+			const auto ahead = limen::quaternion::rotate( now, pod::Vector3f{ 0, 0, 1 } ), across = limen::quaternion::rotate( now, pod::Vector3f{ 1, 0, 0 } ), above = limen::quaternion::rotate( now, pod::Vector3f{ 0, 1, 0 } );
+			// (straight up or down its turn about up and its roll are one: all of it the turn)
+			const bool level = std::fabs( ahead.y ) < 0.999f;
+			const float yaw = level ? std::atan2( ahead.x, ahead.z ) : std::atan2( -across.z, across.x );
+			const float pitch = std::asin( std::clamp( -ahead.y, -1.0f, 1.0f ) );
+			const float roll = level ? std::atan2( across.y, above.y ) : 0.0f;
+			if ( body.object ) limen::physics::applyRotation( body, pod::Vector3f{ 0, 1, 0 }, yaw );
+			else limen::transform::rotate( transform, pod::Vector3f{ 0, 1, 0 }, yaw );
+			metadata.portal.roll = std::remainder( metadata.portal.roll + roll, 6.2831853f );
+			metadata.portal.rate = 0.0f;
+			cameraTransform.orientation = limen::quaternion::multiply( limen::quaternion::axisAngle( pod::Vector3f{ 1, 0, 0 }, pitch ), metadata.applied );
+		}
+	}
+	// level again: Portal 1's rate, up to 120 degrees a second (twice that on the ground), gaining 400 a second
+	if ( metadata.portal.roll != 0.0f ) {
+		const float dt = std::min( limen::time::delta, 0.1f );
+		const bool floored = this->hasComponent<limen::PlayerMovementBehavior::State>() && this->getComponent<limen::PlayerMovementBehavior::State>().floored;
+		metadata.portal.rate = std::min( metadata.portal.rate + 400.0f * dt, floored ? 240.0f : 120.0f );
+		const float step = metadata.portal.rate * dt * 3.14159265f / 180.0f;
+		metadata.portal.roll = std::fabs( metadata.portal.roll ) <= step ? 0.0f : metadata.portal.roll - std::copysign( step, metadata.portal.roll );
+	}
+
 	// the eye is made whole each tick: its turn (its orientation without last tick's kick and roll: what else turned it, a script, a save, is kept),
 	// then the kick and the roll about its own axes. Turned a little at a time about axes that move, a roll came back short of level and stayed
 	const auto base = limen::quaternion::multiply( cameraTransform.orientation, limen::quaternion::inverse( metadata.applied ) );
@@ -240,7 +270,7 @@ void limen::PlayerCameraBehavior::tick( limen::Object& self ) {
 	{
 		const auto& punch = metadata.punch;
 		const float rad = 3.14159265358f / 180.0f;
-		metadata.applied = limen::quaternion::multiply( limen::quaternion::multiply( limen::quaternion::axisAngle( pod::Vector3f{ 1, 0, 0 }, -punch.angle.x * rad ), limen::quaternion::axisAngle( pod::Vector3f{ 0, 1, 0 }, punch.angle.y * rad ) ), limen::quaternion::axisAngle( pod::Vector3f{ 0, 0, 1 }, metadata.viewRoll + punch.angle.z * rad ) );
+		metadata.applied = limen::quaternion::multiply( limen::quaternion::multiply( limen::quaternion::axisAngle( pod::Vector3f{ 1, 0, 0 }, -punch.angle.x * rad ), limen::quaternion::axisAngle( pod::Vector3f{ 0, 1, 0 }, punch.angle.y * rad ) ), limen::quaternion::axisAngle( pod::Vector3f{ 0, 0, 1 }, metadata.viewRoll + punch.angle.z * rad + metadata.portal.roll ) );
 		cameraTransform.orientation = limen::quaternion::multiply( limen::quaternion::multiply( limen::quaternion::axisAngle( pod::Vector3f{ 0, 1, 0 }, yaw ), limen::quaternion::axisAngle( pod::Vector3f{ 1, 0, 0 }, pitch ) ), metadata.applied );
 	}
 

@@ -1,4 +1,5 @@
 #if LIMEN_USE_VALVE
+#include <limen/engine/portal/behavior.h>
 #include <limen/ext/valve/import.h>
 #include <limen/engine/graph/importer.h>
 #include <limen/ext/valve/bsp.h>
@@ -281,7 +282,9 @@ namespace impl {
 
 	// reads the mesh into `import`, bones too if given; `prefix` starts the mesh's name, mdlVariant ends it
 	// per body part, Source's pick: ( body / part base ) % part models; materials from skin family `skin`
-	bool readMdl( limen::graph::ImportContext& import, const limen::stl::string& filename, float scale, const limen::stl::string& prefix, limen::stl::vector<impl::MdlBone>* bones, limen::stl::vector<impl::MdlChain>* chains = NULL, int32_t body = 0, int32_t skin = 0, ext::valve::ModelBody* modelBody = NULL ) {
+	bool restPose( const limen::stl::string& filename, const limen::stl::vector<impl::MdlBone>& model, float scale, limen::stl::vector<pod::Vector3f>& positions, limen::stl::vector<pod::Quaternion<>>& orientations );
+	// `rested`: its vertices posed as Source shows the model when nothing plays it (restPose), for one drawn as it is (a map's)
+	bool readMdl( limen::graph::ImportContext& import, const limen::stl::string& filename, float scale, const limen::stl::string& prefix, limen::stl::vector<impl::MdlBone>* bones, limen::stl::vector<impl::MdlChain>* chains = NULL, int32_t body = 0, int32_t skin = 0, ext::valve::ModelBody* modelBody = NULL, bool rested = false ) {
 	auto& resources = limen::graph::ofHolder<limen::graph::Resources>( import );
 	auto& model = limen::graph::ownModel( import );
 	limen::stl::vector<impl::Meshlet> meshlets;
@@ -328,6 +331,32 @@ namespace impl {
 					bone.hasJiggle = true;
 					std::memcpy( &bone.jiggle, mdlBuffer.data() + at, sizeof(impl::mstudiojigglebone_t) );
 				}
+			}
+		}
+	}
+
+	// what each bone's vertices are carried by from the bind pose to the rest pose, where they differ (none: as they are)
+	limen::stl::vector<pod::Matrix4f> posing;
+	if ( rested && bones && !bones->empty() ) {
+		limen::stl::vector<pod::Vector3f> restPositions;
+		limen::stl::vector<pod::Quaternion<>> restOrientations;
+		if ( impl::restPose( filename, *bones, scale, restPositions, restOrientations ) ) {
+			const size_t count = bones->size();
+			limen::stl::vector<pod::Matrix4f> bind( count ), rest( count );
+			bool differs = false;
+			for ( size_t i = 0; i < count; ++i ) {
+				const auto& bone = (*bones)[i];
+				pod::Transform<> b, r;
+				b.position = bone.position; b.orientation = bone.orientation;
+				r.position = restPositions[i]; r.orientation = restOrientations[i];
+				const bool parented = bone.parent >= 0 && bone.parent < (int32_t) i;
+				bind[i] = parented ? limen::matrix::multiply( bind[bone.parent], limen::transform::model( b ) ) : limen::transform::model( b );
+				rest[i] = parented ? limen::matrix::multiply( rest[bone.parent], limen::transform::model( r ) ) : limen::transform::model( r );
+				differs |= limen::vector::norm( restPositions[i] - bone.position ) > 1.0e-4f || std::abs( std::abs( limen::vector::dot( restOrientations[i], bone.orientation ) ) - 1.0f ) > 1.0e-5f;
+			}
+			if ( differs ) {
+				posing.resize( count );
+				for ( size_t i = 0; i < count; ++i ) posing[i] = limen::matrix::multiply( rest[i], limen::matrix::inverse( bind[i] ) );
 			}
 		}
 	}
@@ -505,6 +534,21 @@ namespace impl {
 								vert.weights.y = srcVert.m_BoneWeights.numbones > 1 ? srcVert.m_BoneWeights.weight[1] : 0.0f;
 								vert.weights.z = srcVert.m_BoneWeights.numbones > 2 ? srcVert.m_BoneWeights.weight[2] : 0.0f;
 								vert.weights.w = 0.0f;
+								// (posed: each bone's share of its carry)
+								if ( !posing.empty() ) {
+									pod::Vector3f position = {}, normal = {}, tangent = {};
+									for ( int k = 0; k < 3; ++k ) {
+										const float w = vert.weights[k];
+										const int32_t joint = (int32_t) vert.joints[k];
+										if ( w <= 0.0f || joint >= (int32_t) posing.size() ) continue;
+										position += limen::matrix::multiply( posing[joint], vert.position, 1.0f ) * w;
+										normal += limen::matrix::multiply( posing[joint], vert.normal, 0.0f ) * w;
+										tangent += limen::matrix::multiply( posing[joint], pod::Vector3f{ vert.tangent.x, vert.tangent.y, vert.tangent.z }, 0.0f ) * w;
+									}
+									vert.position = position;
+									if ( limen::vector::norm( normal ) > 0.0f ) vert.normal = limen::vector::normalize( normal );
+									if ( limen::vector::norm( tangent ) > 0.0f ) { tangent = limen::vector::normalize( tangent ); vert.tangent = { tangent.x, tangent.y, tangent.z, vert.tangent.w }; }
+								}
 
 								auto& bounds = meshlet.primitive.instance.bounds;
 								if ( vertRemap.size() == 1 ) {
@@ -1249,7 +1293,14 @@ limen::stl::string ext::valve::mdlVariant( const limen::stl::string& filename, i
 	return body == 0 && skin == 0 ? filename : FMT_FORMAT( "{}#body{}skin{}", filename, body, skin );
 }
 bool ext::valve::loadMdl( limen::graph::ImportContext& import, const limen::stl::string& filename, int32_t body, int32_t skin, ModelBody* modelBody ) {
-	if ( !impl::readMdl( import, filename, impl::sourceToMeters, "", NULL, NULL, body, skin, modelBody ) ) return false;
+	// (a map's models are drawn as they are: posed as Source shows them)
+	limen::stl::vector<impl::MdlBone> bones;
+	const size_t before = limen::graph::ownModel( import ).materials.size();
+	if ( !impl::readMdl( import, filename, impl::sourceToMeters, "", &bones, NULL, body, skin, modelBody, true ) ) return false;
+	// (Portal puts none on a model: its materials take none)
+	const auto& materials = limen::graph::ownModel( import ).materials;
+	auto& resources = limen::graph::ofHolder<limen::graph::Resources>( import );
+	for ( size_t i = before; i < materials.size(); ++i ) resources.materials[materials[i]].flags |= pod::Material::Flags::NO_PORTAL;
 	impl::readCollider( import, filename, ext::valve::mdlVariant( filename, body, skin ), impl::sourceToMeters, modelBody );
 	return true;
 }

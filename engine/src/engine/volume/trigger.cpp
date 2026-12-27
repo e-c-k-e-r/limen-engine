@@ -1,4 +1,5 @@
 #include "behavior.h"
+#include <limen/engine/portal/behavior.h>
 #include <limen/engine/description/description.h>
 
 #include <limen/engine/io/io.h>
@@ -43,6 +44,7 @@ namespace {
 		if ( self.hasComponent<limen::GravityBehavior::State>() ) limen::GravityBehavior::entered( self, uid );
 		if ( self.hasComponent<limen::TeleportBehavior::State>() ) limen::TeleportBehavior::entered( self, uid );
 		if ( self.hasComponent<limen::RemoveBehavior::State>() ) limen::RemoveBehavior::entered( self, uid );
+		if ( self.hasComponent<limen::CleanserBehavior::State>() ) limen::CleanserBehavior::entered( self, uid );
 	}
 	void left( limen::Object& self, size_t uid ) {
 		if ( self.hasComponent<limen::HurtBehavior::State>() ) limen::HurtBehavior::left( self, uid );

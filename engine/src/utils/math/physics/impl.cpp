@@ -1,4 +1,5 @@
 #include <limen/utils/math/physics/impl.h>
+#include <deque>
 #include <limen/engine/settings/settings.h>
 
 #include <limen/utils/math/physics/common.h>
@@ -301,14 +302,20 @@ namespace {
 			if ( !bridged( body ) || !body.pose.valid ) continue;
 			auto& pose = body.pose;
 			auto& transform = *body.entityTransform;
-			if ( !body.activity.awake && !( transform.reference && body.inverseMass != 0.0f ) ) continue;
+			if ( !body.activity.awake && !( transform.reference && body.inverseMass != 0.0f ) && !body.portalCut ) continue;
 			if ( !transform.reference ) {
 				pose.currPosition = body.sim.position;
 				pose.currOrientation = body.sim.orientation;
-				continue;
+			} else {
+				pod::PhysicsBody* parent = parentOf( world, body );
+				toLocal( parent ? parent->sim : limen::transform::flatten( *transform.reference ), body.sim.position, body.sim.orientation, pose.currPosition, pose.currOrientation );
 			}
-			pod::PhysicsBody* parent = parentOf( world, body );
-			toLocal( parent ? parent->sim : limen::transform::flatten( *transform.reference ), body.sim.position, body.sim.orientation, pose.currPosition, pose.currOrientation );
+			// it passed a portal: drawn where it is, not on the way from where it was
+			if ( body.portalCut ) {
+				pose.prevPosition = pose.currPosition;
+				pose.prevOrientation = pose.currOrientation;
+				body.portalCut = false;
+			}
 		}
 	}
 
@@ -558,6 +565,14 @@ void limen::physics::step( limen::physics::World& world, float dt ) {
 		body->activity.kinematic = moving;
 		staticBvh.dirty = dynamicBvh.dirty = true;
 	}
+	// portals: which opening each body is in, and what passed one, out of its partner (before the broadphase: it is where it went)
+	limen::stl::vector<impl::OpenPortal> open;
+	impl::openPortals( world, open );
+	if ( !open.empty() || world.portals.inUse ) {
+		impl::portalStep( world, open, dt );
+		world.portals.inUse = !open.empty();
+		checkStage( "passing portals", bodies );
+	}
 	stage.next("physics: bvh update");
 
 	// rebuild static bvh if dirty
@@ -654,6 +669,21 @@ void limen::physics::step( limen::physics::World& world, float dt ) {
 			return false;
 		};
 
+		// a body on ground: a contact under it that faces up (of this island's bodies only, islands run in parallel); what is still under it carries it
+		auto ground = []( pod::PhysicsBody& a, pod::PhysicsBody& b, const pod::Manifold& manifold, bool carries ) {
+			for ( auto& c : manifold.points ) {
+				if ( std::fabs(limen::vector::dot(c.normal, pod::Vector3f{0,1,0})) <= limen::physics::settings.groundedThreshold ) continue;
+				if ( a.inverseMass != 0.0f && c.point.y < impl::getPosition(a).y ) {
+					a.activity.grounded = true;
+					if ( carries && b.inverseMass == 0.0f ) a.activity.referenceFrame = &b;
+				}
+				if ( b.inverseMass != 0.0f && c.point.y < impl::getPosition(b).y ) {
+					b.activity.grounded = true;
+					if ( carries && a.inverseMass == 0.0f ) b.activity.referenceFrame = &a;
+				}
+			}
+		};
+
 		// iterate overlap pairs
 		{
 		LIMEN_PROFILE_ZONE("physics: manifolds");
@@ -674,6 +704,11 @@ void limen::physics::step( limen::physics::World& world, float dt ) {
 			if ( ignorePairs.find( pairKey ) != ignorePairs.end() ) continue;
 			// did not collide
 			if ( !impl::generateManifold( a, b, manifold, dt ) ) continue;
+			// what is behind an opening one of them is in is not there for it
+			if ( !open.empty() && a.portal != b.portal ) {
+				impl::portalFilter( open, manifold );
+				if ( manifold.points.empty() ) continue;
+			}
 
 			// narrowphase normals point from A to B (checked per shape pair), no flipping needed
 			impl::computeLocalManifold( manifold );
@@ -695,29 +730,81 @@ void limen::physics::step( limen::physics::World& world, float dt ) {
 			if ( b.activity.awake && !a.activity.awake ) impl::wakeBody( a );
 			// mark as grounded
 			bool isTrigger = (a.collider.category & pod::Collider::CATEGORY_TRIGGER) || (b.collider.category & pod::Collider::CATEGORY_TRIGGER);
-			if ( !isTrigger ) for ( auto& c : manifold.points ) {
-				if ( std::fabs(limen::vector::dot(c.normal, pod::Vector3f{0,1,0})) > limen::physics::settings.groundedThreshold ) {
-					// only mark if contact point is below body, and only bodies of this island, islands run in parallel
-					if ( a.inverseMass != 0.0f && c.point.y < impl::getPosition(a).y ) {
-						a.activity.grounded = true;
-						if ( b.inverseMass == 0.0f ) a.activity.referenceFrame = &b;
-					}
-					if ( b.inverseMass != 0.0f && c.point.y < impl::getPosition(b).y ) {
-						b.activity.grounded = true;
-						if ( a.inverseMass == 0.0f ) b.activity.referenceFrame = &a;
-					}
-				}
-			}
+			if ( !isTrigger ) ground( a, b, manifold, true );
 
 			// store manifold
 			manifolds.emplace_back( std::move( manifold ) );
 		}
+		}
+		// what is in an opening meets its lining, there only for it (no broadphase, no events, nothing kept between steps): solved with the rest
+		const size_t paired = manifolds.size();
+		limen::stl::vector<pod::PhysicsBody> lining;
+		limen::stl::vector<pod::Transform<>> liningTransforms;
+		// (a list per body: each list's places stay as later ones are added)
+		struct StandIns { limen::stl::vector<pod::PhysicsBody> bodies; limen::stl::vector<pod::Transform<>> transforms; };
+		std::deque<StandIns> farSide;
+		if ( !open.empty() ) {
+			size_t in = 0;
+			for ( auto index : island.indices ) in += bodies[index]->portal != 0;
+			if ( in ) {
+				// (their places are the manifolds' bodies: never moved by a growing vector)
+				lining.resize( in * impl::PORTAL_LINING );
+				liningTransforms.resize( in * impl::PORTAL_LINING );
+				size_t at = 0;
+				for ( auto index : island.indices ) {
+					auto& body = *bodies[index];
+					if ( !body.portal ) continue;
+					const impl::OpenPortal* portal = NULL;
+					for ( const auto& p : open ) if ( p.self.id == body.portal ) portal = &p;
+					if ( !portal ) continue;
+					impl::portalLining( portal->self, &lining[at], &liningTransforms[at] );
+					for ( size_t k = 0; k < impl::PORTAL_LINING; ++k ) {
+						auto& wall = lining[at + k];
+						if ( !impl::shouldCollide( body.collider, wall.collider ) ) continue;
+						pod::Manifold manifold;
+						if ( !impl::generateManifold( body, wall, manifold, dt ) ) continue;
+						impl::computeLocalManifold( manifold );
+						impl::reduceManifold( manifold );
+						if ( manifold.points.empty() ) continue;
+						ground( body, wall, manifold, false );
+						manifolds.emplace_back( std::move( manifold ) );
+					}
+					at += impl::PORTAL_LINING;
+				}
+				// and what is still past its partner, brought into its frame, for the part of it past the plane (only that)
+				static thread_local limen::stl::vector<uint32_t> beyond;
+				for ( auto index : island.indices ) {
+					auto& body = *bodies[index];
+					if ( !body.portal ) continue;
+					const impl::OpenPortal* portal = NULL;
+					for ( const auto& p : open ) if ( p.self.id == body.portal ) portal = &p;
+					if ( !portal || !portal->leads ) continue;
+					impl::portalBeyond( world, *portal, body, beyond );
+					if ( beyond.empty() ) continue;
+					auto& standIns = farSide.emplace_back();
+					standIns.bodies.resize( beyond.size() );
+					standIns.transforms.resize( beyond.size() );
+					for ( size_t k = 0; k < beyond.size(); ++k ) {
+						auto& standIn = standIns.bodies[k];
+						impl::portalStandIn( *portal, *bodies[beyond[k]], standIn, standIns.transforms[k] );
+						pod::Manifold manifold;
+						if ( !impl::generateManifold( body, standIn, manifold, dt ) ) continue;
+						impl::portalPast( portal->self, manifold );
+						if ( manifold.points.empty() ) continue;
+						impl::computeLocalManifold( manifold );
+						impl::reduceManifold( manifold );
+						ground( body, standIn, manifold, false );
+						manifolds.emplace_back( std::move( manifold ) );
+					}
+				}
+			}
 		}
 		for ( auto index : island.indices ) bodies[index]->activity.settled = true;
 		// pass manifolds to solver
 		{ LIMEN_PROFILE_ZONE("physics: velocity solver"); impl::solveIsland( manifolds, constraints, dt ); }
 		// do position correction
 		{ LIMEN_PROFILE_ZONE("physics: position solver"); impl::solvePositions( manifolds, dt ); }
+		manifolds.resize( paired );
 		// cache manifold positions
 		{ LIMEN_PROFILE_ZONE("physics: manifold cache"); impl::updateManifoldCache( island, previousCollisions, limen::physics::settings.manifoldsCache ); }
 	});

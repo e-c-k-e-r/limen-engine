@@ -164,6 +164,10 @@ void ext::pvr::releaseAll() {
 	s.blob = {};
 	if ( s.shadowMap.memory != vram::NONE ) s.retired.push_back( { s.shadowMap.memory } );
 	s.shadowMap.memory = vram::NONE; s.shadowMap.drawn = false; s.shadowMap.frame.clear();
+	for ( auto& portal : s.portals ) {
+		if ( portal.memory != vram::NONE ) s.retired.push_back( { portal.memory } );
+		portal.memory = vram::NONE; portal.drawn = false; portal.frame.clear();
+	}
 	s.overlay = {}; s.worldText = {}; s.debug = {};
 	ext::pvr::tickRetired( true );
 	ext::pvr::forgetMaps();
@@ -201,6 +205,11 @@ void ext::pvr::setSettings( limen::renderer::ViewId id, const limen::renderer::V
 	auto& s = state();
 	std::lock_guard<std::mutex> lock( s.mutex );
 	if ( auto* v = s.views.get( id ) ) v->settings = settings;
+}
+void ext::pvr::setPortals( limen::renderer::ViewId id, const limen::renderer::ViewPortals& portals ) {
+	auto& s = state();
+	std::lock_guard<std::mutex> lock( s.mutex );
+	if ( auto* v = s.views.get( id ) ) v->portals = portals;
 }
 void ext::pvr::setScene( limen::renderer::ViewId id, limen::renderer::SceneId scene ) {
 	auto& s = state();

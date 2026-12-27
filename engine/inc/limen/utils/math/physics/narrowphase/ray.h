@@ -23,6 +23,9 @@ namespace limen {
 		pod::RayQuery LIMEN_API rayCast( const pod::Ray&, const pod::PhysicsBody&, float = FLT_MAX, uint32_t mask = pod::Collider::MASK_PHYSICAL );
 		pod::RayQuery LIMEN_API rayCast( const pod::Ray&, const limen::physics::World&, float = FLT_MAX, uint32_t mask = pod::Collider::MASK_PHYSICAL );
 		pod::RayQuery LIMEN_API rayCast( const pod::Ray&, const limen::physics::World&, const pod::PhysicsBody*, float = FLT_MAX, uint32_t mask = pod::Collider::MASK_PHYSICAL );
+		// a ray stops at an opening it goes into (pod::Portal) with nothing met; this one goes on out of its partner, up to `passes` portals: what it
+		// meets where it is (its contact's point and normal), the whole way's length (its penetration), and the last stretch's ray in `last`
+		pod::RayQuery LIMEN_API rayCastThrough( const pod::Ray&, const limen::physics::World&, const pod::PhysicsBody* = NULL, float = FLT_MAX, uint32_t mask = pod::Collider::MASK_PHYSICAL, pod::Ray* last = NULL, uint32_t passes = 8 );
 
 		float LIMEN_API occlusion( const pod::Vector3f& to, const pod::Vector3f& from );
 		limen::stl::string LIMEN_API getRayMaterialName( const pod::RayQuery& query );

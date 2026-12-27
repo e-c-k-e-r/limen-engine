@@ -17,6 +17,7 @@ namespace ext {
 			uint32_t subpass = 0;
 			uint32_t aux = 0;
 			uint32_t constant = 0xFFFFFFFFu;
+			const pod::Matrix4f* view = NULL; // drawn from another eye than its camera's (a view through a portal): that eye's view; none: the camera's
 			
 			struct {
 				size_t width = 1;

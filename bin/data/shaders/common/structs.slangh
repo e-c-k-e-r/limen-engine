@@ -225,6 +225,7 @@ struct SurfaceMaterial {
 struct Surface {
 	uint pass;
 	uint subID;
+	uint portal; // the view through portals it was drawn by (0: the camera's, else 1 + which: limen::renderer::ViewPortals)
 
 	float3 uv;
 	float3 st;

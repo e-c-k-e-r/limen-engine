@@ -26,7 +26,7 @@
 namespace {
 	using Builder = limen::description::Builder;
 	constexpr float UNIT = 0.0254f;
-	enum Kind : uint8_t { NONE, HITSCAN, PROJECTILE, MELEE, THROWN, ZOOM }; // limen::WeaponBehavior::Kind
+	enum Kind : uint8_t { NONE, HITSCAN, PROJECTILE, MELEE, THROWN, ZOOM, PORTAL }; // limen::WeaponBehavior::Kind
 	namespace D = limen::damage;
 
 	// hl2_gamerules.cpp's GetAmmoDef: its damage and most from skill.cfg (as shipped; a mounted cfg/skill.cfg read over them), a bullet's push from its
@@ -118,6 +118,8 @@ namespace {
 		// (thrown and lobbed silently: its script's single_shot is common/null.wav, the roll's sound is a crouch's (weapon_frag.cpp))
 		{ "weapon_frag", { .kind = THROWN, .rate = 1.8f, .timed = "ACT_VM_THROW+ACT_VM_DRAW", .projectile = "ent://valve/npc_grenade_frag.json", .speed = 1200 * UNIT, .animation = "throw" },
 			{ .kind = THROWN, .rate = 1.8f, .timed = "ACT_VM_HAULBACK+ACT_VM_DRAW", .projectile = "ent://valve/npc_grenade_frag.json", .speed = 350 * UNIT, .firstAmmo = true, .animation = "lob" } },
+		// Portal's: the blue (its group's first) and the orange (second), the engine's portal (CWeaponPortalgun's half a second between them)
+		{ "weapon_portalgun", { .kind = PORTAL, .rate = 0.5f, .projectile = "ent://valve/portal_blue.json" }, { .kind = PORTAL, .rate = 0.5f, .projectile = "ent://valve/portal_orange.json", .sound = "double_shot" } },
 	};
 	// what the item's view plays, by the view model's activities
 	struct Act { const char* what; const char* activity; };
@@ -356,7 +358,7 @@ void ext::valve::describeItem( Builder& b, const limen::stl::string& classname )
 		const Trigger& t = which ? weapon->secondary : weapon->primary;
 		if ( t.kind == NONE ) continue;
 		const limen::stl::string name = which ? "weapon.secondary." : "weapon.primary.";
-		static const char* const KINDS[] = { "none", "hitscan", "projectile", "melee", "thrown", "zoom" };
+		static const char* const KINDS[] = { "none", "hitscan", "projectile", "melee", "thrown", "zoom", "portal" };
 		b.set( name + "kind", limen::stl::string( KINDS[t.kind] ) );
 		b.set( name + "rate", *t.timed ? timed( t.timed, t.rate ) : t.rate );
 		if ( t.tap > 0.0f ) b.set( name + "tap", t.tap );

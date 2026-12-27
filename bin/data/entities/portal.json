@@ -1,0 +1,8 @@
+{
+	// a portal a gun places (WeaponBehavior's `portal` kind): which of its group's two it is, and that group, are the gun's; closed until placed
+	"name": "Portal",
+	"behaviors": [ "PortalBehavior" ],
+	"metadata": {
+		"portal": { "group": 0, "open": false }
+	}
+}

@@ -7,6 +7,9 @@ namespace ext {
 	namespace vulkan {
 		struct LIMEN_API DeferredRenderMode : public ext::vulkan::RenderMode {
 			RenderTarget forwardRenderTarget;
+			uint32_t portalViews = 0; // the views through portals its geometry is drawn for after its own (its view's, limen::renderer::ViewPortals)
+			uint32_t portalGhosts = 0; // and what is halfway through one, drawn again where it comes out
+			uint32_t portalGhostDrawables[8] = {}; // each one's drawable (limen::renderer::PortalGhost::drawable), the one drawn again for it
 			// its post passes' own (two modes are alive while a scene's waits to be freed and the next scene's is created): the depth pyramid's counter, the bloom's and the DOF's mip views, the DOF's focus
 			struct Postprocess {
 				ext::vulkan::Buffer atomicCounter;

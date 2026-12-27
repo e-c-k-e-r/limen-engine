@@ -21,6 +21,8 @@ uint32_t ext::pvr::settings::vertexBuffer = 640 * 1024;
 uint8_t ext::pvr::settings::bins[5] = { 32, 16, 32, 0, 32 };
 uint32_t ext::pvr::settings::binOverflow = 2;
 bool ext::pvr::settings::tileCut = false;
+uint32_t ext::pvr::settings::portals = 2;
+uint32_t ext::pvr::settings::portalSide = 256;
 ext::pvr::settings::Lighting ext::pvr::settings::lighting = ext::pvr::settings::Lighting::DIRECTIONAL;
 ext::pvr::settings::Shadows ext::pvr::settings::shadows = ext::pvr::settings::Shadows::VOLUMES;
 
@@ -41,19 +43,24 @@ uint32_t ext::pvr::settings::skinFarEvery = 1;
 float ext::pvr::settings::skinFarDistance = 10.0f;
 
 #if !LIMEN_ENV_DREAMCAST
-// the shadow map first, into its texture as the PVR writes one (16-bit rows), then the frame that reads it
-void ext::pvr::drawReference( State& s, const Frame& frame, limen::raster::Buffer<uint32_t>& image ) {
-	if ( s.shadowMap.drawn ) {
+namespace {
+	// a frame drawn into its texture as the PVR writes one (16-bit rows)
+	void drawTexture( const ext::pvr::Frame& frame, uint32_t memory ) {
 		static limen::raster::Buffer<uint32_t> map;
 		static limen::stl::vector<uint16_t> rows;
-		reference::draw( s.shadowMap.frame, vram::memory(), map );
+		ext::pvr::reference::draw( frame, ext::pvr::vram::memory(), map );
 		rows.resize( map.data.size() );
 		for ( size_t i = 0; i < rows.size(); ++i ) {
 			const uint32_t c = map.data[i];
 			rows[i] = (uint16_t) ( ( ( ( c >> 19 ) & 31 ) << 11 ) | ( ( ( c >> 10 ) & 63 ) << 5 ) | ( ( c >> 3 ) & 31 ) );
 		}
-		vram::write( s.shadowMap.memory, rows.data(), rows.size() * 2 );
+		ext::pvr::vram::write( memory, rows.data(), rows.size() * 2 );
 	}
+}
+// the shadow map and the portal views first, into their textures, then the frame that reads them
+void ext::pvr::drawReference( State& s, const Frame& frame, limen::raster::Buffer<uint32_t>& image ) {
+	if ( s.shadowMap.drawn ) ::drawTexture( s.shadowMap.frame, s.shadowMap.memory );
+	for ( const auto& portal : s.portals ) if ( portal.drawn ) ::drawTexture( portal.frame, portal.memory );
 	reference::draw( frame, vram::memory(), image );
 }
 #endif
@@ -237,6 +244,10 @@ namespace {
 				encodeOverlay( s, s.frame ); // (first in its list: see submit)
 			}
 			if ( drawn ) encode( s, *drawn, s.frame );
+			if ( drawn ) {
+				LIMEN_PROFILE_ZONE( "pvr: portals" );
+				encodePortals( s, *drawn, s.frame );
+			}
 			{
 				LIMEN_PROFILE_ZONE( "pvr: world text and lines" );
 				encodeWorld( s, drawn, s.frame );
@@ -246,6 +257,7 @@ namespace {
 		{
 			LIMEN_PROFILE_ZONE( "pvr submit" );
 			if ( s.shadowMap.drawn ) submitTexture( s.shadowMap.frame, s.shadowMap.layout.address );
+			for ( const auto& portal : s.portals ) if ( portal.drawn ) submitTexture( portal.frame, portal.layout.address );
 			submit( s.frame );
 		}
 	#else
@@ -311,6 +323,8 @@ namespace {
 			ext::pvr::settings::dma = json["dma"].as<bool>( ext::pvr::settings::dma );
 			ext::pvr::settings::vertexBuffer = std::max<uint32_t>( 64, json["vertexBuffer"].as<uint32_t>( ext::pvr::settings::vertexBuffer / 1024 ) ) * 1024; // (KB)
 			ext::pvr::settings::tileCut = json["tileCut"].as<bool>( ext::pvr::settings::tileCut );
+			ext::pvr::settings::portals = std::min<uint32_t>( json["portals"].as<uint32_t>( ext::pvr::settings::portals ), ext::pvr::State::PORTALS );
+			ext::pvr::settings::portalSide = json["portalSide"].as<uint32_t>( ext::pvr::settings::portalSide );
 			if ( json["bins"].is_array() && json["bins"].size() == 5 ) for ( uint32_t i = 0; i < 5; ++i ) {
 				const uint32_t words = json["bins"][i].as<uint32_t>( ext::pvr::settings::bins[i] );
 				if ( words == 0 || words == 8 || words == 16 || words == 32 ) ext::pvr::settings::bins[i] = (uint8_t) words;
@@ -368,6 +382,7 @@ namespace {
 		.setSettings = ext::pvr::setSettings,
 		.setSky = ext::pvr::setSky,
 		.setScene = ext::pvr::setScene,
+		.setPortals = ext::pvr::setPortals,
 		.createScene = ext::pvr::createScene,
 		.destroyScene = ext::pvr::destroyScene,
 		.uploadArray = ext::pvr::uploadArray,

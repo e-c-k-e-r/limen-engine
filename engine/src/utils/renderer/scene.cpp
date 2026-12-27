@@ -630,6 +630,25 @@ void limen::renderer::dynamicRows( SceneId id, limen::stl::vector<uint32_t>& row
 	rows = s->dynamicRows;
 	triangles = s->dynamicTriangles;
 }
+void limen::renderer::setPortals( ViewId view, ViewPortals portals ) {
+	if ( !limen::renderer::backend || !limen::renderer::backend->setPortals ) return;
+	{
+		std::lock_guard<std::mutex> lock( ::mutex );
+		uint32_t kept = 0;
+		for ( uint32_t i = 0; i < std::min( portals.ghosts, ViewPortals::GHOSTS ); ++i ) {
+			auto* object = ::objectOf( portals.ghost[i].object );
+			auto* scene = object ? ::sceneOf( object->scene ) : NULL;
+			const auto* batch = scene ? ::batchOf( *scene, object->mesh, false ) : NULL;
+			if ( !batch || !batch->drawable ) continue; // (not drawn: nothing to draw again)
+			portals.ghost[kept] = portals.ghost[i];
+			portals.ghost[kept].object = object->slot;
+			portals.ghost[kept].drawable = batch->drawable;
+			++kept;
+		}
+		portals.ghosts = kept;
+	}
+	limen::renderer::backend->setPortals( view, portals );
+}
 bool limen::renderer::outlineObjects( ViewId view, const limen::stl::vector<ObjectId>& ids, PostParams values ) {
 	{
 		std::lock_guard<std::mutex> lock( ::mutex );

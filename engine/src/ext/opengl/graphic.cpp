@@ -426,7 +426,7 @@ void ext::opengl::Graphic::record( CommandBuffer& commandBuffer, const GraphicDe
 
 	if ( uniformBufferSize == sizeof(pod::Camera::Viewports) ) {
 		auto viewIndex = descriptor.aux == 1 ? 2 : 0; // the sky camera's eye for the sky's room
-		drawCommandInfoBase.matrices.view = &viewports->matrices[viewIndex].view;
+		drawCommandInfoBase.matrices.view = descriptor.view ? descriptor.view : &viewports->matrices[viewIndex].view; // (or another eye's: a portal view's)
 		drawCommandInfoBase.matrices.projection = &viewports->matrices[viewIndex].projection;
 		// a view model: the eye's projection narrowed to its own field of view, nearer than the eye's near (a reversed infinite one's), in a band of depth
 		// nearest of all (patch_commands keeps it when it reverses the depth)

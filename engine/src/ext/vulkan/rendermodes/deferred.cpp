@@ -134,7 +134,7 @@ namespace {
 			{ "giCascades", A::GI_CASCADES, NULL }, { "giDynDraws", A::GI_DYN_DRAWS, NULL }, { "giDynamic", A::GI_DYNAMIC, NULL }, { "giDynRadiance", A::GI_DYN_RADIANCE, NULL },
 			{ "giScreen", A::COUNT, &mode.gi.screen }, { "giHistory", A::COUNT, &mode.gi.history }, { "giLightMask", A::GI_LIGHT_MASK, NULL },
 			{ "ptHistory", A::COUNT, &mode.pt.history }, { "ptTemporal", A::COUNT, &mode.pt.temporal }, { "ptAux", A::COUNT, &mode.pt.aux }, { "ptEmitters", A::PT_EMITTERS, NULL },
-			{ "ptSparse", A::COUNT, &mode.pt.sparse }, { "ptSpecular", A::COUNT, &mode.pt.specular },
+			{ "ptSparse", A::COUNT, &mode.pt.sparse }, { "ptSpecular", A::COUNT, &mode.pt.specular }, { "portals", A::PORTALS, NULL },
 		};
 		shader.metadata.aliases.buffers.clear();
 		for ( const auto& a : arrays ) shader.aliasBuffer( a.name, a.own ? *a.own : ext::vulkan::sceneArray( mode.scene, a.array ) );
@@ -1370,6 +1370,19 @@ void ext::vulkan::DeferredRenderMode::createCommandBuffers( const limen::stl::ve
 						device->LIMEN_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, FMT_FORMAT("graphic[skybox][{}]", currentDraw) );
 						graphic->record( commandBuffer, descriptor, 0, currentDraw++, frame );
 					}
+					// and as each view through a portal sees it (SKY_AUX and up: from its sky camera), each kept to where its opening is seen
+					static constexpr uint32_t SKY_AUX = 32;
+					for ( uint32_t portal = 0; portal < this->portalViews; ++portal ) {
+						for ( auto graphic : graphics ) {
+							if ( graphic->descriptor.renderMode != this->getName() ) continue;
+							if ( graphic->descriptor.renderTarget != 0 ) continue;
+							if ( graphic->descriptor.aux != 1 ) continue;
+							ext::vulkan::GraphicDescriptor descriptor = bindGraphicDescriptor(graphic->descriptor, currentSubpass);
+							descriptor.constant = SKY_AUX + portal;
+							device->LIMEN_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, FMT_FORMAT("graphic[skybox portal {}][{}]", portal, currentDraw) );
+							graphic->record( commandBuffer, descriptor, 0, currentDraw++, frame );
+						}
+					}
 					vkCmdSetViewport(commandBuffer, 0, 1, &viewport);
 					// clear depth buffer
 					if ( currentDraw > 0 && !skyBand ) {
@@ -1394,6 +1407,37 @@ void ext::vulkan::DeferredRenderMode::createCommandBuffers( const limen::stl::ve
 						ext::vulkan::GraphicDescriptor descriptor = bindGraphicDescriptor(graphic->descriptor, currentSubpass);
 						device->LIMEN_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, FMT_FORMAT("graphic[{}]", currentDraw) );
 						graphic->record( commandBuffer, descriptor, 0, currentDraw++, frame );
+					}
+					// the views through portals: the same geometry by each one's eye (its `aux`, PORTAL_AUX and up), each kept to its opening by the shaders, in the
+					// same depth (a way through a portal is as long as it is in the world)
+					static constexpr uint32_t PORTAL_AUX = 16;
+					for ( uint32_t portal = 0; portal < this->portalViews; ++portal ) {
+						for ( auto graphic : graphics ) {
+							if ( graphic->descriptor.renderMode != this->getName() ) continue;
+							if ( graphic->descriptor.renderTarget != 0 ) continue;
+							if ( graphic->descriptor.aux != 0 ) continue;
+							ext::vulkan::GraphicDescriptor descriptor = bindGraphicDescriptor(graphic->descriptor, currentSubpass);
+							descriptor.constant = PORTAL_AUX + portal;
+							device->LIMEN_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, FMT_FORMAT("graphic[portal {}][{}]", portal, currentDraw) );
+							graphic->record( commandBuffer, descriptor, 0, currentDraw++, frame );
+						}
+					}
+					// what is halfway through one, again where it comes out (GHOST_AUX and up): its drawable's draws alone, of which the shaders keep its object,
+					// turned through (not the scene's: a ghost was every vertex of the map again)
+					static constexpr uint32_t GHOST_AUX = 24;
+					for ( uint32_t ghost = 0; ghost < this->portalGhosts; ++ghost ) {
+						const auto* drawn = ext::vulkan::drawableGraphic( this->portalGhostDrawables[ghost] );
+						if ( !drawn ) continue;
+						for ( auto graphic : graphics ) {
+							if ( graphic != drawn ) continue;
+							if ( graphic->descriptor.renderMode != this->getName() ) continue;
+							if ( graphic->descriptor.renderTarget != 0 ) continue;
+							if ( graphic->descriptor.aux != 0 ) continue;
+							ext::vulkan::GraphicDescriptor descriptor = bindGraphicDescriptor(graphic->descriptor, currentSubpass);
+							descriptor.constant = GHOST_AUX + ghost;
+							device->LIMEN_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, FMT_FORMAT("graphic[ghost {}][{}]", ghost, currentDraw) );
+							graphic->record( commandBuffer, descriptor, 0, currentDraw++, frame );
+						}
 					}
 					// view models last, in a band of depth of their own nearest the eye: over everything, never into a wall
 					static constexpr float VIEW_DEPTH = 0.01f;
@@ -1684,6 +1728,19 @@ void ext::vulkan::DeferredRenderMode::createCommandBuffers( const limen::stl::ve
 							if ( viewed ) vkCmdSetViewport( commandBuffer, 0, 1, &viewViewport );
 							graphic->record( commandBuffer, descriptor, 0, currentDraw++, frame );
 							if ( viewed ) vkCmdSetViewport( commandBuffer, 0, 1, &viewport );
+						}
+						// and by each portal's view, as the geometry pass: what reads the portals' views (graphs, sprites, world text: their shaders keep it to its
+						// opening; the rest, debug lines, have none)
+						if ( this->portalViews > 0 ) {
+							for ( uint32_t portal = 0; portal < this->portalViews; ++portal ) for ( auto graphic : graphics ) {
+								if ( graphic->descriptor.renderMode != this->getName() ) continue;
+								if ( graphic->descriptor.renderTarget != 1 || graphic->descriptor.aux != 0 ) continue;
+								if ( !graphic->material.hasShader( "vertex" ) || !graphic->material.getShader( "vertex" ).hasUniform( "Portals" ) ) continue;
+								ext::vulkan::GraphicDescriptor descriptor = bindGraphicDescriptor(graphic->descriptor, currentSubpass);
+								descriptor.constant = 16 + portal; // (PORTAL_AUX)
+								device->LIMEN_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, FMT_FORMAT("graphic[forward portal {}][{}]", portal, currentDraw) );
+								graphic->record( commandBuffer, descriptor, 0, currentDraw++, frame );
+							}
 						}
 					}
 				vkCmdEndRenderPass(commandBuffer);

@@ -549,19 +549,33 @@ uint4 uvec2_16x4( uint2 i ) {
 
 #if BUFFER_REFERENCE && DEFERRED_SAMPLING
 
+// where the sky's room is seen from at this pixel, and its view's turn: the sky camera's, or a portal view's when drawn by one (portals.slangh)
+float3 skyEyeOf() {
+#if PORTALS_DECLARED
+	if ( surface.portal > 0 && surface.portal < GHOST_TAG && portals.sky.w > 0.0 ) return portalSkyEye( portals.sky, portals.views[surface.portal - 1].eye.xyz );
+#endif
+	return ubo.eyes[surface.pass].skyEye.xyz;
+}
+float3x3 skyTurnOf() {
+#if PORTALS_DECLARED
+	if ( surface.portal > 0 && surface.portal < GHOST_TAG ) return (float3x3) portals.views[surface.portal - 1].view;
+#endif
+	return (float3x3) ubo.eyes[surface.pass].view;
+}
+
 #if BARYCENTRIC_CALCULATE
 // where a pixel of what is not seen as the world is, its depth not the world's: a ray against its triangle's plane, from the sky's camera for the sky's room
 // (depth is cleared for it), from the eye with its own field of view for a view model (its depth a band of its own)
 float3 skyPoint( float2 ndc, float3 a, float3 n ) {
 	const float4 eyeNear = mul( ubo.eyes[surface.pass].iProjection, float4( ndc, 0.5, 1.0 ) );
 	float3 toward = normalize( (eyeNear / eyeNear.w).xyz );
-	float3 origin = ubo.eyes[surface.pass].skyEye.xyz;
+	float3 origin = skyEyeOf();
 	if ( surface.object.flags.x == 2u ) {
 		toward.xy /= ( 1.0 / tan( 0.5 * asfloat( surface.object.flags.z ) ) ) / abs( ubo.eyes[surface.pass].projection[1][1] );
 		toward = normalize( toward );
 		origin = ubo.eyes[surface.pass].eyePos.xyz;
 	}
-	const float3 direction = normalize( mul( (float3x3) ubo.eyes[surface.pass].iView, toward ) );
+	const float3 direction = normalize( mul( transpose( skyTurnOf() ), toward ) );
 	const float facing = dot( direction, n );
 	return origin + direction * ( abs( facing ) > 1.0e-6 ? dot( a - origin, n ) / facing : 0.0 );
 }
@@ -705,9 +719,9 @@ void populateSurface( InstanceAddresses instanceAddresses, uint3 indices ) {
 	surface.previousPosition = tri.vertex.position;
 #if BARYCENTRIC_CALCULATE
 	if ( surface.object.flags.x != 0 ) {
-		const float3 skyOrigin = surface.object.flags.x == 2u ? ubo.eyes[surface.pass].eyePos.xyz : ubo.eyes[surface.pass].skyEye.xyz; // (a view model's eye is the eye)
+		const float3 skyOrigin = surface.object.flags.x == 2u ? ubo.eyes[surface.pass].eyePos.xyz : skyEyeOf(); // (a view model's eye is the eye)
 		surface.position.world = mul( surface.object.model, float4( tri.vertex.position, 1.0 ) ).xyz;
-		surface.position.eye = mul( (float3x3) ubo.eyes[surface.pass].view, surface.position.world - skyOrigin );
+		surface.position.eye = mul( skyTurnOf(), surface.position.world - skyOrigin );
 		surface.ray.origin = skyOrigin;
 		if ( surface.object.flags.x == 2u ) surface.ray.direction = normalize( surface.position.world - skyOrigin );
 	}
@@ -790,6 +804,9 @@ void populateSurface( InstanceAddresses instanceAddresses, uint3 indices ) {
 		#else
 			float4x4 iProj = ubo.eyes[surface.pass].iProjection;
 			float4x4 iView = ubo.eyes[surface.pass].iView;
+		#endif
+		#if PORTALS_DECLARED
+			if ( surface.portal > 0 && surface.portal < GHOST_TAG ) iView = inverse( portals.views[surface.portal - 1].view ); // (drawn through a portal: its eye's)
 		#endif
 		float4x4 invModel = inverse(surface.object.model);
 		const bool isSky = surface.object.flags.x != 0;
@@ -886,6 +903,14 @@ void populateSurface( uint instanceID, uint primitiveID ) {
 	surface.light = float4(0);
 	surface.instance = instances[instanceID];
 	surface.object = objects[surface.instance.objectID];
+#if PORTALS_DECLARED
+	// a ghost (what is halfway through a portal, where it comes out): its object turned through
+	if ( surface.portal >= GHOST_TAG ) {
+		const float4x4 through = portals.ghosts[surface.portal - GHOST_TAG].through;
+		surface.object.model = mul( through, surface.object.model );
+		surface.object.previous = mul( through, surface.object.previous );
+	}
+#endif
 
 	const InstanceAddresses instanceAddresses = addresses[instanceID];
 	if ( !isValidAddress(instanceAddresses.index) ) return;
@@ -905,6 +930,7 @@ void populateSurface( uint instanceID, uint primitiveID ) {
 	populateSurface( instanceAddresses, indices );
 }
 void populateSurface( RayTracePayload payload ) {
+	surface.portal = 0; // (what a ray meets is where it is)
 	surface.fragment = float4(0);
 	surface.light = float4(0);
 	surface.instance = instances[payload.instanceID];

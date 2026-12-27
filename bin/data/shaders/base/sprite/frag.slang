@@ -5,13 +5,21 @@
 
 [[vk::binding(1, 0)]] Sampler2D samplerTexture;
 
+#include "../../common/portals.slangh"
+[[vk::binding(3, 0)]] ConstantBuffer<Portals> portals;
+#include "../../common/portalclip.slangh"
+
 struct FragmentInput {
 	[[vk::location(0)]] float2 inUv;
 	[[vk::location(1)]] float4 inColor;
+	[[vk::location(2)]] nointerpolation uint inFlags;
+	[[vk::location(3)]] float3 inWorld;
 };
 
 [shader("fragment")]
 float4 main( FragmentInput input ) : SV_Target0 {
+	// (drawn by a portal's view: only through its opening, and not where an opening shows another)
+	if ( !portalKept( input.inFlags, input.inWorld ) ) discard;
 	const float4 texel = samplerTexture.Sample( input.inUv );
 	if ( BLEND == 2u ) {
 		const float3 product = lerp( float3( 0.5, 0.5, 0.5 ), texel.rgb, texel.a * input.inColor.a );

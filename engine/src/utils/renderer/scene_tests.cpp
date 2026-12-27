@@ -448,3 +448,30 @@ TEST(RendererScene_AnObjectsRowsReflectItsProbeWhereTheirDrawHasNoCubeMap, {
 	EXPECT_TRUE( rowOf( 0, 11.0f ) && rowOf( 0, 11.0f )->cubemapID == 5 );
 	EXPECT_TRUE( rowOf( 0, 10.0f ) && rowOf( 0, 10.0f )->cubemapID == -1 );
 })
+
+// a ghost (what is halfway through a portal) is drawn again by the drawable of its object's mesh alone, which setPortals names for the backend; an object
+// whose mesh is not drawn has no ghost (there is nothing to draw again)
+TEST(RendererScene_AGhostNamesItsObjectsDrawableAndAnObjectNotDrawnHasNone, {
+	Bench b;
+	const auto drawn = b.mesh( 1, 1 ), undrawn = b.mesh( 2, 1 );
+	const auto cube = b.object( drawn, 0.5f ), other = b.object( undrawn, 0.25f );
+	static limen::renderer::ViewPortals sent;
+	sent = {};
+	limen::renderer::Backend table = limen::renderer::backend ? *limen::renderer::backend : limen::renderer::Backend{};
+	table.addDrawable = []( limen::renderer::SceneId, MeshId, const limen::renderer::DrawState& ) -> limen::renderer::DrawableId { return 4242; };
+	table.removeDrawable = []( limen::renderer::DrawableId ) {};
+	table.addressesOf = NULL;
+	table.setPortals = []( limen::renderer::ViewId, const limen::renderer::ViewPortals& portals ) { sent = portals; };
+	const auto* live = limen::renderer::backend;
+	limen::renderer::backend = &table;
+	limen::renderer::drawMesh( b.scene, drawn, {} );
+	limen::renderer::ViewPortals portals;
+	portals.ghosts = 2;
+	portals.ghost[0].object = other;
+	portals.ghost[1].object = cube;
+	limen::renderer::setPortals( 1, portals );
+	limen::renderer::undrawMesh( drawn );
+	limen::renderer::backend = live;
+	EXPECT_EQ( sent.ghosts, 1u );
+	EXPECT_EQ( sent.ghost[0].drawable, 4242u );
+})

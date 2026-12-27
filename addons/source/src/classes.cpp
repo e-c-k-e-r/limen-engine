@@ -185,7 +185,7 @@ bool ext::valve::describesClass( const limen::stl::string& classname ) {
 		|| classname.starts_with( "trigger_" ) || classname == "filter_activator_name" || classname == "filter_activator_class" || classname == "filter_multi"
 		|| classname == "func_tracktrain" || classname == "func_train" || classname == "path_track" || classname == "path_corner"
 		|| classname == "light" || classname == "light_spot" || classname == "light_dynamic" || classname == "light_environment" || classname == "ambient_generic"
-		|| classname == "func_breakable" || classname.starts_with( "prop_physics" ) || classname == "env_sprite" || classname == "env_glow";
+		|| classname == "func_breakable" || classname.starts_with( "prop_physics" ) || classname == "env_sprite" || classname == "env_glow" || classname == "prop_portal" || classname == "func_noportal_volume" || classname == "func_portal_bumper";
 }
 
 bool ext::valve::describeClass( limen::graph::ImportContext& import, const pod::Node& node, Entity& keys, const pod::AABB* bounds, bool touched ) {
@@ -503,6 +503,34 @@ bool ext::valve::describeClass( limen::graph::ImportContext& import, const pod::
 		const double speed = keys.number( "speed", 100.0 );
 		b.set( "push.speed", (float) ( speed == 0.0 ? 100.0 : speed ) * units );
 		b.behavior( "PushBehavior" );
+	}
+	// Portal's portal: a pair by linkage group, the second its orange; its angles face it out of the surface it is on (Source's forward its +z, up its +y)
+	else if ( classname == "prop_portal" ) {
+		b.set( "portal.group", (int32_t) keys.number( "LinkageGroupID", 0.0 ) );
+		b.set( "portal.second", keys.number( "PortalTwo", 0.0 ) != 0.0 );
+		b.set( "portal.color", keys.number( "PortalTwo", 0.0 ) != 0.0 ? pod::Vector4f{ 1.0f, 0.63f, 0.13f, 1.0f } : pod::Vector4f{ 0.25f, 0.63f, 1.0f, 1.0f } ); // (its orange, its blue)
+		b.set( "portal.open", keys.number( "Activated", 0.0 ) != 0.0 );
+		b.behavior( "PortalBehavior" );
+	}
+	// Portal's: where no portal may be put while it is active (flag 1: inactive at first); its box a body that meets nothing. A bumper's too: the gun's fit
+	// moves a portal out of it as out of an edge it overhangs (Portal moves one out of a bumper; it refuses one in a no-portal volume)
+	else if ( classname == "func_noportal_volume" || classname == "func_portal_bumper" ) {
+		b.set( "noPortal.active", ( flags & 1 ) == 0 );
+		if ( !keys.bodied ) {
+			keys.bodied = true;
+			if ( bounds ) ::boxed( b, *bounds );
+			else b.set( "physics.type", "bounding box" );
+			b.set( "physics.mass", 0.0f );
+			b.set( "physics.category", "trigger" );
+			b.set( "physics.mask", "none" );
+		}
+		b.behavior( "NoPortalBehavior" );
+	}
+	// Portal's emancipation grid: a gun's portals close as its carrier passes, what is loose is taken out (its cubes told apart)
+	else if ( classname == "trigger_portal_cleanser" ) {
+		::triggered( b, keys, flags, bounds, ::whoOf( flags, PLAYERS ) );
+		b.set( "cleanser.box", limen::stl::string( "prop_weighted_cube" ) );
+		b.behavior( "CleanserBehavior" );
 	}
 	// moves to its target, keeping its offset from the landmark if any; flag 32 keeps its facing
 	else if ( classname == "trigger_teleport" ) {

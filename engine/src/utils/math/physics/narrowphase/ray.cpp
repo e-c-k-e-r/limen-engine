@@ -385,7 +385,10 @@ pod::RayQuery limen::physics::rayCast( const pod::Ray& ray, const pod::PhysicsBo
 pod::RayQuery limen::physics::rayCast( const pod::Ray& ray, const limen::physics::World& world, float maxDistance, uint32_t mask ) {
 	return rayCast( ray, world, NULL, maxDistance, mask );
 }
-pod::RayQuery limen::physics::rayCast( const pod::Ray& ray, const limen::physics::World& world, const pod::PhysicsBody* body, float maxDistance, uint32_t mask ) {
+namespace {
+	// what it meets of the world's bodies, portals or not; `in`: the opening the caster is in, whose hole is open for it and whose lining is there, as
+	// for its contacts (a step up into a portal above the floor finds the edge of its opening, not the wall it is in)
+	pod::RayQuery cast( const pod::Ray& ray, const limen::physics::World& world, const pod::PhysicsBody* body, float maxDistance, uint32_t mask, const impl::OpenPortal* in = NULL ) {
 	pod::RayQuery rayHit;
 	rayHit.invoker = body;
 	rayHit.contact.penetration = maxDistance;
@@ -406,20 +409,102 @@ pod::RayQuery limen::physics::rayCast( const pod::Ray& ray, const limen::physics
 
 		if ( !(b->collider.category & mask) ) continue;
 
+		pod::RayQuery one = rayHit;
+		one.hit = false;
 		switch ( b->collider.type ) {
-			case pod::ShapeType::AABB: impl::rayAabb( ray, *b, rayHit ); break;
-			case pod::ShapeType::OBB: impl::rayObb( ray, *b, rayHit ); break;
-			case pod::ShapeType::SPHERE: impl::raySphere( ray, *b, rayHit ); break;
-			case pod::ShapeType::PLANE: impl::rayPlane( ray, *b, rayHit ); break;
-			case pod::ShapeType::CAPSULE: impl::rayCapsule( ray, *b, rayHit ); break;
-			case pod::ShapeType::MESH: impl::rayMesh( ray, *b, rayHit ); break;
-			case pod::ShapeType::CONVEX_HULL: impl::rayHull( ray, *b, rayHit ); break;
+			case pod::ShapeType::AABB: impl::rayAabb( ray, *b, one ); break;
+			case pod::ShapeType::OBB: impl::rayObb( ray, *b, one ); break;
+			case pod::ShapeType::SPHERE: impl::raySphere( ray, *b, one ); break;
+			case pod::ShapeType::PLANE: impl::rayPlane( ray, *b, one ); break;
+			case pod::ShapeType::CAPSULE: impl::rayCapsule( ray, *b, one ); break;
+			case pod::ShapeType::MESH: impl::rayMesh( ray, *b, one ); break;
+			case pod::ShapeType::CONVEX_HULL: impl::rayHull( ray, *b, one ); break;
 		}
+		if ( !one.hit ) continue;
+		// (what is in the opening too is there for it)
+		if ( in && b->portal != in->self.id && impl::portalCarved( in->self, ray.origin + ray.direction * one.contact.penetration ) ) continue;
+		rayHit = one;
+	}
+	// (the lining's bodies kept until the next ray of this thread: what it met is one of them, of no object)
+	if ( in ) {
+		static thread_local pod::PhysicsBody lining[impl::PORTAL_LINING];
+		static thread_local pod::Transform<> transforms[impl::PORTAL_LINING];
+		impl::portalLining( in->self, lining, transforms );
+		for ( auto& wall : lining ) if ( wall.collider.category & mask ) impl::rayObb( ray, wall, rayHit );
 	}
 	
-	if ( limen::physics::settings.debugDraw.rays ) impl::drawRay( ray, rayHit );
-
 	return rayHit;
+	}
+	// the open portal a caster is in, NULL none
+	const impl::OpenPortal* inOf( const limen::stl::vector<impl::OpenPortal>& open, const pod::PhysicsBody* body ) {
+		if ( !body || !body->portal ) return NULL;
+		for ( const auto& portal : open ) if ( portal.self.id == body->portal ) return &portal;
+		return NULL;
+	}
+}
+pod::RayQuery limen::physics::rayCast( const pod::Ray& ray, const limen::physics::World& world, const pod::PhysicsBody* body, float maxDistance, uint32_t mask ) {
+	limen::stl::vector<impl::OpenPortal> open;
+	if ( world.portals.count.load() ) impl::openPortals( world, open );
+	const auto* in = ::inOf( open, body );
+	auto rayHit = ::cast( ray, world, body, maxDistance, mask, in );
+	// from behind the opening its caster is in, within it: what is past its partner, brought back (as its contacts meet it: a floor out of a lower
+	// partner is a step up in the way through); only what is in front of the partner, where this side's tunnel is
+	if ( in && in->leads ) {
+		const auto& p = in->self;
+		const auto local = limen::quaternion::rotate( limen::quaternion::inverse( p.orientation ), ray.origin - p.position );
+		if ( local.z < 0.0f && std::fabs( local.x ) < p.half.x && std::fabs( local.y ) < p.half.y ) {
+			const auto& t = in->through;
+			pod::Ray far;
+			far.origin = t.position + limen::quaternion::rotate( t.orientation, ray.origin );
+			far.direction = limen::quaternion::rotate( t.orientation, ray.direction );
+			auto there = ::cast( far, world, body, std::min( maxDistance, rayHit.contact.penetration ), mask );
+			const auto out = limen::quaternion::rotate( in->partner.orientation, pod::Vector3f{ 0, 0, 1 } );
+			const auto at = far.origin + far.direction * there.contact.penetration;
+			if ( there.hit && there.contact.penetration < rayHit.contact.penetration && limen::vector::dot( at - in->partner.position, out ) > 0.01f ) {
+				there.contact.point = ray.origin + ray.direction * there.contact.penetration;
+				there.contact.normal = limen::quaternion::rotate( limen::quaternion::inverse( t.orientation ), there.contact.normal );
+				rayHit = there;
+			}
+		}
+	}
+	// into an opening before what it meets: what is behind it is not there, nothing is met (rayCastThrough goes on out of its partner)
+	if ( !open.empty() ) {
+		float at = 0.0f;
+		if ( impl::portalEntered( open, ray, std::min( maxDistance, rayHit.contact.penetration + 1.0e-3f ), at ) ) {
+			rayHit = {};
+			rayHit.invoker = body;
+			rayHit.contact.penetration = maxDistance;
+		}
+	}
+	if ( limen::physics::settings.debugDraw.rays ) impl::drawRay( ray, rayHit );
+	return rayHit;
+}
+pod::RayQuery limen::physics::rayCastThrough( const pod::Ray& ray, const limen::physics::World& world, const pod::PhysicsBody* body, float maxDistance, uint32_t mask, pod::Ray* last, uint32_t passes ) {
+	limen::stl::vector<impl::OpenPortal> open;
+	impl::openPortals( world, open );
+	pod::Ray segment = ray;
+	float travelled = 0.0f;
+	for ( uint32_t passed = 0; ; ++passed ) {
+		auto rayHit = ::cast( segment, world, body, maxDistance - travelled, mask, passed ? NULL : ::inOf( open, body ) );
+		float at = 0.0f;
+		const auto* portal = open.empty() ? NULL : impl::portalEntered( open, segment, std::min( maxDistance - travelled, rayHit.contact.penetration + 1.0e-3f ), at );
+		if ( !portal || passed >= passes ) {
+			// (past as many as it may pass: nothing met, as a ray that stops at one)
+			if ( portal ) { rayHit = {}; rayHit.invoker = body; rayHit.contact.penetration = maxDistance - travelled; }
+			if ( limen::physics::settings.debugDraw.rays ) impl::drawRay( segment, rayHit );
+			if ( rayHit.hit ) rayHit.contact.point = segment.origin + segment.direction * rayHit.contact.penetration;
+			rayHit.contact.penetration += travelled;
+			if ( last ) *last = segment;
+			return rayHit;
+		}
+		if ( limen::physics::settings.debugDraw.rays ) { pod::RayQuery shown; shown.contact.penetration = at; impl::drawRay( segment, shown ); }
+		// on out of its partner, a hair in front of it
+		const auto& t = portal->through;
+		const auto out = limen::quaternion::rotate( portal->partner.orientation, pod::Vector3f{ 0, 0, 1 } );
+		segment.origin = t.position + limen::quaternion::rotate( t.orientation, segment.origin + segment.direction * at ) + out * 1.0e-3f;
+		segment.direction = limen::quaternion::rotate( t.orientation, segment.direction );
+		travelled += at;
+	}
 }
 
 float limen::physics::occlusion( const pod::Vector3f& to, const pod::Vector3f& from ) {

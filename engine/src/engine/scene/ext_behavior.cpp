@@ -1,3 +1,5 @@
+#include <limen/engine/portal/views.h>
+#include <limen/utils/renderer/scene.h>
 #include <limen/engine/property/entity.h>
 #include <limen/engine/description/description.h>
 #include <limen/engine/scene/view.h>
@@ -657,6 +659,35 @@ namespace {
 			eyes.sky[i] = limen::camera::view( camera, i + 2 < limen::camera::maxViews ? i + 2 : i ); // sky camera views follow the eyes'
 		}
 		eyes.position = limen::camera::eye( camera, 0 );
+		// portals: an eye past the opening its body is in sees from where it goes; what it sees through them is drawn after what it sees
+		{
+			auto& controller = this->getController();
+			const uint32_t in = controller.hasComponent<pod::PhysicsBody>() ? controller.getComponent<pod::PhysicsBody>().portal : 0;
+			pod::Matrix4f back;
+			pod::Vector3f moved;
+			// the 3D sky's camera: where it is and its scale (its room is seen from it as the eye is from the world's origin, over its scale)
+			pod::Vector4f sky = {};
+			if ( auto* entity = limen::SkyCameraBehavior::of( *this ) ) {
+				const auto at = entity->getComponent<pod::Transform<>>().position; // (as limen::Scene::getCamera places its camera)
+				sky = { at.x, at.y, at.z, std::max( entity->getComponent<limen::SkyCameraBehavior::State>().scale, 0.001f ) };
+			}
+			if ( limen::portal::through( eyes.position, in, back, moved ) ) {
+				for ( auto i = 0; i < 2; ++i ) {
+					eyes.eyes[i].view = eyes.eyes[i].view * back;
+					// (the sky's room as the eye sees it from where it went: its view turned so, from its sky camera)
+					if ( sky.w <= 0.0f ) continue;
+					auto& view = eyes.sky[i];
+					view = eyes.eyes[i].view;
+					const auto eye = limen::matrix::inverse( view );
+					const pod::Vector3f at = pod::Vector3f{ sky.x, sky.y, sky.z } + pod::Vector3f{ eye(0,3), eye(1,3), eye(2,3) } / sky.w;
+					for ( int r = 0; r < 3; ++r ) view(r,3) = -( view(r,0) * at.x + view(r,1) * at.y + view(r,2) * at.z );
+				}
+				eyes.position = moved;
+			}
+			auto portals = limen::portal::views( eyes.eyes[0].view, eyes.eyes[0].projection, eyes.position );
+			portals.sky = sky;
+			limen::renderer::setPortals( id, portals );
+		}
 
 		// accumulation restarts when the view moves; the backend's too, in setCamera
 		static limen::stl::unordered_map<size_t, pod::Matrix4f> lastViews;

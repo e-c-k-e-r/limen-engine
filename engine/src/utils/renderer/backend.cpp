@@ -54,3 +54,18 @@ bool limen::renderer::registerBackend( const Backend& table ) {
 	if ( !limen::renderer::backend ) limen::renderer::backend = &table;
 	return true;
 }
+
+void limen::renderer::cornersOf( const WorldSprite& sprite, const pod::Matrix4f& view, pod::Vector3f out[4] ) {
+	if ( sprite.facing == WorldSprite::FIXED ) { for ( int k = 0; k < 4; ++k ) out[k] = sprite.corners[k]; return; }
+	// the view's rows are its eye's axes in the world; its eye is where they take the world's origin from, turned back
+	const pod::Vector3f right = { view(0,0), view(0,1), view(0,2) }, up = { view(1,0), view(1,1), view(1,2) }, back = { view(2,0), view(2,1), view(2,2) };
+	pod::Vector3f x = right, y = up;
+	if ( sprite.facing == WorldSprite::AXIS ) {
+		const pod::Vector3f eye = ( right * view(0,3) + up * view(1,3) + back * view(2,3) ) * -1.0f;
+		const pod::Vector3f across = limen::vector::cross( sprite.axis, eye - sprite.at );
+		const float length = limen::vector::norm( across );
+		// (seen along it: nothing to see)
+		x = length > 1.0e-6f ? across / length : pod::Vector3f{}; y = sprite.axis;
+	}
+	for ( int k = 0; k < 4; ++k ) out[k] = sprite.at + x * sprite.corners[k].x + y * sprite.corners[k].y;
+}

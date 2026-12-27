@@ -96,6 +96,13 @@ namespace binds {
 			return sol::stack::pop<sol::table>( L );
 		}
 
+		// where it is to be held from an eye: through the portals the eye looks through when it went through them
+		std::tuple<pod::Vector3f, pod::Quaternion<>> heldThrough( pod::PhysicsBody& self, const pod::Vector3f& eye, const pod::Vector3f& want, const pod::Quaternion<>& turn ) {
+			pod::Vector3f at = want;
+			pod::Quaternion<> turned = turn;
+			limen::physics::heldThrough( self, eye, at, turned );
+			return std::make_tuple( at, turned );
+		}
 		std::tuple<limen::Object*, float> rayCast( pod::PhysicsBody& self, const pod::Vector3f& center, const pod::Vector3f& direction, sol::optional<uint32_t> mask ) {
 			pod::RayQuery query = limen::physics::rayCast( pod::Ray{center, limen::vector::normalize( direction )}, self, limen::vector::norm( direction ), mask.value_or(pod::Collider::MASK_PHYSICAL) );
 			limen::Object* object = query.hit ? query.body->object : NULL;
@@ -292,6 +299,7 @@ namespace {
 				.global( "Ray", &construct<&binds::make::ray, &binds::make::rayCopy, &binds::make::rayOf> )
 				.done();
 			Class<pod::PhysicsBody>( L, "PhysicsBody" )
+				.field<&pod::PhysicsBody::portal>( "portal" ).field<&pod::PhysicsBody::portalPasses>( "portalPasses" ) // (the opening it is in; the portals it passed)
 				.method<&binds::body::initialized>( "initialized" )
 				.method<&binds::body::getObject>( "getObject" )
 				.method<&binds::body::getCollider>( "getCollider" )
@@ -318,6 +326,7 @@ namespace {
 				.method<&binds::body::setGravity>( "setGravity" )
 				.method<&binds::body::enableGravity>( "enableGravity" )
 				.method<&binds::body::rayCast>( "rayCast" )
+				.method<&binds::body::heldThrough>( "heldThrough" )
 				.method<&binds::body::getMass>( "getMass" )
 				.method<&binds::body::freeze>( "freeze" )
 				.method<&binds::body::frozen>( "frozen" )

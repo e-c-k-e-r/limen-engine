@@ -1463,6 +1463,7 @@ namespace {
 		.setScene = ext::vulkan::setScene,
 		.setPost = ext::vulkan::setPost,
 		.setGI = ext::vulkan::setGI,
+		.setPortals = ext::vulkan::setPortals,
 		.createScene = ext::vulkan::createScene,
 		.destroyScene = ext::vulkan::destroyScene,
 		.uploadArray = ext::vulkan::uploadArray,

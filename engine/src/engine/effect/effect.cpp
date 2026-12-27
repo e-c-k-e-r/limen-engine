@@ -125,7 +125,6 @@ void limen::effect::draw( float dt ) {
 	auto& camera = scene.getCamera( scene.getController() );
 	const auto view = limen::camera::view( camera ), projection = limen::camera::projection( camera );
 	const auto eye = limen::transform::flatten( camera.transform );
-	const auto eyeAxes = limen::transform::axes( eye );
 	limen::stl::vector<limen::renderer::WorldSprite> sprites;
 	sprites.reserve( ::shown.size() + ::held.size() );
 	// those held: where their entities are, their frames round and round; one whose entity is gone, gone; a glow over all while its middle is seen
@@ -189,31 +188,24 @@ void limen::effect::draw( float dt ) {
 		sprite.blend = (limen::renderer::WorldSprite::Blend) s.sprite.blend;
 		sprite.depth = s.sprite.depth;
 		sprite.view = s.sprite.view;
-		pod::Vector3f right, up;
 		if ( s.streak ) {
-			// along it, as wide as it is, its face to the eye
+			// along it, as wide as it is, its face to the eye (each eye's: the renderer's)
 			const pod::Vector3f along = s.to - s.sprite.at;
-			const pod::Vector3f mid = ( s.sprite.at + s.to ) * 0.5f;
-			pod::Vector3f across = limen::vector::cross( along, eye.position - mid );
-			const float length = limen::vector::norm( across );
+			const float length = limen::vector::norm( along );
 			if ( length < 1.0e-6f ) continue;
-			across = across / length * ( s.sprite.size * 0.5f );
-			sprite.corners[0] = s.sprite.at - across; sprite.corners[1] = s.to - across; sprite.corners[2] = s.to + across; sprite.corners[3] = s.sprite.at + across;
+			const float x = s.sprite.size * 0.5f, y = length * 0.5f;
+			sprite.facing = limen::renderer::WorldSprite::AXIS;
+			sprite.at = ( s.sprite.at + s.to ) * 0.5f;
+			sprite.axis = along / length;
+			sprite.corners[0] = { -x, -y, 0 }; sprite.corners[1] = { -x, y, 0 }; sprite.corners[2] = { x, y, 0 }; sprite.corners[3] = { x, -y, 0 };
 			sprites.emplace_back( sprite );
 			continue;
 		}
 		float across = s.sprite.size > 0.0f ? s.sprite.size : picture->width * s.sprite.texel;
 		if ( s.sprite.grow > 0.0f && !kept ) across += ( s.sprite.grow - across ) * t; // (a ring as it spreads)
 		const float half = across * 0.5f;
-		pod::Vector3f at = s.sprite.at;
-		if ( limen::vector::dot( s.sprite.normal, s.sprite.normal ) > 0.0f ) {
-			// on its surface: any axis across its normal, turned by its roll, a little off it
-			const pod::Vector3f n = limen::vector::normalize( s.sprite.normal );
-			const pod::Vector3f helper = std::abs( n.y ) < 0.9f ? pod::Vector3f{ 0, 1, 0 } : pod::Vector3f{ 1, 0, 0 };
-			right = limen::vector::normalize( limen::vector::cross( helper, n ) );
-			up = limen::vector::cross( n, right );
-			at = at + n * 0.004f;
-		} else { right = eyeAxes.right; up = eyeAxes.up; }
+		// its corners about its middle, along its right and up, turned by its roll
+		pod::Vector3f right = { 1, 0, 0 }, up = { 0, 1, 0 };
 		if ( s.sprite.roll != 0.0f ) {
 			const float c = std::cos( s.sprite.roll ), r = std::sin( s.sprite.roll );
 			const pod::Vector3f turned = right * c + up * r;
@@ -221,7 +213,20 @@ void limen::effect::draw( float dt ) {
 			right = turned;
 		}
 		right = right * ( half * picture->aspect ); up = up * half;
-		sprite.corners[0] = at - right - up; sprite.corners[1] = at - right + up; sprite.corners[2] = at + right + up; sprite.corners[3] = at + right - up;
+		const pod::Vector3f corners[4] = { right * -1.0f - up, up - right, right + up, right - up };
+		sprite.at = s.sprite.at;
+		if ( limen::vector::dot( s.sprite.normal, s.sprite.normal ) > 0.0f ) {
+			// on its surface: any axis across its normal, a little off it
+			const pod::Vector3f n = limen::vector::normalize( s.sprite.normal );
+			const pod::Vector3f helper = std::abs( n.y ) < 0.9f ? pod::Vector3f{ 0, 1, 0 } : pod::Vector3f{ 1, 0, 0 };
+			const pod::Vector3f x = limen::vector::normalize( limen::vector::cross( helper, n ) ), y = limen::vector::cross( n, x );
+			const pod::Vector3f at = s.sprite.at + n * 0.004f;
+			for ( int k = 0; k < 4; ++k ) sprite.corners[k] = at + x * corners[k].x + y * corners[k].y;
+		} else {
+			// to the eye (each eye's: the renderer's)
+			sprite.facing = limen::renderer::WorldSprite::EYE;
+			for ( int k = 0; k < 4; ++k ) sprite.corners[k] = corners[k];
+		}
 		sprites.emplace_back( sprite );
 	}
 	limen::renderer::worldSprites( limen::renderer::WorldSprites{ sprites, view, projection } );

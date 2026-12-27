@@ -65,8 +65,10 @@ namespace pod {
 		int32_t indexBlendNormal = -1;
 		int32_t maskBlend = Mask::NONE;
 		// UNLIT: takes no light (Source's UnlitGeneric, Dark's unlit and wholly self-lit): shows its colour, an emissive one its glow
+		// NO_PORTAL: no portal is put on it (Source's SURF_NOPORTAL faces, Portal's black walls, and its models): limen::portal::takes
 		struct Flags {
 			static constexpr int32_t UNLIT = 1;
+			static constexpr int32_t NO_PORTAL = 2;
 		};
 		int32_t flags = 0;
 	};

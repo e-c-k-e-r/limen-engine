@@ -176,7 +176,9 @@ ent:bind( "tick", function( self )
 		local centre = centreOf( physics )
 		local target = holdPoint( holder, eye, physics )
 		local want = eye.orientation:multiply( held.turn )
-		physics:driveTo( target - want:rotate( held.inside ), want, 0, 1000 * UNIT, math.rad( 3600 ) )
+		local origin
+		origin, want = physics:heldThrough( eye.position, target - want:rotate( held.inside ), want ) -- (gone through a portal the eye looks through: held past it)
+		physics:driveTo( origin, want, 0, 1000 * UNIT, math.rad( 3600 ) )
 		local dt = math.max( time.delta(), 1 / 240 )
 		-- held back too long (a wall, something heavy) it is let go: after a second, its distance from its place filtered over time past 0.305 m (12 u)
 		if t - held.since > 1 then

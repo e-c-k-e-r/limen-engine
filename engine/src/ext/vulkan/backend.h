@@ -43,6 +43,7 @@ namespace ext {
 		void LIMEN_API setScene( limen::renderer::ViewId, limen::renderer::SceneId );
 		bool LIMEN_API setPost( limen::renderer::ViewId, const limen::stl::string& pass, bool enabled, const limen::renderer::PostParams& values );
 		void LIMEN_API setGI( limen::renderer::ViewId, const limen::renderer::ViewGI& );
+		void LIMEN_API setPortals( limen::renderer::ViewId, const limen::renderer::ViewPortals& );
 		bool LIMEN_API viewImageCounts( limen::renderer::ViewId, uint32_t& flat, uint32_t& cube ); // (its scene's images: what its table has before the shadow maps)
 
 		limen::renderer::SceneId LIMEN_API createScene();
@@ -76,6 +77,7 @@ namespace ext {
 		void LIMEN_API updateDraws( limen::renderer::DrawableId, const pod::DrawCommand* commands, size_t count );
 		bool LIMEN_API addressesOf( limen::renderer::DrawableId, pod::Instance::Addresses& );
 		void LIMEN_API drawableGraphics( limen::stl::vector<ext::vulkan::Graphic*>&, bool initialized = true, limen::renderer::SceneId scene = 0 ); // (what the render modes record, with the entities' own graphics; of one scene, or all)
+		ext::vulkan::Graphic* LIMEN_API drawableGraphic( limen::renderer::DrawableId ); // one drawable's (NULL: none of that id)
 		void LIMEN_API tickDrawables( bool all = false ); // rebinds to reallocated arrays, destroys the ones given up a while ago (all: every one, at the end)
 		Graphics* LIMEN_API immediatesOf( limen::renderer::SceneId scene ); // the world text's and the debug's graphics of a scene (created on first ask), NULL: no scene
 		void LIMEN_API immediateGraphics( limen::stl::vector<ext::vulkan::Graphic*>&, bool initialized = true ); // (what the render modes record, with the drawables)

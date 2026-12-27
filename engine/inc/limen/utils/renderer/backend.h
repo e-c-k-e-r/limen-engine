@@ -128,9 +128,14 @@ namespace limen {
 			const pod::Matrix4f& projection;
 		};
 
-		// pictures in the world, a frame's worth (limen::effect: explosions, decals, tracers): quads of a texture in the forward pass, corners in the world
+		// pictures in the world, a frame's worth (limen::effect: explosions, decals, tracers): quads of a texture in the forward pass, turned as each eye
+		// that draws them sees them (a portal's too)
 		struct LIMEN_API WorldSprite {
-			pod::Vector3f corners[4]; // its quad's, in order round it
+			// its quad's corners, in order round it: in the world (FIXED: a decal's); from `at`, along the eye's right and up (EYE: x, y); from `at`,
+			// along `axis` and across it as the eye sees it (AXIS: y along, x across: a tracer's)
+			pod::Vector3f corners[4];
+			enum Facing : uint8_t { FIXED, EYE, AXIS } facing = FIXED;
+			pod::Vector3f at = {}, axis = {};
 			pod::Vector4f uv = { 0, 0, 1, 1 }; // its texture's: top left, bottom right
 			pod::Vector4f color = { 1, 1, 1, 1 };
 			TextureId texture = 0;
@@ -143,6 +148,8 @@ namespace limen {
 			const pod::Matrix4f& view; // the eye's
 			const pod::Matrix4f& projection;
 		};
+		// its corners in the world as an eye (its view) sees it (a backend that turns them itself: the vertex shader's way)
+		void LIMEN_API cornersOf( const WorldSprite&, const pod::Matrix4f& view, pod::Vector3f out[4] );
 
 		// debug lines and labels in the world, a frame's worth (limen::debug: the physics' shapes, drawLine, drawText)
 		struct LIMEN_API DebugVertex {
@@ -262,11 +269,43 @@ namespace limen {
 			bool fieldIdle = false;
 			uint32_t lightEpoch = 0; // what the lights' masks were computed for, 0: none
 		};
+		// what the eye sees through portals (limen::portal::views, each frame before setCamera): the scene again from other eyes, each kept to where its opening
+		// is seen; laid out as the shaders read it (PORTALS). A view is seen through an opening in its parent's world (0: the camera's; else 1 + the view's)
+		struct LIMEN_API PortalView {
+			pod::Matrix4f view; // its eye's: the parent's carried through
+			pod::Matrix4f back; // its world into its parent's
+			pod::Matrix4f previous; // last frame's projection * view (what moved, for motion)
+			pod::Vector4f eye = {}; // where its eye is; w: its parent
+			pod::Vector4f parentEye = {}; // where its parent's is
+			// the opening it is seen through, in the parent's world: its middle, its half width and half height along its right and up, the way it faces
+			pod::Vector4f centre = {}, right = {}, up = {}, normal = {};
+			pod::Vector4f color = {}; // its opening's rim (w: how strong; none: none)
+		};
+		// what is halfway through a portal drawn again where it comes out (its object turned through, kept to what is past the partner): the engine gives its
+		// ObjectId (limen::renderer::setPortals makes it its row)
+		struct LIMEN_API PortalGhost {
+			pod::Matrix4f through; // the pair's: the opening's world into the partner's
+			pod::Vector4f centre = {}, right = {}, up = {}, normal = {}; // the opening it is in (as PortalView's)
+			pod::Vector4f exit = {}; // the partner's plane: the way it faces, and how far that way it is from the origin
+			uint32_t object = 0;
+			// what draws it, its mesh's (setPortals'): the backend draws that alone again for it, not the scene (the shaders read the object alone)
+			uint32_t drawable = 0;
+			uint32_t pad[2] = {};
+		};
+		struct LIMEN_API ViewPortals {
+			static constexpr uint32_t MAX = 8, GHOSTS = 8;
+			uint32_t count = 0, ghosts = 0, pad[2] = {};
+			pod::Vector4f eye = {}; // the camera's
+			pod::Vector4f sky = {}; // the 3D sky's camera (Source's sky_camera): where it is, and its scale (w; 0: none), each view's sky room seen from it as the view's eye is from the world's origin
+			PortalView views[MAX];
+			PortalGhost ghost[GHOSTS];
+		};
 		// a scene's arrays, laid out as the shaders read them (pod::Camera::Viewports, pod::DrawCommand, pod::Instance, pod::Material, pod::Texture, pod::Light, ...): the camera's is written by the view that draws it
 		enum class SceneArray : uint8_t {
 			CAMERA, TIME, DRAW_COMMANDS, INSTANCES, ADDRESSES, LOD_METADATA, JOINTS, JOINTS_PREVIOUS, OBJECTS, MATERIALS, TEXTURES, LIGHTS,
 			// the static GI's (limen::gi: its bricks, their pages, radiance, lattice, surface, cascades, the lights' masks, what moves) and the path tracer's emitters
 			GI_PAGES, GI_VOXELS, GI_RADIANCE, GI_LATTICE, GI_SURFACE, GI_CASCADES, GI_LIGHT_MASK, GI_DYN_DRAWS, GI_DYNAMIC, GI_DYN_RADIANCE, PT_EMITTERS,
+			PORTALS, // (ViewPortals: written by the view that draws it, as its camera)
 			COUNT,
 		};
 		struct LIMEN_API ByteRange {
@@ -360,6 +399,7 @@ namespace limen {
 			void (*setScene)( ViewId, SceneId ) = NULL; // what it draws
 			bool (*setPost)( ViewId, const limen::stl::string& pass, bool enabled, const PostParams& values ) = NULL; // false: the view has no such pass
 			void (*setGI)( ViewId, const ViewGI& ) = NULL; // each frame, before setCamera
+			void (*setPortals)( ViewId, const ViewPortals& ) = NULL; // each frame, before setCamera; none: what portals lead to is not seen
 
 			// scenes
 			SceneId (*createScene)() = NULL;

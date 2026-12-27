@@ -62,6 +62,8 @@ namespace limen {
 			// a kick (a weapon's: Source's ViewPunch), degrees up, right, rolled: a damped spring of the camera's turn back to none (DecayPunchAngle)
 			struct { pod::Vector3f angle = {}, velocity = {}; } punch;
 			pod::Quaternion<> applied = { 0, 0, 0, 1 }; // the kick and the roll put on its pitch last tick
+			// the roll a portal left it (radians), eased back to level at a rate (degrees/s) that grows to Portal 1's (FixTeleportationRoll)
+			struct { float roll = 0.0f, rate = 0.0f; } portal;
 
 			// its look in a record (a save's player): its camera's turn about the body, and how far it is turned
 			void pack( limen::Object&, limen::record::Writer& );

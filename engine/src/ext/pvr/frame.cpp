@@ -1449,9 +1449,11 @@ void ext::pvr::encodeWorld( State& s, const View* view, Frame& frame ) {
 			c.w = std::clamp( c.w, 0.0f, 1.0f );
 			const uint32_t argb = ::argbOf( c );
 			const auto& uv = sprite.uv;
+			pod::Vector3f at[4];
+			limen::renderer::cornersOf( sprite, sprites.view, at );
 			const Corner corners[4] = {
-				{ sprite.corners[0], { uv.x, uv.w }, argb }, { sprite.corners[1], { uv.x, uv.y }, argb },
-				{ sprite.corners[2], { uv.z, uv.y }, argb }, { sprite.corners[3], { uv.z, uv.w }, argb },
+				{ at[0], { uv.x, uv.w }, argb }, { at[1], { uv.x, uv.y }, argb },
+				{ at[2], { uv.z, uv.y }, argb }, { at[3], { uv.z, uv.w }, argb },
 			};
 			for ( int p = 0; p < passes; ++p ) s.counts.vertices += ::quad( out, pass, clip, corners, screen );
 		}
@@ -1521,7 +1523,8 @@ void ext::pvr::encodeWorld( State& s, const View* view, Frame& frame ) {
 	}
 }
 
-void ext::pvr::encode( State& s, const View& view, Frame& frame ) {
+void ext::pvr::encode( State& s, const View& view, Frame& frame, const pod::Matrix4f* through ) {
+	const bool secondary = through != NULL; // (a portal view's: the frame's shadows and kept counts are the camera's)
 	auto* scene = s.scenes.get( view.scene );
 	if ( !scene || view.camera.count == 0 ) return;
 
@@ -1548,7 +1551,7 @@ void ext::pvr::encode( State& s, const View& view, Frame& frame ) {
 	if ( distant ) ::distanced( view.settings.fog.distanceColor, distance, frame.fog );
 	const float fogScale = frame.fog.scale();
 	const auto lightingMode = view.lightingMode();
-	const auto shadowsMode = view.shadowsMode();
+	const auto shadowsMode = secondary ? ext::pvr::settings::Shadows::OFF : view.shadowsMode();
 	// shadow volumes: what moves (not lightmapped, not too big) casts its bounds away from the light casting shadows that gives it the most, and what is in
 	// them (but the casters themselves, which their own would darken) is drawn darker; every mode's light is one that casts them (pod::Light::CASTS)
 	using S = ext::pvr::settings::Shadows;
@@ -1570,8 +1573,10 @@ void ext::pvr::encode( State& s, const View& view, Frame& frame ) {
 	static limen::stl::vector<pod::Vector4f> shadowed; // (each caster's square in the map: s, t from, s, t to)
 	shadowed.clear();
 	auto& shadowMap = s.shadowMap;
-	shadowMap.drawn = false;
-	shadowMap.frame.clear();
+	if ( !secondary ) {
+		shadowMap.drawn = false;
+		shadowMap.frame.clear();
+	}
 	bool projecting = shadowsMode == S::PROJECTED && lighted && ::shadowMapTexture( s, MAP_SIDE );
 	if ( projecting ) {
 		projecting = ::projectionOf( projection, lights, lightCount, ahead, MAP_SIZE, MAP_SIDE ) >= 0;
@@ -1585,9 +1590,10 @@ void ext::pvr::encode( State& s, const View& view, Frame& frame ) {
 	// shadow maps: this frame's casters drawn into one (a texel MAP_SIZE / DEPTH_SIDE across), the one before read by the vertices its light lights, less what is
 	// in front of them by two texels (the silhouettes are simplified)
 	const bool mapping = shadowsMode == S::MAPS && lighted;
-	DepthMap& making = depthMaps[drawingMap];
-	const DepthMap& reading = depthMaps[drawingMap ^ 1];
-	drawingMap ^= 1;
+	static DepthMap none; // (a portal view's: none made, none read)
+	DepthMap& making = secondary ? none : depthMaps[drawingMap];
+	const DepthMap& reading = secondary ? none : depthMaps[drawingMap ^ 1];
+	if ( !secondary ) drawingMap ^= 1;
 	making.valid = false;
 	if ( mapping ) ::beginMap( s, *scene, view.scene, making, lights, lightCount, ahead );
 	const bool shadowRead = mapping && reading.valid;
@@ -1634,12 +1640,13 @@ void ext::pvr::encode( State& s, const View& view, Frame& frame ) {
 	} );
 	static limen::stl::vector<pod::Vector3f> skinned, skinnedNormals; // (the renderer's thread's)
 	static uint32_t encoded = 0, staggered = 0; // (frames encoded; skinned models kept anew)
-	++encoded;
+	if ( !secondary ) ++encoded;
 	static limen::mesh::Lighting lighting;
 	::litVertices = 0;
 
 	s.drawables.each( [&]( uint32_t drawable, Drawable& d ) {
 		if ( d.scene != view.scene || d.state.cull == limen::renderer::Cull::BOTH ) return;
+		if ( secondary && d.state.view > 0.0f ) return; // (a portal's eye holds no gun)
 		auto* held = s.meshes.get( d.mesh );
 		if ( !held || !held->mesh || held->mesh->indirect.count == 0 ) return;
 		const limen::Mesh& mesh = *held->mesh;
@@ -1653,6 +1660,7 @@ void ext::pvr::encode( State& s, const View& view, Frame& frame ) {
 			for ( int r = 0; r < 4; ++r ) { lens(r,0) *= k; lens(r,1) *= k; }
 			if ( lens(2,2) == 1.0f ) lens(2,3) = -2.0f * 0.01f; // (an infinite one's near, 1 cm)
 		}
+		if ( secondary && !d.state.sky ) lens = *through;
 		const pod::Matrix4f viewProjection = limen::matrix::multiply( lens, d.state.sky ? view.camera.sky[0] : eye.view );
 		const Cull cull = ::cullOf( d.state );
 		const bool fogged = ( underwater || distant ) && !d.state.sky, hued = underwater && !d.state.sky; // (by the table; in the water's hue)
@@ -2119,11 +2127,131 @@ void ext::pvr::encode( State& s, const View& view, Frame& frame ) {
 	} );
 	s.counts.lit = ::litVertices;
 	// the map's white edge, over its casters (drawn whenever a caster is in it: what is under it was drawn again reading it)
+	if ( secondary ) return;
 	shadowMap.drawn = projecting && !shadowed.empty();
 	if ( shadowMap.drawn ) {
 		const float side = (float) MAP_SIDE;
 		::flatRectangle( shadowMap.frame, 0, 0, side, 1, 0xFFFFFFFF ); ::flatRectangle( shadowMap.frame, 0, side - 1, side, side, 0xFFFFFFFF );
 		::flatRectangle( shadowMap.frame, 0, 0, 1, side, 0xFFFFFFFF ); ::flatRectangle( shadowMap.frame, side - 1, 0, side, side, 0xFFFFFFFF );
+	}
+}
+
+// portals: each first-level view (settings::portals of them) drawn as a frame of its own into its texture, what the camera would see of it within its
+// opening's box on the screen; the opening drawn in the camera's frame with it, a texel where the camera sees that place of the screen (no stencil here)
+namespace {
+	using namespace ext::pvr;
+	bool portalTexture( State& s, State::Portal& portal, uint32_t side ) {
+		if ( portal.memory != vram::NONE && portal.layout.width == side ) return true;
+		if ( portal.memory != vram::NONE ) { s.retired.push_back( { portal.memory } ); portal.memory = vram::NONE; }
+		portal.memory = vram::allocate( side * side * 2 );
+		if ( portal.memory == vram::NONE ) return false;
+		portal.layout = { portal.memory, (uint16_t) side, (uint16_t) side, Pixel::RGB565, false };
+		return true;
+	}
+}
+void ext::pvr::encodePortals( State& s, const View& view, Frame& frame ) {
+	for ( auto& portal : s.portals ) portal.drawn = false;
+	const auto& portals = view.portals;
+	const uint32_t most = std::min<uint32_t>( ext::pvr::settings::portals, State::PORTALS );
+	if ( view.camera.count == 0 || portals.count == 0 || most == 0 ) return;
+	uint32_t side = 32;
+	while ( side < std::min<uint32_t>( ext::pvr::settings::portalSide, 1024 ) ) side <<= 1; // (a power of two)
+	const auto& eye = view.camera.eyes[0];
+	const pod::Matrix4f clip = limen::matrix::multiply( eye.projection, eye.view );
+	const Screen screen{ frame.width * 0.5f, frame.height * 0.5f };
+	constexpr uint32_t SIDES = 32, RINGS = 4;
+	constexpr float SKIN = 0.01f; // (portals.slangh's PORTAL_SKIN: in front of what it is on)
+	uint32_t used = 0;
+	for ( uint32_t k = 0; k < std::min( portals.count, limen::renderer::ViewPortals::MAX ) && used < most; ++k ) {
+		const auto& v = portals.views[k];
+		if ( v.eye.w != 0.0f ) continue; // (the camera's own: one deep)
+		const pod::Vector3f centre = { v.centre.x, v.centre.y, v.centre.z }, right = { v.right.x, v.right.y, v.right.z }, up = { v.up.x, v.up.y, v.up.z }, normal = { v.normal.x, v.normal.y, v.normal.z };
+		// its opening's box on the screen (all of it when the eye is at its plane), a texel's margin round it
+		float x0 = 1, y0 = 1, x1 = -1, y1 = -1;
+		bool near = false;
+		for ( uint32_t i = 0; i < SIDES; ++i ) {
+			const float a = 6.2831853f * (float) i / (float) SIDES;
+			const pod::Vector4f c = ::clipOf( clip, centre + right * std::cos( a ) + up * std::sin( a ) );
+			if ( c.w <= 1.0e-3f ) { near = true; break; }
+			x0 = std::min( x0, c.x / c.w ); x1 = std::max( x1, c.x / c.w ); y0 = std::min( y0, c.y / c.w ); y1 = std::max( y1, c.y / c.w );
+		}
+		if ( near ) { x0 = y0 = -1; x1 = y1 = 1; }
+		const float margin = 2.0f / (float) side;
+		x0 = std::max( -1.0f, x0 - margin ); y0 = std::max( -1.0f, y0 - margin ); x1 = std::min( 1.0f, x1 + margin ); y1 = std::min( 1.0f, y1 + margin );
+		if ( x0 >= x1 || y0 >= y1 ) continue; // (off the screen)
+		auto& portal = s.portals[used];
+		if ( !::portalTexture( s, portal, side ) ) break;
+		// its eye: the camera's projection onto that box; its world's with the near plane where it comes out (what `back` takes behind the opening), in its eye
+		const float cx = ( x0 + x1 ) * 0.5f, cy = ( y0 + y1 ) * 0.5f, hx = ( x1 - x0 ) * 0.5f, hy = ( y1 - y0 ) * 0.5f;
+		pod::Matrix4f boxed = eye.projection;
+		for ( int c = 0; c < 4; ++c ) {
+			boxed(0,c) = ( eye.projection(0,c) - cx * eye.projection(3,c) ) / hx;
+			boxed(1,c) = ( eye.projection(1,c) - cy * eye.projection(3,c) ) / hy;
+		}
+		float plane[4];
+		for ( int c = 0; c < 3; ++c ) plane[c] = -( v.back(0,c) * normal.x + v.back(1,c) * normal.y + v.back(2,c) * normal.z );
+		plane[3] = normal.x * ( centre.x - v.back(0,3) ) + normal.y * ( centre.y - v.back(1,3) ) + normal.z * ( centre.z - v.back(2,3) );
+		const pod::Matrix4f toWorld = limen::matrix::inverse( v.view );
+		pod::Matrix4f cut = boxed;
+		for ( int c = 0; c < 4; ++c ) {
+			float seen = 0; // (the plane in its eye's space)
+			for ( int r = 0; r < 4; ++r ) seen += plane[r] * toWorld(r,c);
+		#if LIMEN_ENV_DREAMCAST
+			cut(2,c) = seen - boxed(3,c); // (inside: z + w)
+		#else
+			cut(2,c) = boxed(3,c) - seen; // (inside: w - z)
+		#endif
+		}
+		View through = view;
+		through.ownShadows = true; through.shadows = ext::pvr::settings::Shadows::OFF;
+		through.camera.count = 1;
+		through.camera.eyes[0].view = v.view;
+		through.camera.eyes[0].projection = boxed;
+		through.camera.position = { v.eye.x, v.eye.y, v.eye.z };
+		// (its sky camera: the sky's place and its eye's over the sky's scale, turned as its eye is)
+		through.camera.sky[0] = v.view;
+		if ( portals.sky.w > 0.0f ) {
+			const pod::Vector3f at = pod::Vector3f{ portals.sky.x, portals.sky.y, portals.sky.z } + pod::Vector3f{ v.eye.x, v.eye.y, v.eye.z } / portals.sky.w;
+			for ( int r = 0; r < 3; ++r ) through.camera.sky[0](r,3) = -( v.view(r,0) * at.x + v.view(r,1) * at.y + v.view(r,2) * at.z );
+		}
+		auto& f = portal.frame;
+		f.clear();
+		f.width = f.height = side;
+		f.background = frame.background;
+		f.punchThrough = frame.punchThrough;
+		ext::pvr::encode( s, through, f, &cut );
+		portal.drawn = true;
+		++used;
+
+		// the opening in the camera's frame: rings round its middle, each corner's texel where the camera sees it in the box (the texture's rows from the top)
+		HeaderDesc desc;
+		desc.list = List::OP; desc.depth = Depth::GEQUAL; desc.depthWrite = true;
+		desc.texture.enabled = true; desc.texture.layout = portal.layout; desc.texture.shading = Shading::REPLACE;
+		desc.texture.clampU = desc.texture.clampV = true;
+		Pass pass;
+		pass.header = compile( desc );
+		auto& out = frame.lists[(uint8_t) List::OP];
+		*out.grow( 1 ) = Parameter( pass.header );
+		++s.counts.headers;
+		const uint32_t corners = 1 + RINGS * SIDES;
+		::reserve( corners );
+		const pod::Vector3f middle = centre + normal * SKIN;
+		for ( uint32_t i = 0; i < corners; ++i ) {
+			const uint32_t ring = i == 0 ? 0 : 1 + ( i - 1 ) / SIDES, at = i == 0 ? 0 : ( i - 1 ) % SIDES;
+			const float a = 6.2831853f * (float) at / (float) SIDES, r = (float) ring / (float) RINGS;
+			const pod::Vector4f c = ::clipOf( clip, middle + ( right * std::cos( a ) + up * std::sin( a ) ) * r );
+			::make( transformed[i], extra[i], c.x, c.y, c.z, c.w, screen );
+			Vertex& m = *(Vertex*) &transformed[i];
+			const float w = c.w > 1.0e-6f ? c.w : 1.0e-6f;
+			m.u = ( ( c.x / w - cx ) / hx + 1.0f ) * 0.5f; m.v = ( 1.0f - ( c.y / w - cy ) / hy ) * 0.5f;
+			m.argb = 0xFFFFFFFF; m.oargb = 0;
+		}
+		const auto corner = []( uint32_t ring, uint32_t at ) { return ring == 0 ? 0u : 1 + ( ring - 1 ) * SIDES + at % SIDES; };
+		for ( uint32_t ring = 0; ring < RINGS; ++ring ) for ( uint32_t at = 0; at < SIDES; ++at ) {
+			const uint32_t a = corner( ring, at ), b = corner( ring, at + 1 ), c = corner( ring + 1, at + 1 ), d = corner( ring + 1, at );
+			if ( ring > 0 ) s.counts.vertices += ::triangle( out, pass, transformed.data(), extra.data(), a, c, b, screen );
+			s.counts.vertices += ::triangle( out, pass, transformed.data(), extra.data(), a, d, c, screen );
+		}
 	}
 }
 

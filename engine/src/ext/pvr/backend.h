@@ -119,6 +119,10 @@ namespace ext {
 			extern uint8_t bins[5];
 			extern uint32_t binOverflow;
 			extern bool tileCut; // (Dreamcast) a render target (the projected shadows' map) drawn through its own tiles, not the screen's
+			// (portals) how many of the views through portals the camera sees (the first level's, the first given) are drawn, each a frame of its own into a
+			// texture `portalSide` texels square before the frame that reads it: 0 none (their openings are the surface they are on)
+			extern uint32_t portals;
+			extern uint32_t portalSide;
 			// how draws are lit: not at all (their textures as they are); by the light all around them (an ambient cube: their place's probes, the scene's
 			// ambient, their lights folded in); and their lights as directions from where they are; and each light at each vertex
 			enum class Lighting : uint8_t { FLAT, AMBIENT, DIRECTIONAL, VERTEX };
@@ -159,6 +163,7 @@ namespace ext {
 			settings::Shadows shadows = settings::Shadows::OFF;
 			settings::Lighting lightingMode() const { return ownLighting ? lighting : settings::lighting; }
 			settings::Shadows shadowsMode() const { return ownShadows ? shadows : settings::shadows; }
+			limen::renderer::ViewPortals portals; // what its camera sees through portals (setPortals, each frame)
 		};
 
 		struct State {
@@ -203,6 +208,9 @@ namespace ext {
 			struct { uint8_t scale = 0; TextureLayout layout; uint32_t memory = vram::NONE; } blob;
 			// render-to-texture shadows' map: a frame of its own (the casters flat on white), drawn into its texture before the frame that reads it
 			struct { Frame frame; TextureLayout layout; uint32_t memory = vram::NONE; bool drawn = false; } shadowMap;
+			// the views through portals drawn this frame (settings::portals): each a frame of its own into its texture, drawn before the frame that reads it
+			static constexpr uint32_t PORTALS = 2;
+			struct Portal { Frame frame; TextureLayout layout; uint32_t memory = vram::NONE; bool drawn = false; } portals[PORTALS];
 			Frame frame; // the last one sent
 			limen::raster::Buffer<uint32_t> image; // what the reference drew of it (the PC's)
 			struct { size_t headers = 0, vertices = 0, items = 0, prepared = 0, lit = 0, skinned = 0; } counts; // the last frame's (prepared: vertices transformed; lit, skinned: on the CPU)
@@ -223,6 +231,7 @@ namespace ext {
 		void setCamera( limen::renderer::ViewId, const limen::renderer::Camera& );
 		void setSettings( limen::renderer::ViewId, const limen::renderer::ViewSettings& );
 		void setScene( limen::renderer::ViewId, limen::renderer::SceneId );
+		void setPortals( limen::renderer::ViewId, const limen::renderer::ViewPortals& );
 
 		limen::renderer::SceneId createScene();
 		void destroyScene( limen::renderer::SceneId );
@@ -238,7 +247,10 @@ namespace ext {
 
 		// frame.cpp: a frame of TA parameters (under the state's lock): begun, a view's scene, the Gui's layer over it
 		void begin( State&, Frame& );
-		void encode( State&, const View&, Frame& );
+		// `through`: a view through a portal's (no shadows, no view models, its world's projection one whose near plane is where it comes out: the PVR's
+		// depth is 1/w, so z is read only by the near plane's cut)
+		void encode( State&, const View&, Frame&, const pod::Matrix4f* through = NULL );
+		void encodePortals( State&, const View&, Frame& ); // after the view's: each portal view's frame, and its opening in the view's
 		void encodeOverlay( State&, Frame& );
 		void encodeWorld( State&, const View*, Frame& ); // world text and debug lines
 	#if !LIMEN_ENV_DREAMCAST

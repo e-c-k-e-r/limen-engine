@@ -111,12 +111,14 @@ namespace {
 	limen::stl::string worldKeyOf( size_t index ) { return FMT_FORMAT( "world:text:{}", index ); }
 }
 
-// pictures in the world: a scene graphic in the forward pass for each texture and way it is drawn (depth tested or not), their corners given
+// pictures in the world: a scene graphic in the forward pass for each texture and way it is drawn (depth tested or not), its shader turning each to the eye
 namespace {
 	struct SpriteVertex {
-		pod::Vector3f position;
+		pod::Vector3f position; // its corner (FIXED), else its middle
 		pod::Vector2f uv;
 		pod::Vector4f color;
+		pod::Vector3f offset; // its corner from its middle (limen::renderer::WorldSprite::corners), z: its Facing
+		pod::Vector3f axis;
 		static limen::stl::vector<limen::renderer::AttributeDescriptor> descriptor;
 	};
 }
@@ -124,6 +126,8 @@ LIMEN_VERTEX_DESCRIPTOR(SpriteVertex,
 	LIMEN_VERTEX_DESCRIPTION(SpriteVertex, R32G32B32_SFLOAT, position)
 	LIMEN_VERTEX_DESCRIPTION(SpriteVertex, R32G32_SFLOAT, uv)
 	LIMEN_VERTEX_DESCRIPTION(SpriteVertex, R32G32B32A32_SFLOAT, color)
+	LIMEN_VERTEX_DESCRIPTION(SpriteVertex, R32G32B32_SFLOAT, offset)
+	LIMEN_VERTEX_DESCRIPTION(SpriteVertex, R32G32B32_SFLOAT, axis)
 )
 namespace {
 	struct SpriteBatch { limen::Mesh mesh; bool drawn = false; };
@@ -362,8 +366,10 @@ void ext::vulkan::worldText( const limen::renderer::WorldText& frame ) {
 			{
 				auto& shader = graphic.material.getShader( "vertex" );
 				shader.aliasBuffer( "camera", ext::vulkan::sceneArray( graphScene, limen::renderer::SceneArray::CAMERA ) );
+				shader.aliasBuffer( "portals", ext::vulkan::sceneArray( graphScene, limen::renderer::SceneArray::PORTALS ) );
 				shader.setSpecializationConstants({ { "PASSES", (uint32_t) 6 }, { "SCREEN", (uint32_t) ( screenSize ? 1 : 0 ) } });
 			}
+			graphic.material.getShader( "fragment" ).aliasBuffer( "portals", ext::vulkan::sceneArray( graphScene, limen::renderer::SceneArray::PORTALS ) );
 			graphic.material.addTexture( "samplerTexture" ).aliasTexture( texture );
 			graphic.initialize();
 			graphic.initializeMesh( batch.mesh );
@@ -393,7 +399,11 @@ void ext::vulkan::worldSprites( const limen::renderer::WorldSprites& frame ) {
 		const pod::Vector4f color = sprite.color;
 		const uint32_t at = (uint32_t) group.vertices.size();
 		const pod::Vector2f uvs[4] = { { sprite.uv.x, sprite.uv.w }, { sprite.uv.x, sprite.uv.y }, { sprite.uv.z, sprite.uv.y }, { sprite.uv.z, sprite.uv.w } };
-		for ( int i = 0; i < 4; ++i ) group.vertices.emplace_back( SpriteVertex{ sprite.corners[i], uvs[i], color } );
+		const bool fixed = sprite.facing == limen::renderer::WorldSprite::FIXED;
+		for ( int i = 0; i < 4; ++i ) {
+			const auto& c = sprite.corners[i];
+			group.vertices.emplace_back( SpriteVertex{ fixed ? c : sprite.at, uvs[i], color, fixed ? pod::Vector3f{} : pod::Vector3f{ c.x, c.y, (float) sprite.facing }, sprite.axis } );
+		}
 		group.indices.insert( group.indices.end(), { at, at + 1, at + 2, at, at + 2, at + 3 } );
 	}
 	const auto graphScene = limen::graph::ofCurrentScene<limen::graph::Drawn>().scene;
@@ -443,9 +453,11 @@ void ext::vulkan::worldSprites( const limen::renderer::WorldSprites& frame ) {
 		{
 			auto& shader = graphic.material.getShader( "vertex" );
 			shader.aliasBuffer( "camera", ext::vulkan::sceneArray( graphScene, limen::renderer::SceneArray::CAMERA ) );
+			shader.aliasBuffer( "portals", ext::vulkan::sceneArray( graphScene, limen::renderer::SceneArray::PORTALS ) );
 			shader.setSpecializationConstants({ { "PASSES", (uint32_t) 6 } });
 		}
 		graphic.material.getShader( "fragment" ).setSpecializationConstants({ { "BLEND", group.blend } });
+		graphic.material.getShader( "fragment" ).aliasBuffer( "portals", ext::vulkan::sceneArray( graphScene, limen::renderer::SceneArray::PORTALS ) );
 		graphic.material.addTexture( "samplerTexture" ).aliasTexture( texture );
 		graphic.initialize();
 		graphic.initializeMesh( batch.mesh );

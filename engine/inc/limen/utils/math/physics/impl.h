@@ -59,6 +59,23 @@ namespace limen {
 		bool LIMEN_API waterAt( const limen::physics::World&, const pod::Vector3f& point, pod::Medium& out, float above = 0.0f );
 		float LIMEN_API volume( const pod::PhysicsBody& body );
 
+		// portals (pod::Portal): added for an id; set again by it (where it is, its partner); removed by it or by their owner
+		uint32_t LIMEN_API addPortal( limen::physics::World&, const pod::Portal& );
+		bool LIMEN_API setPortal( limen::physics::World&, const pod::Portal& ); // false: no portal of its id
+		void LIMEN_API removePortal( limen::physics::World&, uint32_t id );
+		void LIMEN_API removePortals( limen::physics::World&, const void* owner );
+		bool LIMEN_API getPortal( const limen::physics::World&, uint32_t id, pod::Portal& out );
+		limen::stl::vector<pod::Portal> LIMEN_API getPortals( const limen::physics::World& );
+		// who passed portals since this was last asked (the steps keep them until then)
+		limen::stl::vector<pod::PortalPass> LIMEN_API takePortalPasses( limen::physics::World& );
+		// who is halfway through a portal (as of the last step): its uid, the opening it is in, the partner it leads to
+		limen::stl::vector<pod::PortalPass> LIMEN_API getPortalOccupants( const limen::physics::World& );
+		// where a body held from an eye is to be held (a gun's drive): `want` (a place) and `turn` as the eye wants them, carried through the portals the way
+		// from the eye to `want` goes into, when the body is nearer there than here (it went through; Portal's held object on the far side)
+		void LIMEN_API heldThrough( const pod::PhysicsBody& body, const pod::Vector3f& eye, pod::Vector3f& want, pod::Quaternion<>& turn );
+		// what passing `from` into `to` does to a place, a turn or a direction: from's frame undone, half a turn about its up, into to's
+		pod::Transform<> LIMEN_API through( const pod::Portal& from, const pod::Portal& to );
+
 		void LIMEN_API applyForce( pod::PhysicsBody& body, const pod::Vector3f& force );
 		void LIMEN_API applyForceAtPoint( pod::PhysicsBody& body, const pod::Vector3f& force, const pod::Vector3f& point );
 		void LIMEN_API applyImpulse( pod::PhysicsBody& body, const pod::Vector3f& impulse );

@@ -28,6 +28,7 @@ namespace ext {
 		void LIMEN_API destroyView( limen::renderer::ViewId );
 		void LIMEN_API tickViews( bool all = false ); // destroys the views given back a tick ago (all: every view, at the end)
 		void LIMEN_API setScale( limen::renderer::ViewId, float );
+		void LIMEN_API setPortals( limen::renderer::ViewId, const limen::renderer::ViewPortals& );
 		void LIMEN_API setCamera( limen::renderer::ViewId, const limen::renderer::Camera& );
 		void LIMEN_API setSettings( limen::renderer::ViewId, const limen::renderer::ViewSettings& );
 		void LIMEN_API setSky( limen::renderer::ViewId, limen::renderer::TextureId );

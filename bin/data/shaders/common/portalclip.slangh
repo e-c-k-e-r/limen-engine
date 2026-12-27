@@ -1,0 +1,34 @@
+#pragma once
+
+// what a graph's fragment shader keeps of what the views through portals draw (`portals` declared before this): a view's own only through its
+// openings, and nothing where an opening it sees shows another view (limen::renderer::ViewPortals; portals.slangh)
+
+// a point of portal view `k`'s world is seen: within its opening as its parent sees it, and that within the parent's own, up to the camera
+bool portalSeen( uint k, float3 x ) {
+	for ( uint depth = 0; depth < 4; ++depth ) {
+		const PortalView v = portals.views[k];
+		x = mul( v.back, float4( x, 1.0 ) ).xyz;
+		if ( !portalThrough( v, v.parentEye.xyz, x, -PORTAL_SKIN ) ) return false;
+		const uint parent = uint( v.eye.w );
+		if ( parent == 0 ) return true;
+		k = parent - 1;
+	}
+	return true;
+}
+// a point of view `self`'s world (0: the camera's) is behind an opening it sees, where that opening's own view is drawn instead
+bool portalHidden( uint self, float3 x ) {
+	for ( uint j = 0; j < portals.count.x; ++j ) {
+		const PortalView v = portals.views[j];
+		if ( uint( v.eye.w ) == self && portalThrough( v, v.parentEye.xyz, x, PORTAL_SKIN ) ) return true;
+	}
+	return false;
+}
+// a fragment drawn by the view its vertex shader says (outId.w: bits 8 on the view, PORTAL_UNTESTED: a view model's; PORTAL_SKY the sky's room's) is kept
+bool portalKept( uint flags, float3 x ) {
+	if ( portals.count.x == 0 || ( flags & PORTAL_UNTESTED ) != 0 ) return true;
+	const uint portal = ( flags >> 8 ) & 0xFFu;
+	if ( portal >= GHOST_TAG ) return true;
+	if ( ( flags & PORTAL_SKY ) != 0 ) x = portalSkyWorld( portals.sky, x );
+	if ( portal > 0 && !portalSeen( portal - 1, x ) ) return false;
+	return !portalHidden( portal, x );
+}

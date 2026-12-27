@@ -478,6 +478,25 @@ namespace pod {
 		uint32_t id = 0;
 	};
 
+	// an opening in what is still that leads to its partner (limen::physics::addPortal): what is behind its plane inside it does not stop a body
+	// in it (a lining about the opening holds it to it), and a body whose middle passes the plane leaves by the partner, its place, turn and
+	// velocities carried through (limen::physics::through). Its frame: +z out of the surface it is on, +y its up, +x its right
+	struct Portal {
+		uint32_t id = 0; // what setPortal and removePortal take
+		uint32_t partner = 0; // the portal it leads to; none (or one not there): it leads nowhere, and what is behind it stops a body
+		pod::Vector3f position = {};
+		pod::Quaternion<> orientation = { 0, 0, 0, 1 };
+		pod::Vector2f half = { 0.8128f, 1.3716f }; // (m) half its width and height: Portal 1's 64 by 108 units
+		float depth = 2.0f; // (m) how far behind its plane what is in it is let in, and its lining reaches
+		// (m/s) a body leaving it while it faces up (within 45 degrees) rises at least this fast: Portal 1's 50 units/s, 225 when it came in by one
+		// that faces up too, 300 for a character; and none leaves faster than `fastest` (1000 units/s). 0: none
+		float rise = 1.27f, riseBetweenFloors = 5.715f, riseCharacter = 7.62f, fastest = 25.4f;
+		const void* owner = NULL;
+	};
+
+	// a body that passed a portal (limen::physics::takePortalPasses): its entity's uid, the portal it went into and the one it came out of
+	struct PortalPass { size_t uid = 0; uint32_t from = 0, to = 0; };
+
 	struct PhysicsBody {
 		limen::physics::World* world = NULL;
 		limen::Object* object = NULL;
@@ -559,6 +578,13 @@ namespace pod {
 		pod::PhysicsBody* parent = NULL;
 		const pod::Transform<>* parentSeen = NULL;
 		uint32_t parentRevision = 0; // World::bodiesRevision at that lookup
+		// the opening it is in (pod::Portal::id, each step), none: 0. What passing portals turned it that its orientation does not show (one that
+		// does not tilt keeps its up: the rest), for what looks out of it (the player's eye) to take and set back; the times it passed one;
+		// passed this fixed step: its pose is not drawn between where it was and where it is (impl.cpp capture)
+		uint32_t portal = 0;
+		pod::Quaternion<> portalTurn = { 0, 0, 0, 1 };
+		uint32_t portalPasses = 0;
+		bool portalCut = false;
 	};
 }
 
@@ -683,6 +709,21 @@ namespace limen {
 			Media& operator=( const Media& other ) { list = other.list; next = other.next; return *this; }
 		};
 		Media media;
+
+		// portals (pod::Portal), locked as the media are; `count` for what asks often and finds none
+		struct Portals {
+			std::mutex mutex;
+			limen::stl::vector<pod::Portal> list;
+			uint32_t next = 1;
+			std::atomic<uint32_t> count{ 0 };
+			bool inUse = false; // (the step's: a body may still be in one)
+			limen::stl::vector<pod::PortalPass> passes; // since they were last taken
+			limen::stl::vector<pod::PortalPass> inside; // who is in an opening that leads (as of the last step): its uid, the opening and its partner
+			Portals() = default;
+			Portals( const Portals& other ) : list( other.list ), next( other.next ), count( other.count.load() ) {}
+			Portals& operator=( const Portals& other ) { list = other.list; next = other.next; count = other.count.load(); return *this; }
+		};
+		Portals portals;
 	};
 	}
 }

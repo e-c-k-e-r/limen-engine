@@ -1,0 +1,74 @@
+#pragma once
+
+// the views through portals (limen::renderer::ViewPortals, the scene array PORTALS): the scene again from other eyes, each kept to where its opening is
+// seen. A view is seen through an opening in its parent's world (its eye's w: 0 the camera's, else 1 + the view's)
+struct PortalView {
+	float4x4 view; // its eye's
+	float4x4 back; // its world into its parent's
+	float4x4 previous; // last frame's projection * view
+	float4 eye;
+	float4 parentEye;
+	// the opening it is seen through, in the parent's world: its middle, its half width and height along its right and up, the way it faces
+	float4 centre;
+	float4 right;
+	float4 up;
+	float4 normal;
+	float4 color; // its opening's rim (w: how strong; none: none)
+};
+// what is halfway through a portal, drawn again where it comes out (limen::renderer::PortalGhost): its object turned through, kept to what is past the partner
+struct PortalGhost {
+	float4x4 through;
+	float4 centre; // the opening it is in, as a view's
+	float4 right;
+	float4 up;
+	float4 normal;
+	float4 exit; // the partner's plane: the way it faces, and how far that way it is from the origin
+	uint4 object; // x: its object's row (y: the drawable that draws it, which the backend draws alone again for it)
+};
+struct Portals {
+	uint4 count; // x: views, y: ghosts
+	float4 eye; // the camera's
+	float4 sky; // the 3D sky's camera: where it is, its scale (w; 0: none)
+	PortalView views[8];
+	PortalGhost ghosts[8];
+};
+
+// a draw's push constant `aux` for a view: this and up (the renderer's PORTAL_AUX); a ghost's: GHOST_AUX and up; the sky's room seen by a view: SKY_AUX and up
+static const uint PORTAL_AUX = 16;
+static const uint GHOST_AUX = 24;
+static const uint SKY_AUX = 32;
+// a fragment's flags from its vertex shader (graph/base/vert.slangh's outId.w): its eye's view (bits 0-7), the portal view it is drawn by (8-15),
+// not kept to the portals (a view model's), the sky's room (kept as where it is seen in the world)
+static const uint PORTAL_UNTESTED = 0x10000u;
+static const uint PORTAL_SKY = 0x20000u;
+// what a pixel was drawn by, in its id (idPortal): 0 the camera, 1 + a view, GHOST_TAG + a ghost
+static const uint GHOST_TAG = 16;
+// the id's instance word holds the view a pixel was drawn by in its top bits (0: the camera's, else 1 + a portal view's)
+static const uint PORTAL_SHIFT = 27;
+uint idInstance( uint word ) { return word & ( ( 1u << PORTAL_SHIFT ) - 1u ); }
+uint idPortal( uint word ) { return word >> PORTAL_SHIFT; }
+
+// whether `x`, seen from `eye`, is past an opening (behind its plane, or `skin` in front of it) and seen within it (the oval in its rectangle, Portal's).
+// What the opening hides takes the face of what it is on (its plane, give or take a little: `PORTAL_SKIN` in front); what it shows leaves it out (-PORTAL_SKIN)
+static const float PORTAL_SKIN = 0.01;
+bool portalThrough( float3 centre, float3 right, float3 up, float3 n, float3 eye, float3 x, float skin = 0.0 ) {
+	if ( dot( x - centre, n ) >= skin ) return false;
+	const float3 way = x - eye;
+	const float along = dot( way, n );
+	if ( along >= 0.0 ) return false;
+	const float3 off = eye + way * ( dot( centre - eye, n ) / along ) - centre;
+	const float u = dot( off, right ) / dot( right, right ), w = dot( off, up ) / dot( up, up );
+	return u * u + w * w <= 1.0;
+}
+bool portalThrough( PortalView v, float3 eye, float3 x, float skin = 0.0 ) { return portalThrough( v.centre.xyz, v.right.xyz, v.up.xyz, v.normal.xyz, eye, x, skin ); }
+
+// the 3D sky: its camera sees its room from where the eye is over its scale, so a point of it is where the eye sees it in the world at that scale
+float3 portalSkyWorld( float4 sky, float3 x ) { return ( x - sky.xyz ) * sky.w; }
+// where a view's sky camera is (`eye`: the view's), and its view (the view's turned, from there)
+float3 portalSkyEye( float4 sky, float3 eye ) { return sky.xyz + eye / sky.w; }
+float4x4 portalSkyView( float4 sky, PortalView v ) {
+	float4x4 view = v.view;
+	const float3 t = -mul( (float3x3) view, portalSkyEye( sky, v.eye.xyz ) );
+	view[0][3] = t.x; view[1][3] = t.y; view[2][3] = t.z;
+	return view;
+}

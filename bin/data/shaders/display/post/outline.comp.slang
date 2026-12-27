@@ -2,6 +2,7 @@
 
 #include "../../common/macros.slangh"
 #include "../../common/structs.slangh"
+#include "../../common/portals.slangh"
 
 // a post pass (engine.ext.vulkan.post): the editor's line round what is selected, where its pixels meet what is not it
 // a pixel's `id` is its triangle's and its instance's (each one on), the instance's object is what is matched
@@ -31,7 +32,7 @@ groupshared uint chosen[SIDE * SIDE];
 
 bool isChosen( int2 pixel, uint layer, int2 size ) {
 	if ( any( pixel < 0 ) || any( pixel >= size ) ) return false;
-	const uint instance = samplerId.Load( int4( pixel, layer, 0 ) ).y;
+	const uint instance = idInstance( samplerId.Load( int4( pixel, layer, 0 ) ).y ); // (its view through a portal in its top bits)
 	if ( instance == 0 || instance > instances.getCount() ) return false;
 	const uint object = instances[instance - 1].objectID;
 	for ( uint i = 0; i < min( ubo.count, 64 ); ++i ) if ( ubo.selected[i / 4][i % 4] == object ) return true;

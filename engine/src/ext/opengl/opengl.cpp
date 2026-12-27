@@ -703,6 +703,9 @@ namespace {
 		.setSettings = ext::opengl::setSettings,
 		.setSky = ext::opengl::setSky,
 		.setScene = ext::opengl::setScene,
+	#if !LIMEN_ENV_DREAMCAST
+		.setPortals = ext::opengl::setPortals, // (GLdc has no stencil)
+	#endif
 		.createScene = ext::opengl::createScene,
 		.destroyScene = ext::opengl::destroyScene,
 		.uploadArray = ext::opengl::uploadArray,

@@ -2,6 +2,7 @@
 #include <limen/ext/opengl/opengl.h>
 #include "backend.h"
 #include <limen/ext/opengl/rendermodes/rendertarget.h>
+#include <limen/ext/opengl/rendermodes/deferred.h>
 #include <limen/ext/opengl/commands.h>
 #include <limen/utils/mesh/mesh.h>
 #include <limen/utils/io/file.h>
@@ -266,7 +267,7 @@ void ext::opengl::worldText( const limen::renderer::WorldText& frame ) {
 	if ( !::gui || !::gui->device ) return;
 	if ( !::worldOverlaid ) {
 		::worldCommands.initialize( ext::opengl::device );
-		::gui->overlays.insert( ::gui->overlays.begin(), []{ ::worldCommands.submit(); } );
+		::gui->overlays.insert( ::gui->overlays.begin(), []{ ext::opengl::DeferredRenderMode::overPortals( []{ ::worldCommands.submit(); } ); } );
 		::worldOverlaid = true;
 		ext::opengl::states::rebuild = true;
 	}
@@ -346,7 +347,7 @@ void ext::opengl::worldSprites( const limen::renderer::WorldSprites& frame ) {
 	if ( !::gui || !::gui->device ) return;
 	if ( !::spritesOverlaid ) {
 		::spriteCommands.initialize( ext::opengl::device );
-		::gui->overlays.insert( ::gui->overlays.begin(), []{ ::spriteCommands.submit(); } );
+		::gui->overlays.insert( ::gui->overlays.begin(), []{ ext::opengl::DeferredRenderMode::overPortals( []{ ::spriteCommands.submit(); } ); } );
 		::spritesOverlaid = true;
 		ext::opengl::states::rebuild = true;
 	}
@@ -363,7 +364,9 @@ void ext::opengl::worldSprites( const limen::renderer::WorldSprites& frame ) {
 		if ( runs.empty() || runs.back().texture != sprite.texture || runs.back().additive != additive || runs.back().depth != sprite.depth || runs.back().view != sprite.view ) runs.emplace_back( Run{ (uint32_t) ::spriteIndices.size(), 0, sprite.texture, additive, sprite.depth, sprite.view } );
 		const pod::Vector2f uvs[4] = { { sprite.uv.x, sprite.uv.w }, { sprite.uv.x, sprite.uv.y }, { sprite.uv.z, sprite.uv.y }, { sprite.uv.z, sprite.uv.w } };
 		const uint32_t i = (uint32_t) ::spriteVertices.size();
-		for ( int k = 0; k < 4; ++k ) ::spriteVertices.emplace_back( FlatVertex{ sprite.corners[k], uvs[k], sprite.color } );
+		pod::Vector3f corners[4];
+		limen::renderer::cornersOf( sprite, frame.view, corners );
+		for ( int k = 0; k < 4; ++k ) ::spriteVertices.emplace_back( FlatVertex{ corners[k], uvs[k], sprite.color } );
 		::spriteIndices.insert( ::spriteIndices.end(), { i, i + 1, i + 2, i, i + 2, i + 3 } );
 		runs.back().count += 6;
 	}

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "portals.slangh" // (an id's instance and its view through a portal)
 #include "lambert.slangh" // (the deferred shading is not lambert's, but the radiance a voxel sends is a diffuse surface's)
 
 // radiance of the static grid: voxels at the surface, then the levels above them for wide cones
@@ -171,6 +172,7 @@ void giLitPass( uint index, uint kind, uint tick ) {
 	metallic *= 1.0 - roughness * roughness;
 
 	surface.pass = 0;
+	surface.portal = 0; // (lit in the camera's view: surfaceView)
 	surface.subID = 0;
 	surface.fragment = float4( 0 );
 	surface.light = float4( 0 );
@@ -1680,7 +1682,10 @@ float3 giScreenReflection( float3 P, float3 N, float3 R, float roughness, out fl
 	if ( rough <= 0.0 || pixelDepth <= 0.0 ) return float3( 0 );
 	const uint pass = surface.pass;
 	const uint2 size = uint2( imageSizeXY( imageColor ) );
-	const float4x4 viewProjection = ubo.eyes[pass].model;
+	// the view it is drawn by: a portal's world is on the frame by that view's eye (the camera's world by the camera's, and what it sees through an opening
+	// lies along the way through it, as deep as the way is long)
+	const uint seen = surface.portal > 0u && surface.portal < GHOST_TAG ? surface.portal : 0u;
+	const float4x4 viewProjection = seen > 0u ? mul( ubo.eyes[pass].projection, portals.views[seen - 1u].view ) : ubo.eyes[pass].model;
 	// in clip space from just off the surface, as far as 64 m or as near the eye as a tenth of where it starts
 	const float4 c0 = mul( viewProjection, float4( P + N * 0.02, 1.0 ) );
 	const float4 dc = mul( viewProjection, float4( R, 0.0 ) );
@@ -1730,15 +1735,18 @@ float3 giScreenReflection( float3 P, float3 N, float3 R, float roughness, out fl
 	// something drawn of the world (not the sky's room) is there
 	const uint2 id = samplerId.Load( int4( pixel, pass, 0 ) ).xy;
 	if ( id.x == 0u || id.y == 0u ) return float3( 0 );
-	const Instance instance = instances[min( id.y - 1u, instances.getCount() - 1u )];
+	// (from a portal's world, only what its view drew: the rest of the frame is not in that world)
+	if ( seen > 0u && idPortal( id.y ) != seen ) return float3( 0 );
+	const Instance instance = instances[min( idInstance( id.y ) - 1u, instances.getCount() - 1u )];
 	if ( objects[instance.objectID].flags.x != 0u ) return float3( 0 );
-	// where that is, and where it was on last frame's
+	// where that is, and where it was on last frame's (what the camera sees through an opening: where it is along the way through, which last frame's
+	// camera saw there as long as the portal stayed)
 	const float depth = samplerDepth.Load( int4( pixel, pass, 0 ) ).r;
 	const float2 ndc = ( float2( pixel ) + 0.5 ) / float2( size ) * 2.0 - 1.0;
 	float4 eye = mul( ubo.eyes[pass].iProjection, float4( ndc, depth, 1.0 ) );
 	eye /= eye.w;
-	const float3 world = mul( ubo.eyes[pass].iView, float4( eye.xyz, 1.0 ) ).xyz;
-	const float4 previous = mul( ubo.eyes[pass].previous, float4( world, 1.0 ) );
+	const float3 world = mul( seen > 0u ? inverse( portals.views[seen - 1u].view ) : ubo.eyes[pass].iView, float4( eye.xyz, 1.0 ) ).xyz;
+	const float4 previous = mul( seen > 0u ? portals.views[seen - 1u].previous : ubo.eyes[pass].previous, float4( world, 1.0 ) );
 	if ( previous.w <= 1.0e-3 ) return float3( 0 );
 	const float2 at = ( previous.xy / previous.w * 0.5 + 0.5 ) * float2( size ) - 0.5;
 	if ( any( at < -0.5 ) || any( at > float2( size ) - 0.5 ) ) return float3( 0 );

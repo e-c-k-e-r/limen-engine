@@ -155,6 +155,7 @@ namespace {
 		ext::vulkan::Buffer shared; // its deferred pass's uniforms again, created at its first frame: what its scene's drawables read (setSceneSettings)
 		limen::renderer::SceneId scene = 0; // what it draws (setScene)
 		limen::renderer::ViewGI gi; // (setGI, each frame)
+		limen::renderer::ViewPortals portals; // (setPortals, each frame)
 		struct Eyes { pod::Matrix4f view[2], projection[2]; bool valid = false; } now, before; // (the frame's and the one before's, for culling against the depth of the one before)
 		size_t eyesFrame = size_t( -1 ), eyesFrames = 0;
 		struct {
@@ -613,6 +614,18 @@ namespace {
 			else { slot.view = pod::Matrix4f{}; slot.projection = pod::Matrix4f{}; } // all zeros: the shader takes it for none
 		}
 		ext::vulkan::uploadArray( view.scene, limen::renderer::SceneArray::CAMERA, (const void*) &viewport, sizeof( viewport ), {} );
+		// what it sees through portals: their views drawn after its own, as many as it has, and what is halfway through one, its drawable's again (a change
+		// of how many, or of a ghost's drawable, records its draws again)
+		ext::vulkan::uploadArray( view.scene, limen::renderer::SceneArray::PORTALS, (const void*) &view.portals, sizeof( view.portals ), {} );
+		if ( view.mode ) {
+			bool same = view.mode->portalViews == view.portals.count && view.mode->portalGhosts == view.portals.ghosts;
+			for ( uint32_t i = 0; same && i < view.portals.ghosts; ++i ) same = view.mode->portalGhostDrawables[i] == view.portals.ghost[i].drawable;
+			if ( !same ) {
+				view.mode->portalViews = view.portals.count; view.mode->portalGhosts = view.portals.ghosts;
+				for ( uint32_t i = 0; i < view.portals.ghosts; ++i ) view.mode->portalGhostDrawables[i] = view.portals.ghost[i].drawable;
+				view.mode->rerecord = true;
+			}
+		}
 	}
 
 	// the view's blitter (the frame's time, its gamma and exposure) and its passes' uniforms
@@ -725,6 +738,14 @@ void ext::vulkan::setScene( limen::renderer::ViewId id, limen::renderer::SceneId
 void ext::vulkan::setGI( limen::renderer::ViewId id, const limen::renderer::ViewGI& gi ) {
 	std::lock_guard<std::mutex> lock( ::viewsMutex );
 	if ( auto* view = ::viewOf( id ) ) view->gi = gi;
+}
+void ext::vulkan::setPortals( limen::renderer::ViewId id, const limen::renderer::ViewPortals& portals ) {
+	std::lock_guard<std::mutex> lock( ::viewsMutex );
+	if ( auto* view = ::viewOf( id ) ) {
+		view->portals = portals; view->portals.count = std::min( portals.count, limen::renderer::ViewPortals::MAX ); view->portals.ghosts = std::min( portals.ghosts, limen::renderer::ViewPortals::GHOSTS );
+		// last frame's projection * view, clipped as the eyes' projections are (setCamera): its rows are the projection's
+		for ( uint32_t i = 0; i < view->portals.count; ++i ) view->portals.views[i].previous = ext::vulkan::clipped( view->portals.views[i].previous );
+	}
 }
 bool ext::vulkan::viewImageCounts( limen::renderer::ViewId id, uint32_t& flat, uint32_t& cube ) {
 	limen::renderer::SceneId scene = 0;

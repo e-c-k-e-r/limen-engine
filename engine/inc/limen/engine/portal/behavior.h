@@ -1,0 +1,101 @@
+#pragma once
+
+#include <limen/config.h>
+#include <limen/ext/ext.h>
+#include <limen/engine/entity/entity.h>
+#include <limen/engine/scene/scene.h>
+#include <limen/engine/property/property.h>
+#include <limen/utils/math/vector.h>
+#include <limen/utils/math/quaternion.h>
+#include <limen/utils/memory/unordered_set.h>
+
+namespace pod { struct PhysicsBody; }
+
+namespace limen { namespace record { class Writer; class Reader; } }
+
+// portals: an opening on a surface that leads to its partner's (limen::physics::addPortal): bodies pass it and come out of the partner turned as
+// it faces, rays go through it, the eye sees through it. Portal's prop_portal and the gun's portals are these
+namespace limen {
+	// its transform: +z out of the surface it is on, +y its up; its middle on the surface
+	namespace PortalBehavior {
+		LIMEN_BEHAVIOR_DEFINE_TYPE();
+		EXT_BEHAVIOR_DEFINE_TRAITS();
+		EXT_BEHAVIOR_DEFINE_FUNCTIONS();
+		LIMEN_BEHAVIOR_DEFINE_STATE(
+			limen::stl::string partner; // the portal it leads to (a name, #id or class); none: it leads nowhere
+			// or by group (Portal's linkage group, 0 and up; -1: by `partner`): it leads to the open one of its group that is the other of the two (`second`)
+			int32_t group = -1;
+			bool second = false;
+			bool open = true; // closed: it is the surface it is on
+			pod::Vector2f size = { 1.6256f, 2.7432f }; // (m) its opening, wide and high: Portal 1's 64 by 108 units
+			pod::Vector4f color = {}; // its opening's rim, seen about what it shows (w: how strong); none: none
+			float depth = 2.0f; // (m) how far behind it what is in it may reach
+			// (m/s) out of it while it faces up (within 45 degrees) at least this fast upwards: Portal 1's 50 units/s, 225 when in by one that
+			// faces up too, 300 for a character; out of it no faster than `fastest` (1000 units/s); 0: none
+			float rise = 1.27f, riseBetweenFloors = 5.715f, riseCharacter = 7.62f, fastest = 25.4f;
+
+			// runtime state, not properties: its physics portal, its partner's (resolved), where it was last given to the physics
+			struct {
+				uint32_t id = 0;
+				const void* world = NULL; // (the physics world `id` is of)
+				size_t partner = 0;
+				bool placed = false;
+				pod::Vector3f position = {};
+				pod::Quaternion<> orientation = { 0, 0, 0, 1 };
+			} run;
+
+			static const limen::property::Table& properties();
+			void pack( limen::Object&, limen::record::Writer& );
+			void unpack( limen::Object&, limen::record::Reader& );
+		);
+		// its place, partner and state given to the physics (it moved: the gun placed it; a property changed); its partner's too
+		void LIMEN_API update( limen::Object& );
+		// its physics portal (pod::Portal::id), 0: none
+		uint32_t LIMEN_API idOf( limen::Entity& );
+		// the portal of a group that is the first or the second of its two, an open one first; none: NULL
+		limen::Object* LIMEN_API find( int32_t group, bool second );
+		// put where it is to be (the world's place and turn) and opened (a gun's placing)
+		void LIMEN_API place( limen::Object&, const pod::Vector3f& at, const pod::Quaternion<>& orientation );
+	}
+
+	// a field what carries a portal gun passes without its portals (they close), and nothing loose passes whole (it is taken out): Portal's emancipation grid
+	// (trigger_portal_cleanser). Its trigger tells it who comes in. OnFizzle: portals were closed; OnDissolve: something was taken out; OnDissolveBox: and it
+	// was of `box`'s class
+	namespace CleanserBehavior {
+		LIMEN_BEHAVIOR_DEFINE_TYPE();
+		EXT_BEHAVIOR_DEFINE_TRAITS();
+		EXT_BEHAVIOR_DEFINE_FUNCTIONS();
+		LIMEN_BEHAVIOR_DEFINE_STATE(
+			bool enabled = true;
+			limen::stl::string box; // a class whose taking out is also told as OnDissolveBox (Portal's prop_weighted_cube)
+
+			static const limen::property::Table& properties();
+			void pack( limen::Object&, limen::record::Writer& );
+			void unpack( limen::Object&, limen::record::Reader& );
+		);
+		void LIMEN_API entered( limen::Object&, size_t uid );
+	}
+
+	// where no portal may be put while it is active (its body's box: Portal's func_noportal_volume); Activate, Deactivate, Toggle
+	namespace NoPortalBehavior {
+		LIMEN_BEHAVIOR_DEFINE_TYPE();
+		EXT_BEHAVIOR_DEFINE_TRAITS();
+		EXT_BEHAVIOR_DEFINE_FUNCTIONS();
+		LIMEN_BEHAVIOR_DEFINE_STATE(
+			bool active = true;
+
+			static const limen::property::Table& properties();
+			void pack( limen::Object&, limen::record::Writer& );
+			void unpack( limen::Object&, limen::record::Reader& );
+		);
+	}
+
+	namespace portal {
+		// a point no portal may cover (in an active NoPortal volume)
+		bool LIMEN_API refused( const pod::Vector3f& point );
+		// a group's portals closed (a cleanser's fizzle); false: none was open
+		bool LIMEN_API close( int32_t group );
+		// a portal may be put on what a ray met there (its body and feature): what is still, of a material that takes them (not NO_PORTAL)
+		bool LIMEN_API takes( const pod::PhysicsBody&, uint32_t feature );
+	}
+}

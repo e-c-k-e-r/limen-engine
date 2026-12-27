@@ -29,6 +29,26 @@ namespace impl {
 	bool shouldCollide( const pod::Collider& a, const pod::Collider& b );
 	bool shouldCollide( const pod::PhysicsBody& a, const pod::PhysicsBody& b );
 
+	// portals (portal.cpp): an open one (its partner is there) with its partner and what passing it does; one that leads nowhere is
+	// here as another's way out, for what is coming out of it
+	struct OpenPortal { pod::Portal self, partner; pod::Transform<> through; bool leads = true; };
+	void openPortals( const limen::physics::World&, limen::stl::vector<impl::OpenPortal>& );
+	// which opening each body is in, and those whose middle passed one moved out of its partner: after the velocities are integrated
+	void portalStep( limen::physics::World&, const limen::stl::vector<impl::OpenPortal>& open, float dt );
+	// a pair's contacts behind an opening one of them is in (the other not) are not there: portalCarved, a point where its hole is and what lines it
+	void portalFilter( const limen::stl::vector<impl::OpenPortal>& open, pod::Manifold& );
+	bool portalCarved( const pod::Portal&, const pod::Vector3f& point );
+	// the four boxes that line an opening behind its plane, for what is in it
+	constexpr size_t PORTAL_LINING = 4;
+	void portalLining( const pod::Portal&, pod::PhysicsBody* bodies, pod::Transform<>* transforms );
+	// what is still about the partner, where the part of `body` past the opening is (Source's linked physics: the far side's world carried into the near
+	// side's frame): world.bodies' indices; and one of them as such a stand-in (its transform's place given), and a stand-in's contacts but those past the plane
+	void portalBeyond( const limen::physics::World&, const impl::OpenPortal&, const pod::PhysicsBody& body, limen::stl::vector<uint32_t>& out );
+	void portalStandIn( const impl::OpenPortal&, const pod::PhysicsBody& other, pod::PhysicsBody& standIn, pod::Transform<>& transform );
+	void portalPast( const pod::Portal&, pod::Manifold& );
+	// the nearest open portal a ray goes into before `distance`, and how far along it is: none, NULL
+	const impl::OpenPortal* portalEntered( const limen::stl::vector<impl::OpenPortal>& open, const pod::Ray&, float distance, float& at );
+
 	limen::stl::string similarMass( const pod::PhysicsBody& );
 	
 	pod::Matrix3f computeWorldInverseInertia( const pod::PhysicsBody& b );

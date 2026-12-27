@@ -42,6 +42,10 @@ struct UBO { EyeMatrices eyes[2]; Settings settings; };
 
 #include "../../common/functions.slangh"
 
+#include "../../common/portals.slangh"
+[[vk::binding(30, 0)]] ConstantBuffer<Portals> portals;
+#include "../../common/portalclip.slangh"
+
 struct FragmentInput {
 	[[vk::location(0)]] nointerpolation uint4 inId;
 	[[vk::location(1)]] nointerpolation float4 inPOS0;
@@ -79,6 +83,8 @@ float4 main( FragmentInput input, uint primitiveID : SV_PrimitiveID ) : SV_Targe
 	// the `sample` interpolation of inUv needs this, Slang doesn't add it by itself
 	spirv_asm { OpCapability SampleRateShading };
 
+	// (drawn by a portal's view: only through its opening, and not where an opening shows another)
+	if ( !portalKept( uint(input.inId.w), input.inPosition ) ) discard;
 	const uint instanceID = uint(input.inId.z);
 	const Instance instance = instances[instanceID];
 	const Material material = materials[instance.materialID];

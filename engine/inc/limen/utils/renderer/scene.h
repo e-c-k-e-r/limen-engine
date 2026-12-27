@@ -41,6 +41,9 @@ namespace limen {
 		void LIMEN_API dynamicRows( SceneId, limen::stl::vector<uint32_t>& rows, limen::stl::vector<uint32_t>& triangles );
 		// the editor's outline round objects (the "outline" post pass: `selected`, `count` filled in)
 		bool LIMEN_API outlineObjects( ViewId, const limen::stl::vector<ObjectId>&, PostParams values );
+		// what a view sees through portals (ViewPortals, each frame before setCamera): its ghosts' objects named by ObjectId, made their rows here (one not
+		// there is left out)
+		void LIMEN_API setPortals( ViewId, ViewPortals portals );
 		// the renderer was lost: every scene's layout is forgotten and the engine adds its objects again
 		void LIMEN_API forgetScenes();
 		// a copy of what a scene's arrays hold, as laid out at its last update (tests, the console)

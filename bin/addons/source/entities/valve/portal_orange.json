@@ -1,0 +1,8 @@
+{
+	// Portal's gun's orange portal (weapon_portalgun's): the engine's portal, its group's second, its rim Portal's orange
+	"name": "Portal",
+	"behaviors": [ "PortalBehavior" ],
+	"metadata": {
+		"portal": { "group": 0, "second": true, "open": false, "color": [ 1.0, 0.63, 0.13, 1.0 ] }
+	}
+}

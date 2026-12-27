@@ -84,7 +84,7 @@ namespace limen {
 	// an item that shoots, strikes or throws while in hand: its trigger (its holder's attack and attack2, or limen::weapon::trigger), its clip and its
 	// holder's ammo (items of a kind), reloads; Source's weapons' numbers by default (metres, seconds)
 	namespace WeaponBehavior {
-		enum Kind : uint8_t { NONE, HITSCAN, PROJECTILE, MELEE, THROWN, ZOOM };
+		enum Kind : uint8_t { NONE, HITSCAN, PROJECTILE, MELEE, THROWN, ZOOM, PORTAL };
 		// a trigger's: what it does as it is pulled
 		struct LIMEN_API Fire {
 			uint8_t kind = NONE;
@@ -107,7 +107,8 @@ namespace limen {
 			bool shares = false; // it fires from the first trigger's clip (a shotgun's second barrel)
 			uint32_t brings = 0; // rounds its first holder is given as ammo (Source's default_clip of one without a clip: a grenade)
 			uint32_t most = 0; // the most of its ammo one holds (Source's sk_max_*), for the ammo it gives; 0 no limit
-			limen::stl::string projectile; // PROJECTILE and THROWN: a description launched
+			limen::stl::string projectile; // PROJECTILE and THROWN: a description launched; PORTAL: its portal's, made where its group has none of its kind
+			int32_t group = 0; // PORTAL: its portals' group (limen::PortalBehavior's: Portal's linkage group); the first trigger places the first, the second the second
 			float fov = 0.0f; // ZOOM: its holder's eye's field of view while it is pulled to (pulled again, back), degrees up and down
 			float speed = 0.0f; // its speed, m/s
 			limen::stl::string sound; // a shot's; a strike's that misses

@@ -17,6 +17,8 @@ struct VertexOutput {
 	float4 position : SV_Position;
 	[[vk::location(0)]] float2 outUv;
 	[[vk::location(1)]] float4 outColor;
+	[[vk::location(2)]] nointerpolation uint outFlags; // the portal view it is drawn by (bits 8 on), not the portals' (bit 16: the sky's)
+	[[vk::location(3)]] float3 outWorld;
 };
 
 struct PushBlock {
@@ -31,6 +33,9 @@ struct Camera {
 };
 [[vk::binding(0, 0)]] ConstantBuffer<Camera> camera;
 
+#include "../../common/portals.slangh"
+[[vk::binding(2, 0)]] ConstantBuffer<Portals> portals;
+
 [shader("vertex")]
 VertexOutput main( VertexInput input, uint viewIndex : SV_ViewID ) {
 	VertexOutput output;
@@ -41,8 +46,12 @@ VertexOutput main( VertexInput input, uint viewIndex : SV_ViewID ) {
 	output.outUv = input.inUv;
 	output.outColor = input.inColor;
 
-	const float4x4 view = camera.viewport[viewportIndex].view;
+	// (a portal's view: its eye's; one past what there are draws nothing)
+	const uint portal = PushConstant.aux >= PORTAL_AUX && PushConstant.aux < GHOST_AUX ? PushConstant.aux - PORTAL_AUX + 1 : 0;
+	const float4x4 view = portal > 0 ? portals.views[min( portal - 1, 7u )].view : camera.viewport[viewportIndex].view;
 	const float4x4 projection = camera.viewport[viewportIndex].projection;
+	output.outFlags = ( portal << 8 ) | ( PushConstant.aux == 1 ? PORTAL_UNTESTED : 0u );
+	output.outWorld = input.inPos.xyz;
 	if ( SCREEN == 0 ) {
 		// view rows are the camera's axes in the world, glyph y is down
 		const float3 right = float3( view[0][0], view[0][1], view[0][2] );
@@ -54,5 +63,6 @@ VertexOutput main( VertexInput input, uint viewIndex : SV_ViewID ) {
 		clipPos.xy += input.inOffset * clipPos.w;
 		output.position = clipPos;
 	}
+	if ( portal > portals.count.x ) output.position = float4( 0, 0, 0, 1 );
 	return output;
 }

@@ -13,6 +13,8 @@
 [[vk::constant_id(0)]] const uint TEXTURES = 1;
 [[vk::constant_id(1)]] const uint CUBEMAPS = 128;
 
+// a fragment is lit in the space of the eye it was drawn by: a portal's view through its opening, else the camera's (surfaceView)
+#define VIEW_MATRIX surfaceView()
 #include "../../common/macros.slangh"
 #include "../../common/structs.slangh"
 
@@ -39,6 +41,10 @@ struct Camera {
 struct UBO { EyeMatrices eyes[2]; Settings settings; };
 [[vk::binding(19, 0)]] ConstantBuffer<UBO> ubo;
 
+#include "../../common/portals.slangh"
+[[vk::binding(30, 0)]] ConstantBuffer<Portals> portals;
+float4x4 surfaceView() { return surface.portal > 0u && surface.portal < GHOST_TAG ? portals.views[surface.portal - 1u].view : ubo.eyes[surface.pass].view; }
+
 // the GI's, as the deferred shading reads them (display/deferred/comp/comp.slangh); empty: no grid, the ambient and the probes light it
 [[vk::binding(20, 0)]] StructuredBuffer<uint> giPages;
 [[vk::binding(21, 0)]] StructuredBuffer<uint> giVoxels;
@@ -59,6 +65,8 @@ struct UBO { EyeMatrices eyes[2]; Settings settings; };
 #include "../../common/giradiance.slangh"
 #include "../../common/ambient.slangh"
 #include "../../common/reflection.slangh"
+
+#include "../../common/portalclip.slangh"
 
 // its probe's reflection (its material's cube map, else its object's nearest probe) where its mask lets it, where the grid gives none (GI_REFLECTIONS)
 // (true: it reflects a probe, which is a metal's ambient)
@@ -88,9 +96,12 @@ float4 main( FragmentInput input, float4 fragCoord : SV_Position, uint primitive
 	// the `sample` interpolation of inUv needs this, Slang doesn't add it by itself
 	spirv_asm { OpCapability SampleRateShading };
 
+	// (drawn by a portal's view: only through its opening, and not where an opening shows another)
+	if ( !portalKept( uint(input.inId.w), input.inPosition ) ) discard;
 	surface = {}; // (a static is undefined until written)
 	const uint instanceID = uint(input.inId.z);
-	surface.pass = uint(input.inId.w);
+	surface.pass = uint(input.inId.w) & 0xFFu; // (its eye's view; above it the portals' bits: graph/base/vert.slangh)
+	{ const uint portal = ( uint(input.inId.w) >> 8 ) & 0xFFu; surface.portal = portal < GHOST_TAG && portal <= portals.count.x ? portal : 0u; } // (the portal view it was drawn by: surfaceView)
 	surface.pixel = fragCoord.xy;
 	surface.instance = instances[instanceID];
 	surface.object = objects[surface.instance.objectID];
@@ -107,7 +118,7 @@ float4 main( FragmentInput input, float4 fragCoord : SV_Position, uint primitive
 
 	surface.position.world = input.inPosition;
 	surface.position.eye = mul(VIEW_MATRIX, float4(surface.position.world, 1.0)).xyz;
-	surface.ray.origin = ubo.eyes[surface.pass].eyePos.xyz;
+	surface.ray.origin = surface.portal > 0u ? portals.views[surface.portal - 1u].eye.xyz : ubo.eyes[surface.pass].eyePos.xyz;
 	surface.ray.direction = normalize(surface.position.world - surface.ray.origin);
 
 	surface.normal.world = normalize(input.inNormal);

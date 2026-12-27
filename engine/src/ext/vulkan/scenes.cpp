@@ -60,9 +60,12 @@ namespace {
 			case A::MATERIALS: bytes = sizeof( pod::Material ) * elements; break;
 			case A::TEXTURES: bytes = sizeof( pod::Texture ) * elements; break;
 			case A::LIGHTS: bytes = sizeof( pod::Light ) * elements; break;
+			case A::PORTALS: bytes = sizeof( limen::renderer::ViewPortals ); break;
 			default: break;
 		}
-		const bool uniform = array == A::CAMERA || array == A::TIME;
+		const bool uniform = array == A::CAMERA || array == A::TIME || array == A::PORTALS;
+		// (none to see through until its view says)
+		if ( array == A::PORTALS ) { static const limen::renderer::ViewPortals none = {}; buffer.initialize( (const void*) &none, bytes, ext::vulkan::enums::Buffer::UNIFORM ); return; }
 		if ( bytes == 0 ) {
 			// the GI's and the path tracer's: nothing yet (a few zeros: a shader reads them as an empty grid), the light masks read back
 			static const uint32_t nothing[32] = {};

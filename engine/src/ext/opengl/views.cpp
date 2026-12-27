@@ -132,6 +132,16 @@ limen::renderer::ViewId ext::opengl::createView( const limen::renderer::ViewDesc
 	auto* skies = new Skies();
 	::views[id].skies = skies;
 	mode->underlays.emplace_back( [skies]{ Sky* map = skies->map.load(); Sky* drawn = map ? map : skies->own.load(); if ( drawn ) drawn->commands.submit(); } );
+	// (a view through a portal's: turned as its eye is, the frame's turn back after)
+	mode->skyThrough = [skies]( const pod::Matrix4f& view ) {
+		Sky* map = skies->map.load(); Sky* drawn = map ? map : skies->own.load();
+		if ( !drawn ) return;
+		const pod::Matrix4f frame = drawn->view;
+		drawn->view = view;
+		drawn->view(0,3) = drawn->view(1,3) = drawn->view(2,3) = 0;
+		drawn->commands.submit();
+		drawn->view = frame;
+	};
 	return id;
 }
 void ext::opengl::destroyView( limen::renderer::ViewId id ) {
@@ -171,6 +181,7 @@ void ext::opengl::setCamera( limen::renderer::ViewId id, const limen::renderer::
 	auto* view = ::viewOf( id );
 	if ( !view ) return;
 	view->camera = camera;
+	if ( camera.count > 0 ) { view->mode->view = camera.eyes[0].view; view->mode->projection = camera.eyes[0].projection; }
 	{
 		// the camera its scene's draws read: the eyes, then the sky's camera's (a map's 3D skybox) with their projections
 		pod::Camera::Viewports viewport;
@@ -197,6 +208,36 @@ void ext::opengl::setCamera( limen::renderer::ViewId id, const limen::renderer::
 		sky->view(0,3) = sky->view(1,3) = sky->view(2,3) = 0; // (its turn only: the sky is as far as anything)
 		sky->projection = camera.eyes[0].projection;
 	}
+}
+// what its camera sees through portals: the first level's views (GL marks where each opening is seen with the stencil, one deep), re-recorded when how many
+// there are changes
+void ext::opengl::setPortals( limen::renderer::ViewId id, const limen::renderer::ViewPortals& portals ) {
+	std::lock_guard<std::mutex> lock( ::viewsMutex );
+	auto* view = ::viewOf( id );
+	if ( !view ) return;
+	auto& mode = *view->mode;
+	uint32_t count = 0;
+	for ( uint32_t k = 0; k < std::min( portals.count, limen::renderer::ViewPortals::MAX ) && count < ext::opengl::DeferredRenderMode::PORTALS; ++k ) {
+		const auto& v = portals.views[k];
+		if ( v.eye.w != 0.0f ) continue;
+		auto& p = mode.portals[count++];
+		p.view = v.view;
+		p.centre = v.centre; p.right = v.right; p.up = v.up; p.normal = v.normal;
+		// its sky camera: the sky's place and the eye's over its scale, turned as its eye is (portals.slangh's portalSkyView)
+		p.sky = v.view;
+		if ( portals.sky.w > 0.0f ) {
+			const pod::Vector3f at = pod::Vector3f{ portals.sky.x, portals.sky.y, portals.sky.z } + pod::Vector3f{ v.eye.x, v.eye.y, v.eye.z } / portals.sky.w;
+			for ( int r = 0; r < 3; ++r ) p.sky(r,3) = -( v.view(r,0) * at.x + v.view(r,1) * at.y + v.view(r,2) * at.z );
+		}
+		// in front of the portal it comes out of: what `back` takes behind the opening's plane in the camera's world (a rigid back: its turn's
+		// transpose takes the normal into this world)
+		const pod::Vector3f n = { v.normal.x, v.normal.y, v.normal.z };
+		pod::Vector3f a = {};
+		for ( int c = 0; c < 3; ++c ) a[c] = -( v.back(0,c) * n.x + v.back(1,c) * n.y + v.back(2,c) * n.z );
+		const pod::Vector3f t = { v.back(0,3), v.back(1,3), v.back(2,3) };
+		p.clip = { a.x, a.y, a.z, n.x * ( v.centre.x - t.x ) + n.y * ( v.centre.y - t.y ) + n.z * ( v.centre.z - t.z ) };
+	}
+	if ( count != mode.portalCount ) { mode.portalCount = count; mode.rebuild = true; }
 }
 // the given back ones a tick on; at the end, every one
 void ext::opengl::tickViews( bool all ) {

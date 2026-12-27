@@ -37,7 +37,8 @@
 					"Half-Life 2/hl2/hl2_misc_dir.vpk", 
 					"Half-Life 2/ep2/ep2_pak_dir.vpk",
 					[ "GarrysMod/garrysmod/garrysmod_dir.vpk", "GarrysModDS/garrysmod/garrysmod_dir.vpk" ], // a list: the first of them in Steam's libraries (Garry's Mod, else its dedicated server)
-					"Counter-Strike Source/cstrike/cstrike_pak_dir.vpk" // (last: what it shares with Half-Life 2's games by name, a sound script's (BaseExplosionEffect.Sound) or a file, is theirs; the first one read wins)
+					"Counter-Strike Source/cstrike/cstrike_pak_dir.vpk", // (late: what it shares with Half-Life 2's games by name, a sound script's (BaseExplosionEffect.Sound) or a file, is theirs; the first one read wins)
+					"Portal/portal/portal_pak_dir.vpk" // (last: Portal's own, its gun, its portals' and its chambers')
 				],
 				"games": [], // a Source game's own folder as game://, in Steam's libraries
 				"water": {

@@ -151,6 +151,7 @@ namespace {
 			shader.aliasBuffer( "instances", ::arrayOf( d, A::INSTANCES ) );
 			shader.aliasBuffer( "objects", ::arrayOf( d, A::OBJECTS ) );
 			shader.aliasBuffer( "joints", ::arrayOf( d, A::JOINTS ) );
+			shader.aliasBuffer( "portals", ::arrayOf( d, A::PORTALS ) );
 		}
 		{
 			auto& shader = graphic.material.getShader("fragment");
@@ -163,6 +164,7 @@ namespace {
 			shader.aliasBuffer( "lights", ::arrayOf( d, A::LIGHTS ) );
 			shader.aliasBuffer( "objects", ::arrayOf( d, A::OBJECTS ) );
 			shader.aliasBuffer( "camera", ::arrayOf( d, A::CAMERA ) );
+			shader.aliasBuffer( "portals", ::arrayOf( d, A::PORTALS ) );
 			// the GI's, which the forward pass lights by as the deferred shading does
 			static const struct { const char* name; A array; } gi[] = {
 				{ "giPages", A::GI_PAGES }, { "giVoxels", A::GI_VOXELS }, { "giRadiance", A::GI_RADIANCE }, { "giLattice", A::GI_LATTICE }, { "giSurface", A::GI_SURFACE },
@@ -204,6 +206,7 @@ namespace {
 				shader.aliasBuffer( "instances", ::arrayOf( d, A::INSTANCES ) );
 				shader.aliasBuffer( "objects", ::arrayOf( d, A::OBJECTS ) );
 				shader.aliasBuffer( "joints", ::arrayOf( d, A::JOINTS ) );
+				shader.aliasBuffer( "portals", ::arrayOf( d, A::PORTALS ) );
 			}
 			{
 				// instances for their pages; it writes to BAKE_SET
@@ -379,6 +382,11 @@ void ext::vulkan::drawableGraphics( limen::stl::vector<ext::vulkan::Graphic*>& o
 		if ( !d || !d->graphic.process || d->graphic.initialized != initialized || ( scene && d->scene != scene ) || !ext::vulkan::sceneLive( d->scene ) || !::meshOf( d->mesh ) ) continue; // a scene or mesh let go of: its drawables go a frame on
 		out.emplace_back( &d->graphic );
 	}
+}
+ext::vulkan::Graphic* ext::vulkan::drawableGraphic( limen::renderer::DrawableId id ) {
+	std::lock_guard<std::mutex> lock( ::drawablesMutex );
+	auto* d = ::drawableOf( id );
+	return d ? &d->graphic : NULL;
 }
 // rebind a scene's drawables (what they bake into changed), uninitialized ones too
 void ext::vulkan::rebindDrawables( limen::renderer::SceneId scene ) {
