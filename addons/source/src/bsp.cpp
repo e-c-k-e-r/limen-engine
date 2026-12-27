@@ -409,9 +409,17 @@ namespace impl {
 		int timesToFire;
 	};
 
+	// a value's fields between its separators, an empty one kept (a parameter left out: "relay,Trigger,,66.5,-1"'s delay is its fourth)
+	limen::stl::vector<limen::stl::string> fieldsOf( const limen::stl::string& value, char delimiter ) {
+		limen::stl::vector<limen::stl::string> fields;
+		size_t from = 0;
+		for ( size_t at = value.find( delimiter ); at != limen::stl::string::npos; at = value.find( delimiter, from ) ) { fields.emplace_back( value.substr( from, at - from ) ); from = at + 1; }
+		fields.emplace_back( value.substr( from ) );
+		return fields;
+	}
 	impl::BSP_IO parseIO( const limen::stl::string& output, const limen::stl::string& value ) {
 		char delimiter = value.find('\x1B') != limen::stl::string::npos ? '\x1B' : ','; // either ESC or a comma
-		auto tokens = limen::string::split( value, delimiter );
+		auto tokens = impl::fieldsOf( value, delimiter );
 
 		impl::BSP_IO io;
 		io.output = output;
@@ -432,7 +440,7 @@ namespace impl {
 	bool isOutput( const limen::stl::string& key, const limen::stl::string& value ) {
 		if ( value.find('\x1B') != limen::stl::string::npos ) return true;
 		if ( key.starts_with("On") ) return true;
-		const auto tokens = limen::string::split( value, ',' );
+		const auto tokens = impl::fieldsOf( value, ',' );
 		if ( tokens.size() != 5 ) return false;
 		const auto number = []( const limen::stl::string& s, bool integer ) {
 			if ( s.empty() ) return false;
