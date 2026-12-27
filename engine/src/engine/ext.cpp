@@ -945,7 +945,7 @@ void LIMEN_API limen::tick() {
 	/* A loaded save's records, given as their entities come in */ {
 		limen::save::tick();
 	}
-	/* Start the async physics steps (they run while the renderer ticks) */ {
+	/* The physics steps, for what the entities did this frame (async ones run while the renderer ticks) */ {
 		LIMEN_PROFILE_ZONE("physics dispatch");
 		limen::physics::dispatch();
 	}

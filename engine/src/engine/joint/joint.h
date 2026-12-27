@@ -17,7 +17,7 @@ namespace limen {
 		LIMEN_BEHAVIOR_DEFINE_TYPE();
 		EXT_BEHAVIOR_DEFINE_TRAITS();
 		EXT_BEHAVIOR_DEFINE_FUNCTIONS();
-		enum Type : uint8_t { BALL, HINGE, SLIDER, WELD, LENGTH, SPRING, RAGDOLL, MOTOR };
+		enum Type : uint8_t { BALL, HINGE, SLIDER, WELD, LENGTH, SPRING, RAGDOLL, MOTOR, APART };
 		LIMEN_BEHAVIOR_DEFINE_STATE(
 			uint8_t kind = BALL; // Type
 			limen::stl::string a = "", b = ""; // a motor turns `a`

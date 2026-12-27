@@ -1,6 +1,7 @@
 // a collider not centred on its origin (Source prop, origin at base) behaves like a centred one, `test Offset`
 #include <limen/utils/math/physics/impl.h>
 #include <limen/engine/object/object.h>
+#include <limen/utils/math/transform.h>
 #include <limen/utils/tests/tests.h>
 
 namespace {
@@ -41,4 +42,32 @@ TEST(Offset_ATippedBoxFallsTheSameWhereverItsOriginIs, {
 		EXPECT_NEAR( lifted.tilt, centered.tilt, 0.1f );
 		EXPECT_NEAR( lifted.center.y, centered.center.y, 0.05f );
 	}
+})
+
+// a still body under one that moves (a button's top on its door, an elevator's walls on its train) goes with it: its place under it is its entity's,
+// not where the step left it against its parent's newer place (`test Offset_AStillBodyUnder`)
+TEST(Offset_AStillBodyUnderOneThatMovesGoesWithIt, {
+	auto saved = limen::physics::settings;
+	{
+		limen::physics::World world;
+		world.gravity = { 0, -9.81f, 0 };
+		limen::Object doorObject, topObject;
+		auto& door = limen::physics::create( world, doorObject, 0.0f, pod::Vector3f{} );
+		limen::physics::initialize( door, pod::OBB{ .center = {}, .extent = { 0.5f, 0.1f, 0.5f } } );
+		auto& top = limen::physics::create( world, topObject, 0.0f, pod::Vector3f{} );
+		limen::physics::initialize( top, pod::OBB{ .center = {}, .extent = { 0.4f, 0.05f, 0.4f } } );
+		topObject.getComponent<pod::Transform<>>().reference = &doorObject.getComponent<pod::Transform<>>();
+		topObject.getComponent<pod::Transform<>>().position = { 0, 0.2f, 0 };
+		for ( int i = 0; i < 60; ++i ) {
+			limen::physics::setVelocity( door, { 0, -0.5f, 0 } ); // (as a mover drives it)
+			limen::physics::tick( world, 1.0f / 60.0f );
+		}
+		const float doorY = limen::transform::flatten( doorObject.getComponent<pod::Transform<>>() ).position.y;
+		const float topY = limen::transform::flatten( topObject.getComponent<pod::Transform<>>() ).position.y;
+		EXPECT_TRUE( doorY < -0.4f ); // (it went down)
+		EXPECT_NEAR( topY - doorY, 0.2f, 1.0e-3f );
+		limen::physics::destroy( topObject );
+		limen::physics::destroy( doorObject );
+	}
+	limen::physics::settings = saved;
 })

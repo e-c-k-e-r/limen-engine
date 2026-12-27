@@ -221,6 +221,7 @@ void limen::ObjectBehavior::configure( pod::PhysicsBody& body, const limen::Obje
 	if ( !physics.inertia ) body.inverseInertiaTensor = { 0.0f, 0.0f, 0.0f };
 	if ( physics.asleep ) limen::physics::sleep( body );
 	if ( physics.still ) limen::physics::freeze( body, true );
+	if ( !physics.collides ) for ( auto* each = &body; each; each = each->next ) { limen::physics::setColliderCategory( *each, pod::Collider::CATEGORY_NONE ); limen::physics::setColliderMask( *each, pod::Collider::CATEGORY_NONE ); }
 }
 // its physics description, read as its first load would when it has not loaded yet
 const limen::ObjectBehavior::State::Physics& limen::ObjectBehavior::physicsOf( limen::Object& self ) {
@@ -390,6 +391,7 @@ const limen::property::Table& limen::ObjectBehavior::State::properties() {
 		LIMEN_PROPERTY( physics.allowSleep, "physics.allowSleep", "sleep when still" ).effects( BODY ),
 		LIMEN_PROPERTY( physics.asleep, "physics.asleep", "starts asleep where it is put, until something that moves wakes it (a painting on a wall)" ).effects( BODY ),
 		LIMEN_PROPERTY( physics.still, "physics.still", "held where it is with its mass until let move (EnableMotion)" ).effects( STILL ),
+		LIMEN_PROPERTY( physics.collides, "physics.collides", "it meets what it meets; off: nothing (DisableCollision)" ).effects( COLLIDES ),
 		LIMEN_PROPERTY( physics.friction, "physics.friction", "static friction (player: floor slowdown)" ).min( 0 ).effects( BODY ),
 		LIMEN_PROPERTY( physics.dynamicFriction, "physics.dynamicFriction", "sliding friction" ).min( 0 ).effects( BODY ),
 		LIMEN_PROPERTY( physics.rollingFriction, "physics.rollingFriction", "rolling friction" ).min( 0 ).effects( BODY ),
@@ -474,6 +476,13 @@ namespace {
 		if ( changes & limen::ObjectBehavior::BODY ) limen::ObjectBehavior::rebody( self );
 		if ( changes & limen::ObjectBehavior::MEDIA ) { limen::physics::removeMedia( self ); limen::ObjectBehavior::media( self ); }
 		if ( changes & limen::ObjectBehavior::WAKE ) self.wake();
+		// meeting nothing: its body kept with nothing to meet; again: made again as described
+		if ( changes & limen::ObjectBehavior::COLLIDES ) {
+			if ( self.getComponent<limen::ObjectBehavior::State>().physics.collides ) limen::ObjectBehavior::rebody( self );
+			else if ( self.hasComponent<pod::PhysicsBody>() && self.getComponent<pod::PhysicsBody>().world ) {
+				for ( auto* each = &self.getComponent<pod::PhysicsBody>(); each; each = each->next ) { limen::physics::setColliderCategory( *each, pod::Collider::CATEGORY_NONE ); limen::physics::setColliderMask( *each, pod::Collider::CATEGORY_NONE ); }
+			}
+		}
 		if ( ( changes & limen::ObjectBehavior::STILL ) && self.hasComponent<pod::PhysicsBody>() && !self.frozen() ) {
 			auto& body = self.getComponent<pod::PhysicsBody>();
 			if ( body.world ) limen::physics::freeze( body, self.getComponent<limen::ObjectBehavior::State>().physics.still );

@@ -132,6 +132,7 @@ namespace {
 			break;
 			case limen::JointBehavior::RAGDOLL: limen::physics::constrainRagdoll( c, point, m.lower, m.upper ); break;
 			case limen::JointBehavior::MOTOR: limen::physics::constrainSpin( c, axis, 0.0f, 0.0f ); break;
+			case limen::JointBehavior::APART: c.type = pod::ConstraintType::APART; c.collide = false; break; // (only kept from meeting)
 		}
 		::drive( self, c );
 		m.run.tries = 0;
@@ -170,6 +171,9 @@ void limen::JointBehavior::initialize( limen::Object& self ) {
 	} );
 	in( "TurnOff", Kind::NONE, "lets them go until turned on", []( limen::Entity& e, const limen::io::Message& ) { limen::property::set( e, "joint.on", false ); } );
 	in( "Break", Kind::NONE, "breaks now", []( limen::Entity& e, const limen::io::Message& ) { if ( e.getComponent<State>().on ) ::broke( e.as<limen::Object>() ); } );
+	// (an apart one's, Source's logic_collision_pair's: the two meet again, or not)
+	in( "EnableCollisions", Kind::NONE, "an apart one: they meet (it lets them go)", []( limen::Entity& e, const limen::io::Message& ) { limen::property::set( e, "joint.on", false ); } );
+	in( "DisableCollisions", Kind::NONE, "an apart one: they do not meet (it holds them)", []( limen::Entity& e, const limen::io::Message& ) { limen::property::set( e, "joint.on", true ); } );
 	// its motor's speed (Source's names for it on each of its joints)
 	for ( const char* name : { "SetSpeed", "SetAngularVelocity", "SetVelocity" } ) in( name, Kind::FLOAT, "its motor's speed, degrees/s (a slider's units/s)", []( limen::Entity& e, const limen::io::Message& msg ) {
 		e.getComponent<State>().speed = msg.parameter.number;
@@ -203,7 +207,7 @@ const limen::property::Table& limen::JointBehavior::State::properties() {
 	using Self = limen::JointBehavior::State;
 	static const auto table = limen::property::table<Self>( "joint", {
 		LIMEN_PROPERTY( kind, "joint.kind", "how it holds them" ).named( { { "ball", BALL }, { "hinge", HINGE }, { "slider", SLIDER }, { "weld", WELD }, { "fixed", WELD },
-			{ "length", LENGTH }, { "rope", LENGTH }, { "spring", SPRING }, { "ragdoll", RAGDOLL }, { "motor", MOTOR } } ),
+			{ "length", LENGTH }, { "rope", LENGTH }, { "spring", SPRING }, { "ragdoll", RAGDOLL }, { "motor", MOTOR }, { "apart", APART } } ),
 		LIMEN_PROPERTY( a, "joint.a", "what it holds, by name; none: the world" ),
 		LIMEN_PROPERTY( b, "joint.b", "what it holds it to, by name; none: the world" ),
 		LIMEN_PROPERTY( axis, "joint.axis", "a hinge's, slider's or motor's axis, in its parent's space" ),

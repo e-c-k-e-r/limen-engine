@@ -262,6 +262,7 @@ bool ext::valve::describesClass( const limen::stl::string& classname ) {
 		|| classname == "env_shake" || classname == "env_fade" || classname == "env_hudhint" || classname == "logic_autosave"
 		|| classname == "phys_ballsocket" || classname == "phys_constraint" || classname == "phys_hinge" || classname == "phys_slideconstraint" || classname == "phys_lengthconstraint"
 		|| classname == "phys_spring" || classname == "phys_ragdollconstraint" || classname == "phys_motor" || classname == "point_template" || classname == "env_entity_maker"
+		|| classname == "logic_collision_pair"
 		|| classname == "env_texturetoggle" || classname == "material_modify_control" || classname == "env_soundscape" || classname == "env_soundscape_triggerable"
 		|| classname == "keyframe_rope" || classname == "move_rope"
 		|| ext::valve::portal::describesClass( classname );
@@ -677,6 +678,16 @@ bool ext::valve::describeClass( limen::graph::ImportContext& import, const pod::
 	}
 	// the frame its target's or its material's textures show, by I/O (its textures: the importer's describeTextureFrames)
 	else if ( classname == "env_texturetoggle" || classname == "material_modify_control" ) b.behavior( "TextureFrameBehavior" );
+	// two kept from meeting while it is on (logic_collision_pair: StartDisabled 1, their collisions off as it starts; DisableCollisions and
+	// EnableCollisions): a joint that holds nothing (a see-saw's seat turns through its stand)
+	else if ( classname == "logic_collision_pair" ) {
+		b.set( "joint.kind", "apart" );
+		b.set( "joint.a", keys.text( "attach1" ) );
+		b.set( "joint.b", keys.text( "attach2" ) );
+		b.set( "joint.collide", false );
+		b.set( "joint.on", keys.number( "startdisabled", 0.0 ) != 0.0 );
+		b.behavior( "JointBehavior" );
+	}
 	// a template's entities made where it is (env_entity_maker.cpp), sent off at PostSpawnSpeed along PostSpawnDirection's angles
 	else if ( classname == "env_entity_maker" ) {
 		b.set( "maker.template", keys.text( "EntityTemplate" ) );
@@ -994,7 +1005,18 @@ void ext::valve::describeEntity( limen::graph::ImportContext& import, int32_t in
 		const auto& meshName = import.model->meshes[node.mesh];
 		const bool motionDisabled = ( flags & 8 ) != 0, preventPickup = ( flags & 512 ) != 0;
 		const auto& model = keys.model;
-		const float baseMass = model.read ? model.mass : 1.0f;
+		float baseMass = model.read ? model.mass : 1.0f, damping = model.damping, rotdamping = model.rotdamping;
+		// its solid's own over its model's (overridescript: "key,value,..."; physics.cpp's PhysParseSurfaceData over the .phy's): mass, damping, rotdamping
+		{
+			const auto parts = limen::string::split( keys.text( "overridescript" ), "," );
+			for ( size_t i = 0; i + 1 < parts.size(); i += 2 ) {
+				const auto key = limen::string::lowercase( limen::string::trim( parts[i] ) );
+				const float value = (float) std::atof( limen::string::trim( parts[i + 1] ).c_str() );
+				if ( key == "mass" && value > 0.0f ) baseMass = value;
+				else if ( key == "damping" ) damping = value;
+				else if ( key == "rotdamping" ) rotdamping = value;
+			}
+		}
 		float massScale = (float) keys.number( "massScale", 1.0 );
 		if ( !( massScale > 0.0f ) ) massScale = 1.0f; // (props.cpp scales only by one above 0: cs_office's props say 0)
 		if ( !( classname.starts_with( "prop_physics" ) || classname == "func_physbox" ) || sky ) massScale = 0;
@@ -1003,6 +1025,9 @@ void ext::valve::describeEntity( limen::graph::ImportContext& import, int32_t in
 		b.set( "physics.mass", mass );
 		b.set( "physics.category", massScale ? "dynamic" : "static" );
 		if ( motionDisabled && mass > 0.0f ) b.set( "physics.still", true ); // until EnableMotion
+		// (its drag, per second, as vphysics': a swing's seat, rotdamping 3.5, comes to rest)
+		if ( mass > 0.0f && damping > 0.0f ) b.set( "physics.linearDamping", damping );
+		if ( mass > 0.0f && rotdamping > 0.0f ) b.set( "physics.angularDamping", rotdamping );
 		if ( !limen::graph::colliderOf( *import.model, meshName ).empty() ) {
 			b.set( "physics.type", "hull" );
 			if ( model.centered ) { b.set( "physics.center", model.center ); b.set( "physics.offset", model.center ); }

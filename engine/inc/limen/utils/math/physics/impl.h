@@ -14,7 +14,8 @@ namespace limen {
 		void LIMEN_API initialize( limen::Object& );
 		void LIMEN_API initialize( limen::physics::World& );
 		
-		// frame loop calls tick() at the start; with settings.async steps run between dispatch() and join()
+		// frame loop calls tick() at the start (the clocks), dispatch() after the entities' tick (the steps; with settings.async they run between it
+		// and join())
 		void LIMEN_API tick();
 		void LIMEN_API tick( limen::Object& );
 		void LIMEN_API dispatch();
@@ -92,8 +93,8 @@ namespace limen {
 
 		void LIMEN_API setVelocity( pod::PhysicsBody& body, const pod::Vector3f& velocity );
 		void LIMEN_API applyVelocity( pod::PhysicsBody& body, const pod::Vector3f& velocity );
-		// the velocity of what it stands on where it stands (a massless body its velocities move: a lift, a train, a door), none on what is still: what a
-		// controller that sets its own velocity goes on top of, so what it stands on carries it
+		// the velocity of what it stands on where it stands (a massless body its velocities move: a lift, a train, a door, and what carries that; what moves
+		// and is no lighter than it: a carousel), none on what is still: what a controller that sets its own velocity goes on top of, so what it stands on carries it
 		pod::Vector3f LIMEN_API groundVelocity( const pod::PhysicsBody& body );
 
 		void LIMEN_API setAngularVelocity( pod::PhysicsBody& body, const pod::Vector3f& velocity );

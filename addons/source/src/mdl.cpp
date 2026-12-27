@@ -819,6 +819,21 @@ namespace impl {
 		if ( solids != 1 || headerSize < 0 || (size_t) headerSize + 4 > buffer.size() ) return false;
 		const size_t length = (size_t) *(const int32_t*)( buffer.data() + headerSize );
 		if ( (size_t) headerSize + 4 + length > buffer.size() ) return false;
+		// its solid's damping, from the text after it
+		if ( modelBody && (size_t) headerSize + 4 + length < buffer.size() ) {
+			ext::valve::KeyValues phy;
+			ext::valve::parseKeyValues( phy, limen::stl::string( (const char*) buffer.data() + headerSize + 4 + length, buffer.size() - ( headerSize + 4 + length ) ) );
+			for ( const auto& entry : phy.children ) {
+				if ( !entry.block || limen::string::lowercase( entry.key ) != "solid" ) continue;
+				for ( const auto& pair : entry.children ) {
+					if ( pair.block ) continue;
+					const auto key = limen::string::lowercase( pair.key );
+					if ( key == "damping" ) modelBody->damping = (float) std::atof( pair.value.c_str() );
+					else if ( key == "rotdamping" ) modelBody->rotdamping = (float) std::atof( pair.value.c_str() );
+				}
+				break;
+			}
+		}
 		impl::PhyHull hull;
 		limen::stl::vector<impl::PhyHull> pieces;
 		if ( !impl::readHull( buffer.data() + headerSize + 4, length, scale, hull, &pieces ) ) return false;

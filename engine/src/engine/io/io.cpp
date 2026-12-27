@@ -261,6 +261,7 @@ namespace {
 		if ( in.size() == 9 && ::alike( in.substr( 0, 8 ), "FireUser" ) && in[8] >= '1' && in[8] <= '4' ) { limen::io::fire( entity, limen::stl::string( "OnUser" ) + in[8], message.parameter, message.activator ); return true; }
 		if ( ::alike( in, "AddOutput" ) ) { limen::io::addOutput( entity, message.parameter.string() ); return true; }
 		if ( ::alike( in, "EnableMotion" ) || ::alike( in, "DisableMotion" ) ) { limen::property::set( entity, "physics.still", ::alike( in, "DisableMotion" ) ); return true; }
+		if ( ::alike( in, "EnableCollision" ) || ::alike( in, "DisableCollision" ) ) { limen::property::set( entity, "physics.collides", ::alike( in, "EnableCollision" ) ); return true; }
 		if ( ::alike( in, "SetProperty" ) ) {
 			const auto command = message.parameter.string();
 			const auto space = command.find( ' ' );
@@ -774,6 +775,8 @@ const limen::stl::vector<limen::io::Input>& limen::io::engineInputs() {
 		{ "SetProperty", Kind::STRING, "\"name value\": one of its properties set", {} },
 		{ "EnableMotion", Kind::NONE, "its body, held still, moves", {} },
 		{ "DisableMotion", Kind::NONE, "its body is held still where it is", {} },
+		{ "EnableCollision", Kind::NONE, "its body meets what it meets again", {} },
+		{ "DisableCollision", Kind::NONE, "its body meets nothing, nothing it", {} },
 	};
 	return inputs;
 }

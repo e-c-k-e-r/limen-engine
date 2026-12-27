@@ -59,9 +59,8 @@ void limen::physics::tick( limen::Object& scene ) {
 	limen::physics::time::previous = limen::physics::time::current;
 	limen::physics::time::current += dt;
 
-	// async: the steps run later in the frame, see dispatch() / join()
-	if ( limen::physics::settings.async ) return;
-	limen::physics::tick( scene, limen::physics::time::delta );
+	// the steps run later in the frame, after the entities' tick (dispatch(), and join() for async ones): what the entities moved this frame is
+	// where they are as of the time the steps go to (a lift's floor at its own speed: frame dt it moved by, frame dt it is stepped through)
 }
 namespace {
 	// bodies are created and destroyed from loader threads and the main thread while a step may run, which holds worldMutex throughout
@@ -152,15 +151,35 @@ namespace {
 	bool same( const pod::Quaternion<>& a, const pod::Quaternion<>& b ) { return a[0] == b[0] && a[1] == b[1] && a[2] == b[2] && a[3] == b[3]; }
 
 	// a massless body moved since the last step by anything but its own velocity (see PhysicsBody::moved): the velocity that move had over a step,
-	// found before the step's own move; it is a moving one while it moves and a few steps after (a frame of several steps moves it in its first)
+	// found before the step's own move; it is a moving one while it moves and a few steps after (a frame of several steps moves it in its first).
+	// Its entity's new place is where it is to be at the frames' time: it goes there from its last such place, as far as the step's end is between
+	// their times (a lift at its own speed whatever steps a frame takes, which the frame's time does not match: what stands on it is not thrown)
 	constexpr uint8_t STILL_AFTER = 8;
-	void moving( pod::PhysicsBody& body, float dt ) {
+	void moving( limen::physics::World& world, pod::PhysicsBody& body, float dt, uint32_t stepsLeft ) {
 		auto& moved = body.moved;
 		moved.velocity = moved.angularVelocity = {};
-		if ( body.inverseMass != 0.0f ) { moved.valid = false; return; }
+		if ( body.inverseMass != 0.0f ) { moved.valid = false; moved.travelling = false; return; }
 		if ( !moved.valid || dt <= 0.0f ) return;
 		// (its sim transform compared as it is, the body's own place, with its offset, worked out only when it moved)
-		const auto& sim = *body.transform;
+		auto& sim = *body.transform;
+		// moved since the last step: where it is to be by the frame's last step, from where it was; this step goes its share of the way there
+		const double start = world.time - dt, end = world.time; // (this step's)
+		if ( !same( sim.position, moved.position ) || !same( sim.orientation, moved.orientation ) ) {
+			// (from where it is now, on its way to the last, which the steps are yet to reach the time of; a world stepped by itself: there by the
+			// frame's last step)
+			moved.fromPosition = moved.position; moved.fromOrientation = moved.orientation; moved.fromTime = start;
+			moved.travelling = true;
+			moved.targetPosition = sim.position;
+			moved.targetOrientation = sim.orientation;
+			moved.targetTime = world.frameTime >= start + dt * 0.5 ? world.frameTime : start + (double) dt * std::max<uint32_t>( 1, stepsLeft );
+		}
+		if ( moved.travelling ) {
+			const double span = moved.targetTime - moved.fromTime;
+			const float share = span > 1.0e-9 ? (float) std::clamp( ( end - moved.fromTime ) / span, 0.0, 1.0 ) : 1.0f;
+			sim.position = share >= 1.0f ? moved.targetPosition : moved.fromPosition + ( moved.targetPosition - moved.fromPosition ) * share;
+			sim.orientation = share >= 1.0f ? moved.targetOrientation : limen::quaternion::slerp( moved.fromOrientation, moved.targetOrientation, share );
+			if ( share >= 1.0f ) moved.travelling = false;
+		}
 		const bool turned = !same( sim.orientation, moved.orientation );
 		if ( !same( sim.position, moved.position ) || turned ) {
 			pod::Transform<> was = sim;
@@ -177,6 +196,18 @@ namespace {
 			moved.still = 0;
 			activate( body );
 		} else if ( moved.still < 255 ) ++moved.still;
+	}
+	// the velocity of a place `x` that `by` carries (what a massless body under another is carried at: an elevator's floor under its train), its
+	// own about its place and what carries it in turn; `angular` its turn's
+	pod::Vector3f carriedAt( const pod::PhysicsBody* by, const pod::Vector3f& x, pod::Vector3f& angular ) {
+		pod::Vector3f velocity = {};
+		angular = {};
+		for ( uint32_t depth = 0; by && by->transform && depth < 8; ++depth ) {
+			velocity += by->velocity + limen::vector::cross( by->angularVelocity, x - by->transform->position );
+			angular += by->angularVelocity;
+			by = by->inverseMass == 0.0f ? by->parent : nullptr;
+		}
+		return velocity;
 	}
 	// its own velocity again after the step, and where it is now
 	void moveEnded( pod::PhysicsBody& body ) {
@@ -225,6 +256,24 @@ namespace {
 	void toLocal( const pod::Transform<>& parent, const pod::Vector3f& worldPosition, const pod::Quaternion<>& worldOrientation, pod::Vector3f& position, pod::Quaternion<>& orientation ) {
 		position = impl::applyInverse( parent, worldPosition );
 		orientation = limen::quaternion::multiply( limen::quaternion::inverse( parent.orientation ), worldOrientation );
+	}
+	// a massless body under a body that moves goes with it step by step, where it is on it as each step ends, at its place's velocity (else a frame's
+	// several steps move it at once in the first, at that move's speed, and what stands on it is thrown)
+	void carried( limen::physics::World& world, pod::PhysicsBody& body ) {
+		if ( body.inverseMass != 0.0f || !bridged( body ) || !body.pose.valid || !body.entityTransform->reference || body.simTouched ) return;
+		auto* parent = parentOf( world, body );
+		if ( !parent || !parent->transform ) return;
+		pod::Vector3f angular;
+		const auto velocity = carriedAt( parent, impl::getTransform( body ).position, angular );
+		if ( limen::vector::magnitude( velocity ) <= 0.0f && limen::vector::magnitude( angular ) <= 0.0f ) return;
+		pod::Transform<> local = *body.entityTransform;
+		local.position = body.pose.currPosition;
+		local.orientation = body.pose.currOrientation;
+		body.sim = toWorld( parent->sim, local );
+		body.moved.velocity = velocity;
+		body.moved.angularVelocity = angular;
+		body.moved.still = 0;
+		activate( body );
 	}
 
 	// sync(): adopt what the engine wrote to the entity's transform and derive the sim transform where the sim follows it, parent's body first
@@ -303,6 +352,10 @@ namespace {
 			auto& pose = body.pose;
 			auto& transform = *body.entityTransform;
 			if ( !body.activity.awake && !( transform.reference && body.inverseMass != 0.0f ) && !body.portalCut ) continue;
+			// massless and moved only by its entity or what it is under (a lift, a button's top on its door, a bone's follower): where it is is its
+			// entity's, the steps moved none of it of their own (given back, a place a step behind its entity's (Moved) would pull its entity back,
+			// and one against its parent's newer place would undo the parent's move)
+			if ( body.inverseMass == 0.0f && !body.portalCut && limen::vector::magnitude( body.velocity ) == 0.0f && limen::vector::magnitude( body.angularVelocity ) == 0.0f ) continue;
 			if ( !transform.reference ) {
 				pose.currPosition = body.sim.position;
 				pose.currOrientation = body.sim.orientation;
@@ -325,6 +378,8 @@ namespace {
 	void advance( limen::physics::World& world, float dt ) {
 		std::lock_guard<std::mutex> lock( worldMutex );
 		if ( !limen::physics::settings.fixedStep ) {
+			world.frameTime = world.time + dt;
+			world.stepsLeft = 1;
 			latch( world );
 			if ( limen::physics::settings.substeps > 0 ) limen::physics::substep( world, dt, limen::physics::settings.substeps );
 			else limen::physics::step( world, dt );
@@ -337,6 +392,8 @@ namespace {
 		keepEvents = false;
 		// (as many as `maxSteps`: what a slow frame left over is let go, its fraction kept for the interpolation)
 		if ( limen::physics::settings.maxSteps > 0 && world.timeAccumulator >= timestep * ( limen::physics::settings.maxSteps + 1 ) ) world.timeAccumulator = timestep * limen::physics::settings.maxSteps + std::fmod( world.timeAccumulator, timestep );
+		world.stepsLeft = (uint32_t) std::max( 1.0f, std::floor( world.timeAccumulator / timestep ) );
+		world.frameTime = world.time + world.timeAccumulator; // (the entities' places are of the simulation's time and what it is yet to step)
 		while ( world.timeAccumulator >= timestep ) {
 			LIMEN_PROFILE_ZONE("physics: fixed step");
 			latch( world );
@@ -344,6 +401,7 @@ namespace {
 			else limen::physics::step( world, timestep );
 			capture( world );
 			world.timeAccumulator -= timestep;
+			world.stepsLeft = std::max<uint32_t>( 1, world.stepsLeft - 1 );
 			keepEvents = true; // and the ones after it keep its events
 		}
 		keepEvents = false;
@@ -391,7 +449,9 @@ void limen::physics::present( limen::physics::World& world ) {
 	if ( limen::physics::settings.fixedStep && limen::physics::settings.debugDraw.mask != pod::Collider::CATEGORY_NONE ) impl::draw( world, limen::physics::time::delta );
 }
 void limen::physics::dispatch() {
-	if ( !limen::physics::settings.async || limen::scene::scenes.empty() ) return;
+	if ( limen::scene::scenes.empty() ) return;
+	// on this thread: adopt, simulate, present, as the scene's tick is done
+	if ( !limen::physics::settings.async ) { limen::physics::tick( limen::scene::current(), limen::physics::time::delta ); return; }
 	limen::physics::join();
 	auto& world = limen::physics::getWorld();
 	limen::physics::sync( world );
@@ -508,10 +568,13 @@ void limen::physics::terminate( limen::physics::World& world ) {
 void limen::physics::substep( limen::physics::World& world, float dt, int substeps ) {
 	float h = dt / substeps;
 	const bool kept = keepEvents;
+	const uint32_t left = world.stepsLeft; // (the frame's steps left, each its substeps)
 	for ( auto i = 0; i < substeps; ++i ) {
 		if ( i > 0 ) keepEvents = true;
+		world.stepsLeft = ( left - 1 ) * (uint32_t) substeps + (uint32_t) ( substeps - i );
 		limen::physics::step( world, h );
 	}
+	world.stepsLeft = left;
 	keepEvents = kept;
 }
 void limen::physics::step( limen::physics::World& world, float dt ) {
@@ -529,6 +592,7 @@ void limen::physics::step( limen::physics::World& world, float dt ) {
 	// events describe the most recent tick, so a tick without a step keeps the last step's
 	if ( !keepEvents ) collisionEvents.clear();
 	world.eventIndex.valid = false;
+	world.time += dt; // (its end)
 
 	if ( bodies.empty() ) {
 		// nothing can be colliding; do not keep pointers to bodies that are gone
@@ -545,8 +609,9 @@ void limen::physics::step( limen::physics::World& world, float dt ) {
 	limen::profile::count( "physics: steps" );
 
 	checkStage( "the start of a step (what was adopted from the entities, and what the step before left)", bodies );
-	for ( auto* body : bodies ) ::moving( *body, dt );
+	for ( auto* body : bodies ) ::moving( world, *body, dt, world.stepsLeft );
 	for ( auto* body : bodies ) impl::integrateKinematic( *body, dt );
+	for ( auto* body : bodies ) ::carried( world, *body );
 	{ std::lock_guard<std::mutex> mediaLock( world.media.mutex ); for ( auto* body : bodies ) impl::integrate( *body, dt ); }
 	checkStage( "integrating the velocities", bodies );
 	// a massless body that moves (scripts drive doors and lifts) would invalidate the static BVH every step, so it stays with the dynamic ones while it moves
@@ -639,11 +704,18 @@ void limen::physics::step( limen::physics::World& world, float dt ) {
 		// sleeping island, skip (asleep islands shouldn't ever be in here)
 		if ( !island.awake ) return;
 
-		// pairs of bodies that shouldn't ever collide: what a joint holds, unless it says they meet
+		// pairs of bodies that shouldn't ever collide: what a joint holds, unless it says they meet; one held so to the world (its anchor, a still body
+		// that meets nothing) meets nothing still either, as Source's DisableCollisions with the world: a tic-tac-toe block on its post's axle
 		limen::stl::unordered_set<size_t> ignorePairs;
+		limen::stl::unordered_set<const pod::PhysicsBody*> offTheWorld;
+		const auto anchor = []( const pod::PhysicsBody* x ) { return x->inverseMass == 0.0f && x->collider.category == pod::Collider::CATEGORY_NONE; };
 		for ( auto& constraint : constraints ) {
-			if ( !constraint->collide ) ignorePairs.insert( impl::makePairKey( *constraint->a, *constraint->b ) );
+			if ( constraint->collide ) continue;
+			ignorePairs.insert( impl::makePairKey( *constraint->a, *constraint->b ) );
+			if ( anchor( constraint->a ) && constraint->b->inverseMass != 0.0f ) offTheWorld.insert( constraint->b );
+			if ( anchor( constraint->b ) && constraint->a->inverseMass != 0.0f ) offTheWorld.insert( constraint->a );
 		}
+		const auto stillWorld = []( const pod::PhysicsBody& x ) { return x.inverseMass == 0.0f && !x.activity.kinematic && !( x.collider.category & pod::Collider::CATEGORY_TRIGGER ); };
 
 		// a body that comes inside something still (a map's prop put in another's solid) starts asleep where it was put, until something that moves
 		// wakes it (not a character's, nor what a joint holds: they are placed to move); its contacts with what is still are not solved this step
@@ -668,17 +740,21 @@ void limen::physics::step( limen::physics::World& world, float dt ) {
 			return false;
 		};
 
-		// a body on ground: a contact under it that faces up (of this island's bodies only, islands run in parallel); what is still under it carries it
-		auto ground = []( pod::PhysicsBody& a, pod::PhysicsBody& b, const pod::Manifold& manifold, bool carries ) {
+		// a body on ground: a contact under it that faces up (of this island's bodies only, islands run in parallel); what is still under it carries it,
+		// and a character what moves that is no lighter than it (a carousel, a see-saw: not a stack of boxes, whose solve holds them)
+		const auto carrier = []( const pod::PhysicsBody& on, const pod::PhysicsBody& under ) {
+			return under.inverseMass == 0.0f || ( ( on.collider.category & pod::Collider::CATEGORY_CHARACTER ) && under.inverseMass <= on.inverseMass );
+		};
+		auto ground = [carrier]( pod::PhysicsBody& a, pod::PhysicsBody& b, const pod::Manifold& manifold, bool carries ) {
 			for ( auto& c : manifold.points ) {
 				if ( std::fabs(limen::vector::dot(c.normal, pod::Vector3f{0,1,0})) <= limen::physics::settings.groundedThreshold ) continue;
 				if ( a.inverseMass != 0.0f && c.point.y < impl::getPosition(a).y ) {
 					a.activity.grounded = true;
-					if ( carries && b.inverseMass == 0.0f ) a.activity.referenceFrame = &b;
+					if ( carries && carrier( a, b ) ) a.activity.referenceFrame = &b;
 				}
 				if ( b.inverseMass != 0.0f && c.point.y < impl::getPosition(b).y ) {
 					b.activity.grounded = true;
-					if ( carries && a.inverseMass == 0.0f ) b.activity.referenceFrame = &a;
+					if ( carries && carrier( b, a ) ) b.activity.referenceFrame = &a;
 				}
 			}
 		};
@@ -701,6 +777,7 @@ void limen::physics::step( limen::physics::World& world, float dt ) {
 			} recycle{ island, manifold };
 			// marked as ignored
 			if ( ignorePairs.find( pairKey ) != ignorePairs.end() ) continue;
+			if ( !offTheWorld.empty() && ( ( offTheWorld.count( &a ) && stillWorld( b ) ) || ( offTheWorld.count( &b ) && stillWorld( a ) ) ) ) continue;
 			// did not collide
 			if ( !impl::generateManifold( a, b, manifold, dt ) ) continue;
 			// what is behind an opening one of them is in is not there for it
@@ -1124,11 +1201,11 @@ void limen::physics::setVelocity( pod::PhysicsBody& body, const pod::Vector3f& v
 }
 pod::Vector3f limen::physics::groundVelocity( const pod::PhysicsBody& body ) {
 	// (what its last step found it on: a massless body, and that body's velocities, which are its own between steps)
+	// (and what carries that: an elevator's floor its train; what moves carries it as well when it is no lighter than it: a carousel, a see-saw)
 	const auto* ground = body.activity.referenceFrame;
-	if ( !ground || ground->inverseMass != 0.0f || !ground->transform || !body.transform ) return {};
-	pod::Vector3f velocity = ground->velocity;
-	if ( limen::vector::magnitude( ground->angularVelocity ) > EPS2 ) velocity += limen::vector::cross( ground->angularVelocity, body.transform->position - ground->transform->position );
-	return velocity;
+	if ( !ground || !ground->transform || !body.transform ) return {};
+	pod::Vector3f angular;
+	return ::carriedAt( ground, body.transform->position, angular );
 }
 void limen::physics::sleep( pod::PhysicsBody& body ) {
 	for ( pod::PhysicsBody* each = &body; each; each = each->next ) if ( each->inverseMass != 0.0f && !each->activity.frozen ) impl::sleepBody( *each );

@@ -229,7 +229,9 @@ void impl::integrate( pod::PhysicsBody& body, float dt ) {
 	auto gravity = limen::physics::getGravity( body );
 
 	if ( body.activity.referenceFrame && !body.activity.constraints ) {
-		auto ref = body.activity.referenceFrame->velocity;
+		// (its ground's where it stands, and a massless one's move this step: what it was carried at)
+		const auto* frame = body.activity.referenceFrame;
+		auto ref = limen::physics::groundVelocity( body ) + ( frame->inverseMass == 0.0f ? frame->moved.velocity : pod::Vector3f{} );
 		if ( body.velocity.y > ref.y + 1.0f ) {
 			body.activity.referenceFrame = NULL;
 		} else if ( body.velocity.y > ref.y ) body.velocity.y = ref.y;

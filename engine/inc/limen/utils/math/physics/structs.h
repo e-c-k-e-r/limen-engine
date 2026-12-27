@@ -76,6 +76,7 @@ namespace pod {
 		SPRING,
 		PIN,
 		MOTOR, // its motor alone, about an axis of B's (hinge.localAxisB): turns B without holding it anywhere
+		APART, // holds nothing: the two only do not meet (with `collide` off: Source's logic_collision_pair)
 		//CONTACT
 	};
 
@@ -566,6 +567,7 @@ namespace pod {
 		// a massless body moved between steps by anything but its velocity (its entity's transform written, turned by applyRotation, carried by its
 		// parent) moves as one its velocity moves would (impl.cpp, moving()): where its sim was at the end of the last step, the velocity of the move found
 		// this step (added to its own while the step solves: what it pushes and carries), its own, and the steps since it last moved
+		// A move between frames is gone through over the frame's steps (`target`, while `travelling`), not at once in its first: what rides it is not thrown
 		struct Moved {
 			bool valid = false;
 			uint8_t still = 255;
@@ -573,6 +575,10 @@ namespace pod {
 			pod::Quaternion<> orientation = { 0, 0, 0, 1 };
 			pod::Vector3f velocity = {}, angularVelocity = {};
 			pod::Vector3f ownVelocity = {}, ownAngularVelocity = {};
+			bool travelling = false;
+			pod::Vector3f targetPosition = {}, fromPosition = {};
+			pod::Quaternion<> targetOrientation = { 0, 0, 0, 1 }, fromOrientation = { 0, 0, 0, 1 };
+			double targetTime = 0.0, fromTime = 0.0;
 		} moved;
 		// the world inverse inertia and the centre while an island's velocities are solved (neither moves then), computed once
 		// for the island instead of for each contact and iteration (impl::solveIsland); a dynamic body is in one island
@@ -676,6 +682,10 @@ namespace limen {
 		limen::stl::vector<pod::Constraint*> constraints;
 	
 		float timeAccumulator = 0.0f;
+		uint32_t stepsLeft = 1; // the frame's steps still to go, this one too
+		// the simulation's time at its last step's end, and the time the entities' places are of (the frames' time, which the steps follow a step
+		// behind at most): a massless body its entity moves goes from its last place to its new one between their times (PhysicsBody::Moved)
+		double time = 0.0, frameTime = 0.0;
 		pod::Vector3f gravity = { 0, -9.81f, 0 };
 		pod::BVH dynamicBvh;
 		pod::BVH staticBvh;

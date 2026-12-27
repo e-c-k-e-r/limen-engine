@@ -3693,3 +3693,40 @@ TEST(MeshFloor_AChainOfLimbsComesToRest, {
 	EXPECT_TRUE( gap < 0.005f ); // the joints held
 	EXPECT_TRUE( sunk < 0.02f );
 })
+
+// a lift moved by its entity at its own speed through frames of uneven length (a display's), which the fixed steps meet by whole steps: what stands on
+// it rides at its speed as the steps go, never thrown up nor sinking (its place between frames goes by time, not by the frame's count of steps)
+TEST(PhysicsActivity_ALiftMovedByItsEntityThroughUnevenFramesCarriesSteadily, {
+	auto saved = limen::physics::settings;
+	limen::physics::settings.fixedStep = true;
+	limen::physics::settings.interpolate = false;
+	{
+		limen::physics::World world;
+		limen::Object liftObj, boxObj;
+		limen::physics::create( world, liftObj, pod::AABB{{-2,-0.25f,-2},{2,0.25f,2}}, 0.0f );
+		auto& box = limen::physics::create( world, boxObj, pod::AABB{{-0.25f,-0.25f,-0.25f},{0.25f,0.25f,0.25f}}, 1.0f );
+		boxObj.getComponent<pod::Transform<>>().position = { 0, 0.5f, 0 };
+		const float frames[] = { 1.0f / 55, 1.0f / 72, 1.0f / 60, 1.0f / 48, 1.0f / 90, 1.0f / 61 };
+		for ( int i = 0; i < 60; ++i ) limen::physics::tick( world, frames[i % 6] ); // (settled first)
+		// where it is as the steps go: on a line of the lift's speed over the steps' time
+		limen::stl::vector<std::pair<double, float>> at;
+		double lastTime = -1.0;
+		for ( int i = 0; i < 240; ++i ) {
+			const float dt = frames[i % 6];
+			liftObj.getComponent<pod::Transform<>>().position.y += 3.0f * dt; // (its entity, as a train's tick moves it before the steps)
+			limen::physics::tick( world, dt );
+			if ( i >= 30 && world.time != lastTime ) at.emplace_back( world.time, box.transform->position.y );
+			lastTime = world.time;
+		}
+		double st = 0, sy = 0, stt = 0, sty = 0;
+		for ( const auto& [ t, y ] : at ) { st += t; sy += y; stt += t * t; sty += t * y; }
+		const double n = (double) at.size(), slope = ( n * sty - st * sy ) / ( n * stt - st * st ), offset = ( sy - slope * st ) / n;
+		float worst = 0.0f;
+		for ( const auto& [ t, y ] : at ) worst = std::max( worst, (float) std::fabs( y - ( slope * t + offset ) ) );
+		EXPECT_NEAR( slope, 3.0, 0.05 );
+		EXPECT_LT( worst, 0.01f );
+		limen::physics::destroy( boxObj );
+		limen::physics::destroy( liftObj );
+	}
+	limen::physics::settings = saved;
+})
