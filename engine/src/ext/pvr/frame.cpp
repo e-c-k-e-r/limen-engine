@@ -1422,6 +1422,7 @@ void ext::pvr::encodeWorld( State& s, const View* view, Frame& frame ) {
 		pass.list = List::TR;
 		const Sprite* run = NULL;
 		for ( const auto& sprite : sprites.sprites ) {
+			if ( sprite.ramp ) continue; // (a portal's frame: its fire is a shader's)
 			const auto* texture = s.textures.get( sprite.texture );
 			if ( !texture || texture->memory == vram::NONE ) continue;
 			if ( !run || run->texture != sprite.texture || run->blend != sprite.blend || run->depth != sprite.depth || run->view != sprite.view ) {

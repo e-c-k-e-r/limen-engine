@@ -79,7 +79,6 @@ limen::renderer::ViewPortals limen::portal::views( const pod::Matrix4f& view, co
 			v.right = { right.x, right.y, right.z, 0.0f };
 			v.up = { up.x, up.y, up.z, 0.0f };
 			v.normal = { normal.x, normal.y, normal.z, 0.0f };
-			if ( const auto* owner = (const limen::Object*) p.owner; owner && owner->hasComponent<limen::PortalBehavior::State>() ) v.color = owner->getComponent<limen::PortalBehavior::State>().color;
 			const uint64_t key = ( seer.key ^ ( uint64_t( p.id ) * 0x100000001B3ull ) ) * 0x9E3779B97F4A7C15ull;
 			const auto seenNow = projection * v.view;
 			const auto it = before.find( key );

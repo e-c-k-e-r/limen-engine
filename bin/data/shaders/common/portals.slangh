@@ -13,7 +13,6 @@ struct PortalView {
 	float4 right;
 	float4 up;
 	float4 normal;
-	float4 color; // its opening's rim (w: how strong; none: none)
 };
 // what is halfway through a portal, drawn again where it comes out (limen::renderer::PortalGhost): its object turned through, kept to what is past the partner
 struct PortalGhost {

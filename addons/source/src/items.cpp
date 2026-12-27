@@ -426,7 +426,8 @@ void ext::valve::describeItem( Builder& b, const limen::stl::string& classname )
 		if ( !t.shares ) {
 			const int32_t clip = ::number( script, which ? "clip2_size" : "clip_size", -1 );
 			const int32_t given = ::number( script, which ? "default_clip2" : "default_clip", clip );
-			if ( clip > 0 ) b.set( name + "clip", clip );
+			// (a clip of no ammo is its code's own, never spent: the portal gun's clip_size 1 with primary_ammo None, which CWeaponPortalgun takes nothing from)
+			if ( clip > 0 && ammo ) b.set( name + "clip", clip );
 			if ( ammo && given > 0 && given > std::max<int32_t>( clip, 0 ) ) b.set( name + "brings", (uint32_t) ( clip > 0 ? given - clip : given ) );
 		}
 	}

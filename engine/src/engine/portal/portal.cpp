@@ -12,9 +12,11 @@
 #include <limen/engine/inventory/behavior.h>
 #include <limen/engine/inventory/inventory.h>
 #include <limen/engine/particles/behavior.h>
+#include <limen/engine/effect/effect.h>
 #include <limen/ext/json/json.h>
 
 #include <algorithm>
+#include <cmath>
 
 LIMEN_BEHAVIOR_REGISTER_CPP(limen::PortalBehavior)
 LIMEN_BEHAVIOR_TRAITS_CPP(limen::PortalBehavior, ticks = true, renders = false, thread = "")
@@ -244,7 +246,10 @@ const limen::property::Table& limen::PortalBehavior::State::properties() {
 		LIMEN_PROPERTY( second, "portal.second", "the second of its group's two (Portal's orange)" ),
 		LIMEN_PROPERTY( open, "portal.open", "it leads to its partner; closed it is the surface it is on" ),
 		LIMEN_PROPERTY( size, "portal.size", "its opening, wide and high (m)" ),
-		LIMEN_PROPERTY( color, "portal.color", "its opening's rim (alpha: how strong); none: none" ),
+		LIMEN_PROPERTY( color, "portal.color", "its frame's colour where it has no ramp (alpha: how strong); none, and no ramp: no frame" ),
+		LIMEN_PROPERTY( noise, "portal.noise", "its frame's noise picture, scrolled two ways (none: the engine's)" ).file(),
+		LIMEN_PROPERTY( ramp, "portal.ramp", "the colours its frame's flames take, a row dark to bright (none: its colour's)" ).file(),
+		LIMEN_PROPERTY( brightness, "portal.brightness", "how bright its frame is" ).min( 0 ),
 		LIMEN_PROPERTY( edge, "portal.edge", "an effect sent out round its opening while it is open (Portal's portal_1_edge); none: none" ),
 		LIMEN_PROPERTY( depth, "portal.depth", "how far behind it what is in it may reach (m)" ).min( 0 ),
 		LIMEN_PROPERTY( rise, "portal.rise", "out of it facing up, at least this fast upwards (m/s)" ).min( 0 ),
@@ -257,6 +262,29 @@ const limen::property::Table& limen::PortalBehavior::State::properties() {
 // nothing recorded but its properties (where it leads, open)
 void limen::PortalBehavior::State::pack( limen::Object& self, limen::record::Writer& writer ) {}
 void limen::PortalBehavior::State::unpack( limen::Object& self, limen::record::Reader& reader ) {}
+
+void limen::portal::frames( limen::stl::vector<limen::renderer::WorldSprite>& out ) {
+	const float time = (float) std::fmod( limen::time::simulation::current, 1000.0 );
+	for ( auto* portal : ::portals ) {
+		const auto& m = portal->getComponent<limen::PortalBehavior::State>();
+		if ( !m.open || ( m.ramp.empty() && m.color.w <= 0.0f ) ) continue;
+		const auto* noise = limen::effect::picture( m.noise.empty() ? "effect://noise" : m.noise );
+		const auto* ramp = limen::effect::picture( !m.ramp.empty() ? m.ramp : FMT_FORMAT( "effect://ramp/{},{},{}", m.color.x, m.color.y, m.color.z ) );
+		if ( !noise || !ramp ) continue;
+		const auto at = limen::transform::flatten( portal->getComponent<pod::Transform<>>() );
+		// its quad: the opening and the rim's outer border (Portal's 1.075), a centimetre out of the surface; corners from its bottom left round
+		const auto right = limen::quaternion::rotate( at.orientation, pod::Vector3f{ m.size.x * 0.5f * 1.075f, 0, 0 } );
+		const auto up = limen::quaternion::rotate( at.orientation, pod::Vector3f{ 0, m.size.y * 0.5f * 1.075f, 0 } );
+		const auto middle = at.position + limen::quaternion::rotate( at.orientation, pod::Vector3f{ 0, 0, 0.01f } );
+		auto* partner = ::partnerOf( *portal );
+		const bool paired = partner && partner->getComponent<limen::PortalBehavior::State>().open;
+		auto& sprite = out.emplace_back();
+		sprite.corners[0] = middle - right - up; sprite.corners[1] = middle - right + up; sprite.corners[2] = middle + right + up; sprite.corners[3] = middle + right - up;
+		sprite.texture = noise->frames.front();
+		sprite.ramp = ramp->frames.front();
+		sprite.color = { m.brightness * ( m.ramp.empty() ? m.color.w : 1.0f ), 1.0f, paired ? 0.0f : 1.0f, time };
+	}
+}
 
 bool limen::portal::close( int32_t group ) {
 	bool closed = false;

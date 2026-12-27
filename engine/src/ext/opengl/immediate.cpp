@@ -360,6 +360,7 @@ void ext::opengl::worldSprites( const limen::renderer::WorldSprites& frame ) {
 	limen::stl::vector<Run> runs;
 	for ( const auto& sprite : frame.sprites ) {
 		if ( sprite.blend == limen::renderer::WorldSprite::MODULATE ) continue; // (fixed function blends no product: not drawn, rather than grey)
+		if ( sprite.ramp ) continue; // (a portal's frame: its fire is a shader's)
 		const bool additive = sprite.blend == limen::renderer::WorldSprite::ADDITIVE;
 		if ( runs.empty() || runs.back().texture != sprite.texture || runs.back().additive != additive || runs.back().depth != sprite.depth || runs.back().view != sprite.view ) runs.emplace_back( Run{ (uint32_t) ::spriteIndices.size(), 0, sprite.texture, additive, sprite.depth, sprite.view } );
 		const pod::Vector2f uvs[4] = { { sprite.uv.x, sprite.uv.w }, { sprite.uv.x, sprite.uv.y }, { sprite.uv.z, sprite.uv.y }, { sprite.uv.z, sprite.uv.w } };

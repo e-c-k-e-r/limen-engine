@@ -391,11 +391,12 @@ void ext::vulkan::worldSprites( const limen::renderer::WorldSprites& frame ) {
 	if ( frame.sprites.empty() && ::spriteBatches.empty() ) return;
 	if ( limen::scene::scenes.empty() ) return;
 	// each texture's and way's, theirs in the order given
-	struct Group { limen::renderer::TextureId texture; bool depth; uint32_t blend; bool view = false; limen::stl::vector<SpriteVertex> vertices; limen::stl::vector<uint32_t> indices; };
+	// (a portal's frame: its own shader, its ramp beside its noise)
+	struct Group { limen::renderer::TextureId texture, ramp = 0; bool depth; uint32_t blend; bool view = false; limen::stl::vector<SpriteVertex> vertices; limen::stl::vector<uint32_t> indices; };
 	limen::stl::unordered_map<limen::stl::string, Group> groups;
 	for ( const auto& sprite : frame.sprites ) {
-		auto& group = groups[FMT_FORMAT( "world:sprites:{}:{}:{}:{}", sprite.texture, sprite.depth ? 1 : 0, (int) sprite.blend, sprite.view ? 1 : 0 )];
-		group.texture = sprite.texture; group.depth = sprite.depth; group.blend = sprite.blend; group.view = sprite.view;
+		auto& group = groups[FMT_FORMAT( "world:sprites:{}:{}:{}:{}:{}", sprite.texture, sprite.depth ? 1 : 0, (int) sprite.blend, sprite.view ? 1 : 0, sprite.ramp )];
+		group.texture = sprite.texture; group.depth = sprite.depth; group.blend = sprite.blend; group.view = sprite.view; group.ramp = sprite.ramp;
 		const pod::Vector4f color = sprite.color;
 		const uint32_t at = (uint32_t) group.vertices.size();
 		const pod::Vector2f uvs[4] = { { sprite.uv.x, sprite.uv.w }, { sprite.uv.x, sprite.uv.y }, { sprite.uv.z, sprite.uv.y }, { sprite.uv.z, sprite.uv.w } };
@@ -430,6 +431,7 @@ void ext::vulkan::worldSprites( const limen::renderer::WorldSprites& frame ) {
 		if ( !group.texture ) continue;
 		std::lock_guard<std::mutex> lock( ::texturesMutex );
 		const auto& texture = ::valid( group.texture ) ? ::textures[group.texture].texture : ext::vulkan::Texture2D::empty;
+		const auto& ramp = ::valid( group.ramp ) ? ::textures[group.ramp].texture : ext::vulkan::Texture2D::empty;
 		graphic.device = &ext::vulkan::device;
 		graphic.material.device = &ext::vulkan::device;
 		graphic.descriptor.depth.test = group.depth;
@@ -448,7 +450,7 @@ void ext::vulkan::worldSprites( const limen::renderer::WorldSprites& frame ) {
 		graphic.descriptor.cullMode = ext::vulkan::enums::CullMode::NONE;
 		graphic.material.metadata.autoInitializeUniformBuffers = false;
 		graphic.material.attachShader( limen::io::resolveURI( limen::io::root + "/shaders/base/sprite/vert.spv" ), ext::vulkan::enums::Shader::VERTEX );
-		graphic.material.attachShader( limen::io::resolveURI( limen::io::root + "/shaders/base/sprite/frag.spv" ), ext::vulkan::enums::Shader::FRAGMENT );
+		graphic.material.attachShader( limen::io::resolveURI( limen::io::root + ( group.ramp ? "/shaders/base/sprite/frame.spv" : "/shaders/base/sprite/frag.spv" ) ), ext::vulkan::enums::Shader::FRAGMENT );
 		graphic.material.metadata.autoInitializeUniformBuffers = true;
 		{
 			auto& shader = graphic.material.getShader( "vertex" );
@@ -456,9 +458,10 @@ void ext::vulkan::worldSprites( const limen::renderer::WorldSprites& frame ) {
 			shader.aliasBuffer( "portals", ext::vulkan::sceneArray( graphScene, limen::renderer::SceneArray::PORTALS ) );
 			shader.setSpecializationConstants({ { "PASSES", (uint32_t) 6 } });
 		}
-		graphic.material.getShader( "fragment" ).setSpecializationConstants({ { "BLEND", group.blend } });
+		if ( !group.ramp ) graphic.material.getShader( "fragment" ).setSpecializationConstants({ { "BLEND", group.blend } });
 		graphic.material.getShader( "fragment" ).aliasBuffer( "portals", ext::vulkan::sceneArray( graphScene, limen::renderer::SceneArray::PORTALS ) );
 		graphic.material.addTexture( "samplerTexture" ).aliasTexture( texture );
+		if ( group.ramp ) graphic.material.addTexture( "samplerRamp" ).aliasTexture( ramp );
 		graphic.initialize();
 		graphic.initializeMesh( batch.mesh );
 		batch.drawn = true;

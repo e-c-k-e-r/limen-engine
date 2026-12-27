@@ -1,5 +1,7 @@
 #include <limen/engine/effect/effect.h>
+#include <cstdlib>
 #include <limen/engine/particles/behavior.h>
+#include <limen/engine/portal/behavior.h>
 #include <limen/engine/scene/scene.h>
 #include <limen/engine/asset/asset.h>
 #include <limen/utils/renderer/backend.h>
@@ -8,6 +10,7 @@
 #include <limen/utils/math/quaternion.h>
 #include <limen/utils/image/image.h>
 #include <limen/utils/io/file.h>
+#include <limen/utils/string/ext.h>
 #include <limen/utils/math/physics.h>
 
 #include <algorithm>
@@ -44,6 +47,52 @@ namespace {
 			}
 			limen::image::load( disk, pixels, { SIDE, SIDE }, 8, 4 );
 			picture.frames.emplace_back( limen::renderer::createTexture( disk ) );
+			picture.width = (float) SIDE;
+			return &picture;
+		}
+		// the engine's noise: a blurred one that tiles, its channels apart (a portal's frame's: scrolled two ways, each read through the other)
+		if ( file == "effect://noise" ) {
+			constexpr uint32_t SIDE = 256, CELLS = 16;
+			limen::stl::vector<uint8_t> pixels( SIDE * SIDE * 4 );
+			auto hash = []( uint32_t x, uint32_t y, uint32_t k ) { uint32_t h = x * 0x8DA6B343u ^ y * 0xD8163841u ^ k * 0xCB1AB31Fu; h ^= h >> 13; h *= 0x5BD1E995u; h ^= h >> 15; return ( h & 0xFFFFu ) / 65535.0f; };
+			for ( uint32_t y = 0; y < SIDE; ++y ) for ( uint32_t x = 0; x < SIDE; ++x ) for ( uint32_t k = 0; k < 4; ++k ) {
+				// two octaves of smooth value noise over cells that wrap
+				float sum = 0.0f, weight = 0.0f;
+				for ( uint32_t octave = 0, cells = CELLS; octave < 2; ++octave, cells *= 2 ) {
+					const float fx = ( x + 0.5f ) / SIDE * cells, fy = ( y + 0.5f ) / SIDE * cells;
+					const uint32_t x0 = (uint32_t) fx % cells, y0 = (uint32_t) fy % cells, x1 = ( x0 + 1 ) % cells, y1 = ( y0 + 1 ) % cells;
+					float tx = fx - std::floor( fx ), ty = fy - std::floor( fy );
+					tx = tx * tx * ( 3.0f - 2.0f * tx ); ty = ty * ty * ( 3.0f - 2.0f * ty );
+					const float a = hash( x0, y0, k + octave * 4 ), b = hash( x1, y0, k + octave * 4 ), c = hash( x0, y1, k + octave * 4 ), d = hash( x1, y1, k + octave * 4 );
+					const float w = octave == 0 ? 1.0f : 0.5f;
+					sum += w * ( a + ( b - a ) * tx + ( c - a ) * ty + ( a - b - c + d ) * tx * ty );
+					weight += w;
+				}
+				pixels[( y * SIDE + x ) * 4 + k] = (uint8_t) std::clamp( sum / weight * 255.0f, 0.0f, 255.0f );
+			}
+			pod::Image noise;
+			limen::image::load( noise, pixels, { SIDE, SIDE }, 8, 4 );
+			picture.frames.emplace_back( limen::renderer::createTexture( noise ) );
+			picture.width = (float) SIDE;
+			return &picture;
+		}
+		// a ramp of a colour (`effect://ramp/r,g,b`): dark to it, then to white (a portal's frame's flames, where it has no ramp of its own)
+		if ( file.starts_with( "effect://ramp/" ) ) {
+			const auto parts = limen::string::split( file.substr( 14 ), "," );
+			const pod::Vector3f color = { parts.size() > 0 ? (float) std::atof( parts[0].c_str() ) : 1.0f, parts.size() > 1 ? (float) std::atof( parts[1].c_str() ) : 1.0f, parts.size() > 2 ? (float) std::atof( parts[2].c_str() ) : 1.0f };
+			constexpr uint32_t SIDE = 64;
+			limen::stl::vector<uint8_t> pixels( SIDE * 4 );
+			for ( uint32_t x = 0; x < SIDE; ++x ) {
+				const float t = ( x + 0.5f ) / SIDE, dark = std::min( 1.0f, t * 1.6f ), white = std::clamp( ( t - 0.7f ) / 0.3f, 0.0f, 1.0f );
+				for ( uint32_t k = 0; k < 3; ++k ) {
+					const float c = color[k] * dark * dark;
+					pixels[x * 4 + k] = (uint8_t) std::clamp( ( c + ( 1.0f - c ) * white * white * 0.6f ) * 255.0f, 0.0f, 255.0f );
+				}
+				pixels[x * 4 + 3] = 255;
+			}
+			pod::Image ramp;
+			limen::image::load( ramp, pixels, { SIDE, 1 }, 8, 4 );
+			picture.frames.emplace_back( limen::renderer::createTexture( ramp ) );
 			picture.width = (float) SIDE;
 			return &picture;
 		}
@@ -232,5 +281,6 @@ void limen::effect::draw( float dt ) {
 		sprites.emplace_back( sprite );
 	}
 	limen::particles::sprites( sprites ); // (the CPU's particles)
+	limen::portal::frames( sprites ); // (the portals' frames)
 	limen::renderer::worldSprites( limen::renderer::WorldSprites{ sprites, view, projection } );
 }

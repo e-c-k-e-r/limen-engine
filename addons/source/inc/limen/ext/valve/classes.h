@@ -34,6 +34,12 @@ namespace ext {
 		void describeEntity( limen::graph::ImportContext& import, int32_t index, Entity& entity );
 		// a brush material that makes it a Trigger where it is no other class
 		constexpr const char* TRIGGER_MATERIAL = "tools/toolstrigger";
+
+		// what a game's classes share (Portal's, portal.h): a body of its brush model's box (in source units about its origin), metres
+		void boxed( limen::description::Builder&, const pod::AABB& bounds );
+		// a trigger's: who sets it off of its flags (clients, NPCs, pushables, physics), else `otherwise`; its behaviour and a box it passes through
+		uint32_t triggeredBy( int flags, uint32_t otherwise );
+		void triggered( limen::description::Builder&, Entity& keys, int flags, const pod::AABB* bounds, uint32_t who );
 	}
 }
 #endif

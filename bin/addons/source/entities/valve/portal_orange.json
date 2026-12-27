@@ -1,8 +1,8 @@
 {
-	// Portal's gun's orange portal (weapon_portalgun's): the engine's portal, its group's second, its rim Portal's orange
+	// Portal's gun's orange portal (weapon_portalgun's): the engine's portal, its group's second, its frame Portal's orange (portal.cpp's, as prop_portal's)
 	"name": "Portal",
 	"behaviors": [ "PortalBehavior" ],
 	"metadata": {
-		"portal": { "group": 0, "second": true, "open": false, "edge": "portal_2_edge", "color": [ 1.0, 0.63, 0.13, 1.0 ] }
+		"portal": { "group": 0, "second": true, "open": false, "edge": "portal_2_edge", "color": [ 1.0, 0.63, 0.13, 1.0 ], "noise": "valve://materials/models/portals/noise-blur-256x256.vtf", "ramp": "valve://materials/models/portals/portal-orange-color.vtf", "brightness": 4.0 }
 	}
 }

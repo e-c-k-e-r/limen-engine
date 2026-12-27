@@ -1,5 +1,7 @@
 #pragma once
 
+#include <limen/utils/renderer/backend.h>
+
 #include <limen/config.h>
 #include <limen/ext/ext.h>
 #include <limen/engine/entity/entity.h>
@@ -28,7 +30,11 @@ namespace limen {
 			bool second = false;
 			bool open = true; // closed: it is the surface it is on
 			pod::Vector2f size = { 1.6256f, 2.7432f }; // (m) its opening, wide and high: Portal 1's 64 by 108 units
-			pod::Vector4f color = {}; // its opening's rim, seen about what it shows (w: how strong); none: none
+			// its frame round its opening (Portal's fire): a noise picture scrolled two ways through the colours of a ramp (a row of them, dark to
+			// bright), `brightness` times; no noise: the engine's; no ramp: one made of its colour (w: how strong); neither: no frame
+			pod::Vector4f color = {};
+			limen::stl::string noise, ramp;
+			float brightness = 4.0f;
 			limen::stl::string edge; // an effect (limen::particles::effect: Portal's portal_1_edge) sent out round its opening while it is open; none: none
 			float depth = 2.0f; // (m) how far behind it what is in it may reach
 			// (m/s) out of it while it faces up (within 45 degrees) at least this fast upwards: Portal 1's 50 units/s, 225 when in by one that
@@ -95,6 +101,8 @@ namespace limen {
 	namespace portal {
 		// a point no portal may cover (in an active NoPortal volume)
 		bool LIMEN_API refused( const pod::Vector3f& point );
+		// the open portals' frames this frame, as world sprites (limen::renderer::WorldSprite::ramp's); an unpaired one's hole filled (its static)
+		void LIMEN_API frames( limen::stl::vector<limen::renderer::WorldSprite>& out );
 		// a group's portals closed (a cleanser's fizzle); false: none was open
 		bool LIMEN_API close( int32_t group );
 		// a portal may be put on what a ray met there (its body and feature): what is still, of a material that takes them (not NO_PORTAL)

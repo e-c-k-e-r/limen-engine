@@ -302,21 +302,6 @@ void postProcess() {
 	}
 */
 
-	// seen through a portal near its opening's edge: its rim's colour (where the way from the eye meets the opening, the oval's outer part)
-	if ( surface.portal > 0 && surface.portal < GHOST_TAG ) {
-		const PortalView v = portals.views[surface.portal - 1];
-		if ( v.color.w > 0.0 ) {
-			const float3 x = mul( v.back, float4( surface.position.world, 1.0 ) ).xyz, eye = v.parentEye.xyz, way = x - eye;
-			const float along = dot( way, v.normal.xyz );
-			if ( abs( along ) > 1.0e-6 ) {
-				const float3 off = eye + way * ( dot( v.centre.xyz - eye, v.normal.xyz ) / along ) - v.centre.xyz;
-				const float u = dot( off, v.right.xyz ) / dot( v.right.xyz, v.right.xyz ), w = dot( off, v.up.xyz ) / dot( v.up.xyz, v.up.xyz );
-				const float edge = smoothstep( 0.82, 1.0, sqrt( u * u + w * w ) ) * v.color.w;
-				outFragColor.rgb = lerp( outFragColor.rgb, v.color.rgb * 2.0, edge );
-			}
-		}
-	}
-
 	IMAGE_STORE( imageColor, outFragColor );
 	//IMAGE_STORE( imageBright, outFragBright );
 	IMAGE_STORE( imageMotion, outFragMotion );

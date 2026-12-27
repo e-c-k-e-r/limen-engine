@@ -6,6 +6,7 @@
 #include <limen/ext/valve/classes.h>
 #include <limen/ext/valve/common.h>
 #include <limen/ext/valve/items.h>
+#include <limen/ext/valve/portal.h>
 #include <limen/engine/io/io.h>
 #include <limen/utils/string/ext.h>
 #include <limen/utils/math/quaternion.h>
@@ -87,14 +88,8 @@ namespace {
 		b.set( name, ref );
 		return true;
 	}
-	// box of its brush model, metres about its origin
-	void boxed( Builder& b, const pod::AABB& bounds ) {
-		const pod::Vector3f half = ( bounds.max - bounds.min ) * 0.5f;
-		const pod::Vector3f extent = impl::convertPos( { std::max( half.x, 0.0f ), std::max( half.y, 0.0f ), std::max( half.z, 0.0f ) } );
-		b.set( "physics.type", "bounding box" );
-		b.set( "physics.center", impl::convertPos( ( bounds.min + bounds.max ) * 0.5f ) );
-		b.set( "physics.extent", pod::Vector3f{ std::abs( extent.x ), std::abs( extent.y ), std::abs( extent.z ) } );
-	}
+	using ext::valve::boxed;
+	using ext::valve::triggered;
 	// a mover: massless, pushes what it meets, boxed by its brush model or else its mesh
 	void moving( Builder& b, Entity& keys, const pod::AABB* bounds ) {
 		if ( keys.bodied ) return;
@@ -157,25 +152,35 @@ namespace {
 		return voiced;
 	}
 	// what touches a trigger by flags: 1 players, 2 npcs, 4 pushables and 8 physics both as bodies with mass, 64 all; none: `otherwise`
-	uint32_t whoOf( int flags, uint32_t otherwise ) {
-		uint32_t who = (uint32_t) flags & ( 1 | 2 | 64 );
-		if ( flags & ( 4 | 8 ) ) who |= 8;
-		return who ? who : otherwise;
-	}
-	// a trigger brush: a box of its brush model, faces or not, passed through
-	void triggered( Builder& b, Entity& keys, int flags, const pod::AABB* bounds, uint32_t who ) {
-		b.set( "trigger.enabled", keys.number( "StartDisabled", 0.0 ) == 0.0 );
-		b.set( "trigger.who", who );
-		const auto filter = keys.text( "filtername" );
-		if ( !filter.empty() ) b.set( "trigger.filter", filter );
-		b.behavior( "TriggerBehavior" );
-		if ( keys.bodied ) return;
-		keys.bodied = true;
-		if ( bounds ) ::boxed( b, *bounds );
-		else b.set( "physics.type", "bounding box" ); // of its mesh
-		b.set( "physics.mass", 0.0f );
-		b.set( "physics.category", "trigger" );
-	}
+	uint32_t whoOf( int flags, uint32_t otherwise ) { return ext::valve::triggeredBy( flags, otherwise ); }
+}
+
+// box of its brush model, metres about its origin
+void ext::valve::boxed( Builder& b, const pod::AABB& bounds ) {
+	const pod::Vector3f half = ( bounds.max - bounds.min ) * 0.5f;
+	const pod::Vector3f extent = impl::convertPos( { std::max( half.x, 0.0f ), std::max( half.y, 0.0f ), std::max( half.z, 0.0f ) } );
+	b.set( "physics.type", "bounding box" );
+	b.set( "physics.center", impl::convertPos( ( bounds.min + bounds.max ) * 0.5f ) );
+	b.set( "physics.extent", pod::Vector3f{ std::abs( extent.x ), std::abs( extent.y ), std::abs( extent.z ) } );
+}
+uint32_t ext::valve::triggeredBy( int flags, uint32_t otherwise ) {
+	uint32_t who = (uint32_t) flags & ( 1 | 2 | 64 );
+	if ( flags & ( 4 | 8 ) ) who |= 8;
+	return who ? who : otherwise;
+}
+// a trigger brush: a box of its brush model, faces or not, passed through
+void ext::valve::triggered( Builder& b, Entity& keys, int flags, const pod::AABB* bounds, uint32_t who ) {
+	b.set( "trigger.enabled", keys.number( "StartDisabled", 0.0 ) == 0.0 );
+	b.set( "trigger.who", who );
+	const auto filter = keys.text( "filtername" );
+	if ( !filter.empty() ) b.set( "trigger.filter", filter );
+	b.behavior( "TriggerBehavior" );
+	if ( keys.bodied ) return;
+	keys.bodied = true;
+	if ( bounds ) ext::valve::boxed( b, *bounds );
+	else b.set( "physics.type", "bounding box" ); // of its mesh
+	b.set( "physics.mass", 0.0f );
+	b.set( "physics.category", "trigger" );
 }
 
 bool ext::valve::describesClass( const limen::stl::string& classname ) {
@@ -185,8 +190,8 @@ bool ext::valve::describesClass( const limen::stl::string& classname ) {
 		|| classname.starts_with( "trigger_" ) || classname == "filter_activator_name" || classname == "filter_activator_class" || classname == "filter_multi"
 		|| classname == "func_tracktrain" || classname == "func_train" || classname == "path_track" || classname == "path_corner"
 		|| classname == "light" || classname == "light_spot" || classname == "light_dynamic" || classname == "light_environment" || classname == "ambient_generic"
-		|| classname == "func_breakable" || classname.starts_with( "prop_physics" ) || classname == "env_sprite" || classname == "env_glow" || classname == "prop_portal" || classname == "func_noportal_volume" || classname == "func_portal_bumper"
-		|| classname == "info_particle_system" || classname == "env_tonemap_controller";
+		|| classname == "func_breakable" || classname.starts_with( "prop_physics" ) || classname == "env_sprite" || classname == "env_glow" || classname == "info_particle_system" || classname == "env_tonemap_controller"
+		|| ext::valve::portal::describesClass( classname );
 }
 
 bool ext::valve::describeClass( limen::graph::ImportContext& import, const pod::Node& node, Entity& keys, const pod::AABB* bounds, bool touched ) {
@@ -199,6 +204,8 @@ bool ext::valve::describeClass( limen::graph::ImportContext& import, const pod::
 	const pod::Vector3f extent = bounds ? bounds->max - bounds->min : pod::Vector3f{};
 	const pod::Vector3f* size = bounds ? &extent : NULL;
 	bool voiced = false; // a mover, button or follower sound: AudioEmitterBehavior
+	// a game's own first (Portal's: portal.cpp)
+	if ( ext::valve::portal::describeClass( import, node, keys, bounds, b, flags ) ) return true;
 
 	// a switched or patterned light: named, styled, patterned or initially dark; the sun only when switched
 	// its pattern is a style's letters, styles 1-12 as in its lightmaps, else `pattern`, else its default style's
@@ -515,35 +522,6 @@ bool ext::valve::describeClass( limen::graph::ImportContext& import, const pod::
 		const double speed = keys.number( "speed", 100.0 );
 		b.set( "push.speed", (float) ( speed == 0.0 ? 100.0 : speed ) * units );
 		b.behavior( "PushBehavior" );
-	}
-	// Portal's portal: a pair by linkage group, the second its orange; its angles face it out of the surface it is on (Source's forward its +z, up its +y)
-	else if ( classname == "prop_portal" ) {
-		b.set( "portal.group", (int32_t) keys.number( "LinkageGroupID", 0.0 ) );
-		b.set( "portal.second", keys.number( "PortalTwo", 0.0 ) != 0.0 );
-		b.set( "portal.color", keys.number( "PortalTwo", 0.0 ) != 0.0 ? pod::Vector4f{ 1.0f, 0.63f, 0.13f, 1.0f } : pod::Vector4f{ 0.25f, 0.63f, 1.0f, 1.0f } ); // (its orange, its blue)
-		b.set( "portal.open", keys.number( "Activated", 0.0 ) != 0.0 );
-		b.set( "portal.edge", limen::stl::string( keys.number( "PortalTwo", 0.0 ) != 0.0 ? "portal_2_edge" : "portal_1_edge" ) ); // (its particles round it)
-		b.behavior( "PortalBehavior" );
-	}
-	// Portal's: where no portal may be put while it is active (flag 1: inactive at first); its box a body that meets nothing. A bumper's too: the gun's fit
-	// moves a portal out of it as out of an edge it overhangs (Portal moves one out of a bumper; it refuses one in a no-portal volume)
-	else if ( classname == "func_noportal_volume" || classname == "func_portal_bumper" ) {
-		b.set( "noPortal.active", ( flags & 1 ) == 0 );
-		if ( !keys.bodied ) {
-			keys.bodied = true;
-			if ( bounds ) ::boxed( b, *bounds );
-			else b.set( "physics.type", "bounding box" );
-			b.set( "physics.mass", 0.0f );
-			b.set( "physics.category", "trigger" );
-			b.set( "physics.mask", "none" );
-		}
-		b.behavior( "NoPortalBehavior" );
-	}
-	// Portal's emancipation grid: a gun's portals close as its carrier passes, what is loose is taken out (its cubes told apart)
-	else if ( classname == "trigger_portal_cleanser" ) {
-		::triggered( b, keys, flags, bounds, ::whoOf( flags, PLAYERS ) );
-		b.set( "cleanser.box", limen::stl::string( "prop_weighted_cube" ) );
-		b.behavior( "CleanserBehavior" );
 	}
 	// moves to its target, keeping its offset from the landmark if any; flag 32 keeps its facing
 	else if ( classname == "trigger_teleport" ) {

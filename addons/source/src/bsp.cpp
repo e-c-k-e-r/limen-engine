@@ -2514,7 +2514,7 @@ namespace impl {
 			const auto& vmt = read ? *read : none;
 			// opaque unless the vmt sets a mode: basealpha is often not opacity, $basealphaenvmapmask, $selfillum
 			material.modeAlpha = pod::Material::AlphaMode::OPAQUE;
-			bool liquid = false;
+			bool liquid = false, refract = false;
 			if ( !read ) goto PEETAH;
 			// its footstep and impact surface; a model's own wins, see loadMdl
 			if ( !surfaces.count( matName ) ) surfaces[matName] = vmt.text( "$surfaceprop", "default" ); // the game's fallback when unset
@@ -2565,6 +2565,21 @@ namespace impl {
 				}
 			}
 
+			// Refract's glass: no base of its own, what is behind seen through it darkened by its tint (an sRGB colour) and its envmap's reflection over
+			// it: a pane of its tint over what is behind, letting through as much as its tint does, bent by its $normalmap where light is traced
+			refract = vmt.text( "shader" ) == "refract";
+			if ( refract ) {
+				float tint[3] = { 1.0f, 1.0f, 1.0f };
+				ext::valve::colorOf( vmt.text( "$refracttint" ), tint );
+				for ( float& c : tint ) c = std::pow( c, 2.2f );
+				material.modeAlpha = pod::Material::AlphaMode::BLEND;
+				material.colorBase = { tint[0], tint[1], tint[2], std::clamp( 1.0f - ( tint[0] + tint[1] + tint[2] ) / 3.0f, 0.1f, 0.6f ) };
+				material.factorMetallic = 0.0f;
+				material.factorRoughness = 0.05f;
+				material.factorTransmission = 1.0f;
+				material.factorIor = 1.5f;
+			}
+
 			// self-illuminated; an additive material's selfillum mask emits nothing
 			if ( material.modeAlpha == pod::Material::AlphaMode::EMISSIVE ) material.colorEmissive = { 1.0f, 1.0f, 1.0f, 1.0f };
 			// cubemap
@@ -2600,8 +2615,8 @@ namespace impl {
 			if ( vmt.number( "$ssbump" ) == 1 ) {
 				// to-do: handle bumpmaps
 			// normal map
-			} else if ( !vmt.text( liquid ? "$normalmap" : "$bumpmap" ).empty() ) {
-				auto matName = vmt.text( liquid ? "$normalmap" : "$bumpmap" );
+			} else if ( !vmt.text( liquid || refract ? "$normalmap" : "$bumpmap" ).empty() ) {
+				auto matName = vmt.text( liquid || refract ? "$normalmap" : "$bumpmap" );
 				auto vtfPath = FMT_FORMAT("materials/{}.vtf", matName);
 
 				// retrieve
@@ -2666,8 +2681,8 @@ namespace impl {
 					continue;
 				}
 			}
-			// a liquid has no base texture, white so only lighting and tint show
-			if ( liquid ) {
+			// a liquid or a refracting pane has no base texture, white so only lighting and tint show
+			if ( liquid || refract ) {
 				limen::stl::vector<uint8_t> white = { 255, 255, 255, 255 };
 				limen::image::load( image, white, { 1, 1 }, 8, 4 );
 				continue;

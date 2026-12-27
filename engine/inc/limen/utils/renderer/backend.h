@@ -143,6 +143,10 @@ namespace limen {
 			enum Blend : uint8_t { ALPHA, ADDITIVE, MODULATE } blend = ALPHA; // over what is behind by its alpha; added to it (light, fire); darkening it as its texel is below grey (Source's DecalModulate)
 			bool depth = true; // hidden behind what is in front of it
 			bool view = false; // a view model's (a muzzle's flash): in their band of depth, hidden by the gun in front of it, over the world
+			// with one: a portal's frame (Portal's PortalRefract fire): its texture a noise picture scrolled two ways, this the colours its flames take
+			// (a row, dark to bright); its colour: x how bright, y how open (the hole's radius), z its static (1: the hole filled: unpaired), w the
+			// time (s); its uv 0 to 1 over its quad (the opening times 1.075, the rim's outer border), v down. A backend without its shader leaves it out
+			TextureId ramp = 0;
 		};
 		struct LIMEN_API WorldSprites {
 			const limen::stl::vector<WorldSprite>& sprites;
@@ -311,7 +315,6 @@ namespace limen {
 			pod::Vector4f parentEye = {}; // where its parent's is
 			// the opening it is seen through, in the parent's world: its middle, its half width and half height along its right and up, the way it faces
 			pod::Vector4f centre = {}, right = {}, up = {}, normal = {};
-			pod::Vector4f color = {}; // its opening's rim (w: how strong; none: none)
 		};
 		// what is halfway through a portal drawn again where it comes out (its object turned through, kept to what is past the partner): the engine gives its
 		// ObjectId (limen::renderer::setPortals makes it its row)
