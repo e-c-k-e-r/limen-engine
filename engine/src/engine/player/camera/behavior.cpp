@@ -7,6 +7,8 @@
 
 #include <limen/utils/hook/hook.h>
 #include <limen/utils/time/time.h>
+#include <cstdlib>
+#include <cmath>
 #include <limen/ext/json/json.h>
 #include <limen/utils/userdata/userdata.h>
 #include <limen/utils/window/window.h>
@@ -82,6 +84,19 @@ LIMEN_BEHAVIOR_TRAITS_CPP(limen::PlayerCameraBehavior, ticks = true, renders = f
 bool limen::PlayerCameraBehavior::kick( limen::Object& self, const pod::Vector3f& degrees ) {
 	if ( !this->hasComponent<limen::PlayerCameraBehavior::State>() ) return false;
 	this->getComponent<limen::PlayerCameraBehavior::State>().punch.velocity += degrees * 20.0f;
+	return true;
+}
+bool limen::PlayerCameraBehavior::shake( limen::Object& self, float amplitude, float frequency, float seconds ) {
+	if ( !this->hasComponent<limen::PlayerCameraBehavior::State>() ) return false;
+	auto& shaking = this->getComponent<limen::PlayerCameraBehavior::State>().shaking;
+	const double now = limen::time::current;
+	// (one shaking harder now goes on)
+	if ( shaking.start >= 0.0 && now < shaking.start + shaking.seconds ) {
+		const float left = shaking.amplitude * (float) ( ( shaking.start + shaking.seconds - now ) / std::max( 1.0e-3f, shaking.seconds ) );
+		if ( left > amplitude ) return true;
+	}
+	shaking.amplitude = std::max( 0.0f, amplitude ); shaking.frequency = std::max( 0.0f, frequency ); shaking.seconds = std::max( 0.0f, seconds );
+	shaking.start = now; shaking.next = now;
 	return true;
 }
 void limen::PlayerCameraBehavior::initialize( limen::Object& self ) {
@@ -266,11 +281,34 @@ void limen::PlayerCameraBehavior::tick( limen::Object& self ) {
 		}
 	}
 
+	// a shake: a new aim each 1/frequency seconds within what is left of it, swung toward by a sine that quickens as it dies (Source's CalcShake);
+	// what moved the camera last tick taken back first
+	{
+		auto& shaking = metadata.shaking;
+		if ( !metadata.fixed ) cameraTransform.position -= shaking.applied; // (a fixed camera is put where it is each tick)
+		shaking.applied = {}; shaking.roll = 0.0f;
+		const double now = limen::time::current;
+		if ( shaking.start >= 0.0 && now < shaking.start + shaking.seconds && shaking.amplitude > 0.0f ) {
+			if ( now >= shaking.next ) {
+				shaking.next = now + ( shaking.frequency > 0.0f ? 1.0 / shaking.frequency : 1.0e9 );
+				const auto random = [&]( float most ) { return ( (float) std::rand() / (float) RAND_MAX * 2.0f - 1.0f ) * most; };
+				shaking.aim = { random( shaking.amplitude ), random( shaking.amplitude ), random( shaking.amplitude ) };
+				shaking.aimRoll = random( shaking.amplitude * 0.25f );
+			}
+			const float fraction = (float) ( ( shaking.start + shaking.seconds - now ) / std::max( 1.0e-3f, shaking.seconds ) );
+			const float quicker = fraction > 0.0f ? shaking.frequency / fraction : 0.0f;
+			const float swing = fraction * fraction * std::sin( (float) std::fmod( now * quicker, 6283.18530718 ) );
+			shaking.applied = shaking.aim * swing;
+			shaking.roll = shaking.aimRoll * swing;
+			cameraTransform.position += shaking.applied;
+		} else shaking.start = -1.0;
+	}
+
 	// (the kick: up is against a turn about +x, right with one about +y)
 	{
 		const auto& punch = metadata.punch;
 		const float rad = 3.14159265358f / 180.0f;
-		metadata.applied = limen::quaternion::multiply( limen::quaternion::multiply( limen::quaternion::axisAngle( pod::Vector3f{ 1, 0, 0 }, -punch.angle.x * rad ), limen::quaternion::axisAngle( pod::Vector3f{ 0, 1, 0 }, punch.angle.y * rad ) ), limen::quaternion::axisAngle( pod::Vector3f{ 0, 0, 1 }, metadata.viewRoll + punch.angle.z * rad + metadata.portal.roll ) );
+		metadata.applied = limen::quaternion::multiply( limen::quaternion::multiply( limen::quaternion::axisAngle( pod::Vector3f{ 1, 0, 0 }, -punch.angle.x * rad ), limen::quaternion::axisAngle( pod::Vector3f{ 0, 1, 0 }, punch.angle.y * rad ) ), limen::quaternion::axisAngle( pod::Vector3f{ 0, 0, 1 }, metadata.viewRoll + ( punch.angle.z + metadata.shaking.roll ) * rad + metadata.portal.roll ) );
 		cameraTransform.orientation = limen::quaternion::multiply( limen::quaternion::multiply( limen::quaternion::axisAngle( pod::Vector3f{ 0, 1, 0 }, yaw ), limen::quaternion::axisAngle( pod::Vector3f{ 1, 0, 0 }, pitch ) ), metadata.applied );
 	}
 

@@ -225,10 +225,24 @@ limen::stl::string ext::valve::localized( const limen::stl::string& token ) {
 	std::lock_guard<std::mutex> lock( ::mutex );
 	if ( !::read.strings ) {
 		::read.strings = true;
-		for ( const char* file : { "valve://resource/hl2_english.txt", "valve://resource/ep2_english.txt", "valve://resource/episodic_english.txt", "valve://resource/cstrike_english.txt" } ) {
-			if ( !limen::io::exists( file ) ) continue;
-			limen::stl::vector<uint8_t> bytes;
-			if ( !limen::io::readAsBuffer( bytes, file ) ) continue;
+		// every mounted game's resource/<game>_english.txt (its captions' are ext::valve::caption's), in mount order: the first's token wins
+		limen::stl::vector<limen::stl::vector<uint8_t>> files;
+		{
+			limen::stl::string prefix, relative;
+			limen::io::splitUri( "valve://resource", prefix, relative );
+			limen::vfs::Lock mounted;
+			for ( auto& mount : limen::vfs::mounts ) {
+				if ( mount.prefix != prefix || !mount.list || !mount.read ) continue;
+				for ( auto name : mount.list( mount, "resource", "txt", false ) ) {
+					name = limen::string::lowercase( limen::string::replace( name, "\\", "/" ) );
+					const auto file = name.substr( name.rfind( '/' ) + 1 );
+					if ( !file.ends_with( "_english.txt" ) || file.starts_with( "closecaption" ) ) continue;
+					limen::stl::vector<uint8_t> bytes;
+					if ( mount.read( mount, name.starts_with( "resource/" ) ? name : "resource/" + file, bytes ) ) files.emplace_back( std::move( bytes ) );
+				}
+			}
+		}
+		for ( const auto& bytes : files ) {
 			ext::valve::KeyValues root;
 			ext::valve::parseKeyValues( root, ext::valve::utf8Of( bytes ) );
 			const auto* lang = root.find( "lang" );

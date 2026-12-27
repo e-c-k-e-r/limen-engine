@@ -53,7 +53,10 @@ namespace limen {
 		// a line's words at the bottom middle for `seconds` (closed captions: Source's <clr:r,g,b> colours what follows, <cr> breaks it, its other
 		// tags are dropped), the newest under the rest; and a hint, a line in the lower middle until taken away ("") or `seconds` pass (0: until then)
 		void LIMEN_API caption( const limen::stl::string& text, float seconds );
-		void LIMEN_API hint( const limen::stl::string& text, float seconds = 0.0f );
+		void LIMEN_API hint( const limen::stl::string& text, float seconds = 0.0f ); // (%+use%: the key bound to the action)
+		// the screen faded with a colour over the scene: to it over `seconds`, held `hold` seconds then gone (or kept: `stays`); `in`: from it, held
+		// first, then to nothing over `seconds` (Source's env_fade)
+		void LIMEN_API fade( const pod::Vector4f& color, float seconds, float hold, bool in, bool stays = false );
 
 		// the drop-down console (the backquote key): it has the keyboard while it is open
 		namespace console {

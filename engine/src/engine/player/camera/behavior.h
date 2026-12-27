@@ -13,6 +13,9 @@ namespace limen {
 	namespace PlayerCameraBehavior {
 		// its view kicked by degrees up, right and rolled (Source's ViewPunch: the spring's speed given twenty times it); false: no such camera
 		bool kick( limen::Object&, const pod::Vector3f& degrees );
+		// its view shaken: as much as `amplitude` metres (and a quarter of it in degrees rolled), anew `frequency` times a second, less and less
+		// over `seconds` (Source's env_shake, ScreenShake); a stronger one in its place; false: no such camera
+		bool shake( limen::Object&, float amplitude, float frequency, float seconds );
 		// property change flags
 		enum Changes : uint32_t { LENS = 1, EYE = 2 }; // its camera's projection, its camera's mount
 		LIMEN_BEHAVIOR_DEFINE_TYPE();
@@ -64,6 +67,8 @@ namespace limen {
 			pod::Quaternion<> applied = { 0, 0, 0, 1 }; // the kick and the roll put on its pitch last tick
 			// the roll a portal left it (radians), eased back to level at a rate (degrees/s) that grows to Portal 1's (FixTeleportationRoll)
 			struct { float roll = 0.0f, rate = 0.0f; } portal;
+			// a shake: how much, how often, for how long from when; where it aims now; what of it was put on the camera last tick
+			struct { float amplitude = 0.0f, frequency = 0.0f, seconds = 0.0f; double start = -1.0, next = 0.0; pod::Vector3f aim = {}; float aimRoll = 0.0f, roll = 0.0f; pod::Vector3f applied = {}; } shaking;
 
 			// its look in a record (a save's player): its camera's turn about the body, and how far it is turned
 			void pack( limen::Object&, limen::record::Writer& );

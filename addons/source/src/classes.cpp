@@ -231,6 +231,7 @@ bool ext::valve::describesClass( const limen::stl::string& classname ) {
 		|| classname == "func_tracktrain" || classname == "func_train" || classname == "path_track" || classname == "path_corner"
 		|| classname == "light" || classname == "light_spot" || classname == "light_dynamic" || classname == "light_environment" || classname == "ambient_generic"
 		|| classname == "func_breakable" || classname.starts_with( "prop_physics" ) || classname == "env_sprite" || classname == "env_glow" || classname == "info_particle_system" || classname == "env_tonemap_controller" || classname == "logic_choreographed_scene"
+		|| classname == "env_shake" || classname == "env_fade" || classname == "env_hudhint"
 		|| ext::valve::portal::describesClass( classname );
 }
 
@@ -497,6 +498,32 @@ bool ext::valve::describeClass( limen::graph::ImportContext& import, const pod::
 	}
 	// what drives the exposure by I/O: the scene's adaptation and the bloom's strength (it has no keys)
 	else if ( classname == "env_tonemap_controller" ) b.behavior( "ExposureControlBehavior" );
+	// the player's view shaken (shake.cpp: its amplitude units the view moves, a quarter of them degrees rolled; flag 1 everywhere), the screen faded
+	// (flag 1 from its colour, 8 kept), a hint shown (its message a localised token's: hint_use_items)
+	else if ( classname == "env_shake" ) {
+		b.set( "shake.amplitude", (float) keys.number( "amplitude", 4.0 ) * units );
+		b.set( "shake.frequency", (float) keys.number( "frequency", 2.5 ) );
+		b.set( "shake.duration", (float) keys.number( "duration", 1.0 ) );
+		b.set( "shake.radius", (float) keys.number( "radius", 500.0 ) * units );
+		b.set( "shake.everywhere", ( flags & 1 ) != 0 );
+		b.behavior( "ShakeBehavior" );
+	}
+	else if ( classname == "env_fade" ) {
+		const auto color = ::triple( keys, "rendercolor" );
+		b.set( "fade.color", pod::Vector4f{ color.x / 255.0f, color.y / 255.0f, color.z / 255.0f, (float) keys.number( "renderamt", 255.0 ) / 255.0f } );
+		b.set( "fade.duration", (float) keys.number( "duration", 2.0 ) );
+		b.set( "fade.hold", (float) keys.number( "holdtime", 0.0 ) );
+		b.set( "fade.in", ( flags & 1 ) != 0 );
+		b.set( "fade.stays", ( flags & 8 ) != 0 );
+		b.behavior( "FadeBehavior" );
+	}
+	else if ( classname == "env_hudhint" ) {
+		const auto message = keys.text( "message" );
+		const auto localized = message.empty() ? limen::stl::string() : ext::valve::localized( "#" + message );
+		b.set( "hint.text", localized.empty() ? message : localized );
+		b.set( "hint.seconds", 13.0f ); // (UTIL_HudHintText's KeyHintMessageShow fades it out from 12 s over 1 s)
+		b.behavior( "HintBehavior" );
+	}
 	// a choreographed scene: its SceneFile's lines and triggers as a timeline (ext::valve::scene), played by Start
 	else if ( classname == "logic_choreographed_scene" ) {
 		b.set( "timeline.file", keys.text( "SceneFile" ) );

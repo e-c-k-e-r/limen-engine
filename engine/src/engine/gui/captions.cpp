@@ -1,8 +1,9 @@
-// captions and hints: words over the scene in the lower middle, each for a while (limen::gui::caption, hint)
+// over the scene: captions and hints, words in the lower middle each for a while (limen::gui::caption, hint), and fades (limen::gui::fade)
 #include <limen/engine/gui/gui.h>
 #include <limen/utils/time/time.h>
 #include <limen/utils/string/ext.h>
 #include <limen/utils/init/init.h>
+#include <limen/utils/io/inputs.h>
 
 #include <algorithm>
 #include <cstdlib>
@@ -14,6 +15,34 @@ namespace {
 	std::mutex captioning;
 	limen::stl::vector<Caption> captions;
 	struct { limen::stl::string text; double until = -1.0; } shownHint; // (until < 0: until taken away)
+	// a fade: its colour, from when, how long to it (or from it, held first), held, kept
+	struct Fade { pod::Vector4f color; double start = 0.0; float seconds = 0.0f, hold = 0.0f; bool in = false, stays = false; };
+	limen::stl::vector<Fade> fades;
+	// how much of its colour covers the screen now; < 0: done (Source's view_effects.cpp's FadeCalculate)
+	float coverOf( const Fade& f, double now ) {
+		const double t = now - f.start;
+		if ( f.in ) {
+			if ( t < f.hold ) return 1.0f;
+			if ( t >= f.hold + f.seconds ) return -1.0f;
+			return f.seconds > 0.0f ? 1.0f - (float) ( ( t - f.hold ) / f.seconds ) : -1.0f;
+		}
+		if ( t < f.seconds ) return f.seconds > 0.0f ? (float) ( t / f.seconds ) : 1.0f;
+		if ( f.stays || t < f.seconds + f.hold ) return 1.0f;
+		return -1.0f;
+	}
+	// %+action%: the key bound to it, as the device in use names it
+	limen::stl::string promptsOf( limen::stl::string text ) {
+		for ( size_t at = text.find( "%+" ); at != limen::stl::string::npos; at = text.find( "%+", at + 1 ) ) {
+			const size_t end = text.find( '%', at + 2 );
+			if ( end == limen::stl::string::npos ) break;
+			const auto action = "+" + limen::string::lowercase( text.substr( at + 2, end - at - 2 ) );
+			limen::stl::string key;
+			for ( const auto& [ bound, command ] : limen::inputs::binds() ) if ( limen::string::lowercase( command ) == action ) { key = limen::inputs::label( bound ); break; }
+			if ( key.empty() ) key = action.substr( 1 );
+			text.replace( at, end - at + 1, "[" + key + "]" );
+		}
+		return text;
+	}
 
 	// Source's caption tags: <clr:r,g,b> (and <playerclr:a:b>, its first) colours what follows, <cr> breaks the line, the rest are dropped
 	limen::stl::vector<Run> runsOf( const limen::stl::string& text ) {
@@ -56,6 +85,20 @@ namespace {
 	float widthOf( const limen::stl::vector<Word>& line, const limen::gui::Style& style ) { return line.empty() ? 0.0f : line.back().x + limen::gui::measure( line.back().text, style ).x; }
 
 	void draw() {
+		// the fades first, under the words: each its colour as much as it covers
+		{
+			limen::stl::vector<Fade> covering;
+			{
+				std::lock_guard<std::mutex> lock( ::captioning );
+				std::erase_if( ::fades, []( const Fade& f ) { return ::coverOf( f, limen::time::current ) < 0.0f; } );
+				covering = ::fades;
+			}
+			const auto screen = limen::gui::screen();
+			for ( const auto& f : covering ) {
+				const float cover = std::clamp( ::coverOf( f, limen::time::current ), 0.0f, 1.0f ) * f.color.w;
+				if ( cover > 0.0f ) limen::gui::rect( { 0, 0, screen.x, screen.y }, { f.color.x, f.color.y, f.color.z, cover } );
+			}
+		}
 		limen::stl::vector<Caption> shown;
 		limen::stl::string hint;
 		{
@@ -109,7 +152,13 @@ void limen::gui::caption( const limen::stl::string& text, float seconds ) {
 void limen::gui::hint( const limen::stl::string& text, float seconds ) {
 	{
 		std::lock_guard<std::mutex> lock( ::captioning );
-		::shownHint.text = text;
+		::shownHint.text = ::promptsOf( text );
 		::shownHint.until = text.empty() || seconds <= 0.0f ? -1.0 : limen::time::current + seconds;
 	}
+}
+void limen::gui::fade( const pod::Vector4f& color, float seconds, float hold, bool in, bool stays ) {
+	std::lock_guard<std::mutex> lock( ::captioning );
+	if ( in ) std::erase_if( ::fades, []( const Fade& f ) { return f.stays; } ); // (what fades in ends what was kept faded out)
+	::fades.push_back( { color, limen::time::current, std::max( 0.0f, seconds ), std::max( 0.0f, hold ), in, stays } );
+	if ( ::fades.size() > 8 ) ::fades.erase( ::fades.begin() );
 }
