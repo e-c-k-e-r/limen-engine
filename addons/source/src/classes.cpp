@@ -16,6 +16,7 @@
 #include <limen/utils/renderer/backend.h>
 #include <limen/engine/light/behavior.h>
 #include <limen/engine/object/behavior.h>
+#include <limen/engine/animation/animated.h>
 
 #include <algorithm>
 #include <filesystem>
@@ -959,6 +960,14 @@ void ext::valve::describeEntity( limen::graph::ImportContext& import, int32_t in
 			b.set( "graph.key", shapes );
 			if ( !keys.text( "DefaultAnim" ).empty() ) b.set( "graph.animations.animation", keys.text( "DefaultAnim" ) );
 			b.set( "graph.valve.sequences", clips );
+			// the sounds its clips play as they come to them (its sequences' AE_CL_PLAYSOUND and AE_CL_STOPSOUND: an elevator's doors, a dropper's cover)
+			limen::stl::vector<ext::valve::Sequence> sequences;
+			limen::stl::vector<limen::AnimatedBehavior::Sound> sounds;
+			if ( ext::valve::mdlSequences( "valve://" + model, sequences ) ) for ( const auto& sequence : sequences ) {
+				if ( std::none_of( clips.begin(), clips.end(), [&]( const auto& clip ) { return limen::string::lowercase( clip ) == limen::string::lowercase( sequence.name ); } ) ) continue;
+				for ( const auto& sound : sequence.sounds ) sounds.emplace_back( limen::AnimatedBehavior::Sound{ sequence.name, "script:" + sound.name, sound.seconds, sound.stop } );
+			}
+			if ( !sounds.empty() ) b.set( "animated.sounds", sounds );
 			b.set( "graph.valve.body", body );
 			b.set( "graph.valve.skin", skin );
 			if ( skins.size() > 1 ) b.set( "graph.valve.skins", limen::stl::vector<int32_t>( skins.begin() + 1, skins.end() ) );

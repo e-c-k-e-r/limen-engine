@@ -17,7 +17,7 @@ namespace ext {
 		// a sequence of a model (not of what it includes): its name, its activity (ACT_VM_RELOAD), how long it plays (Source's SequenceDuration), and the
 		// sounds its events play (AE_CL_PLAYSOUND: a sound script's name), seconds into it
 		struct Sequence {
-			struct Sound { float seconds = 0; limen::stl::string name; };
+			struct Sound { float seconds = 0; limen::stl::string name; bool stop = false; }; // (stop: AE_CL_STOPSOUND, the playing one stopped)
 			limen::stl::string name, activity;
 			float seconds = 0;
 			limen::stl::vector<Sound> sounds;

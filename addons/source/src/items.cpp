@@ -378,7 +378,7 @@ void ext::valve::describeItem( Builder& b, const limen::stl::string& classname )
 		b.set( "item.view.animations", animations );
 		// the sounds its clips' events play as they play (the 357's reload, the AR2's, the crossbow's: c_baseanimating.cpp's AE_CL_PLAYSOUND)
 		limen::stl::unordered_map<limen::stl::string, limen::stl::vector<limen::ItemBehavior::Cue>> sounds;
-		for ( const auto& sequence : sequences ) for ( const auto& sound : sequence.sounds ) sounds[sequence.name].emplace_back( limen::ItemBehavior::Cue{ sound.seconds, "script:" + sound.name } );
+		for ( const auto& sequence : sequences ) for ( const auto& sound : sequence.sounds ) if ( !sound.stop ) sounds[sequence.name].emplace_back( limen::ItemBehavior::Cue{ sound.seconds, "script:" + sound.name } );
 		if ( !sounds.empty() ) b.set( "item.view.sounds", sounds );
 		// where its shots leave it: its `muzzle` attachment, a place on a bone
 		limen::stl::vector<ext::valve::Attachment> attachments;

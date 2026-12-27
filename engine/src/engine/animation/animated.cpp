@@ -1,4 +1,4 @@
-#include "animated.h"
+#include <limen/engine/animation/animated.h>
 #include <limen/engine/description/description.h>
 #include <limen/engine/animation/animator.h>
 #include <limen/engine/graph/graph.h>
@@ -9,6 +9,9 @@
 #include <limen/engine/property/entity.h>
 #include <limen/utils/init/init.h>
 #include <limen/utils/time/time.h>
+#include <limen/engine/sound/sound.h>
+#include <limen/utils/io/fmt.h>
+#include <cstdio>
 
 #include <algorithm>
 
@@ -62,6 +65,15 @@ bool limen::AnimatedBehavior::play( limen::Object& self, const limen::stl::strin
 	++m.run.generation;
 	limen::io::fire( self, "OnAnimationBegun", {}, self.uid() );
 	::schedule( self, m, limen::animator::length( self, clip ) / rate );
+	// its sounds as it comes to them: each by its place in the list, with this generation
+	for ( size_t i = 0; i < m.sounds.size(); ++i ) {
+		if ( m.sounds[i].clip != clip ) continue;
+		limen::io::Message cue;
+		cue.input = "AnimationSound";
+		cue.parameter = limen::io::Parameter( limen::stl::string( FMT_FORMAT( "{} {}", m.run.generation, i ) ) );
+		cue.caller = self.uid();
+		limen::io::input( self, cue, std::max( 0.0f, m.sounds[i].seconds / rate ) );
+	}
 	return true;
 }
 void limen::AnimatedBehavior::setDefault( limen::Object& self, const limen::stl::string& clip ) {
@@ -107,6 +119,15 @@ void limen::AnimatedBehavior::initialize( limen::Object& self ) {
 		m.run.clip.clear();
 		limen::io::fire( e.as<limen::Object>(), "OnAnimationDone", {}, e.uid() );
 	} );
+	in( "AnimationSound", Kind::STRING, "(a clip's sound as it comes to it)", [=]( limen::Entity& e, const limen::io::Message& msg ) {
+		auto& m = meta( e );
+		uint32_t generation = 0; size_t index = 0;
+		if ( msg.caller != e.uid() || std::sscanf( msg.parameter.string().c_str(), "%u %zu", &generation, &index ) != 2 || generation != m.run.generation || index >= m.sounds.size() ) return;
+		const auto& sound = m.sounds[index];
+		auto& playing = m.run.playing[sound.sound];
+		if ( sound.stop ) { limen::sound::stop( e, playing ); playing.clear(); }
+		else playing = limen::sound::play( e, sound.sound );
+	} );
 	limen::io::declare( self, limen::io::Output{ "OnAnimationBegun", Kind::NONE, "a clip played once began" } );
 	limen::io::declare( self, limen::io::Output{ "OnAnimationDone", Kind::NONE, "a clip played once ended" } );
 	// drawn with its skin from the start, where it is not its model's own (its node's mesh is skin 0's or its importer's pick)
@@ -124,6 +145,17 @@ const limen::property::Table& limen::AnimatedBehavior::State::properties() {
 		LIMEN_PROPERTY( rate, "animated.rate", "how fast its clips play" ).min( 0 ),
 		LIMEN_PROPERTY( skins, "animated.skins", "its skins: meshes of its graph's model, by key or the end of one" ),
 		LIMEN_PROPERTY( skin, "animated.skin", "the skin it is drawn with" ).effects( SKIN ),
+		LIMEN_PROPERTY( sounds, "animated.sounds", "its clips' sounds: clip, seconds into it, sound, stop" ),
+	} );
+	return table;
+}
+const limen::property::Table& limen::AnimatedBehavior::Sound::properties() {
+	using Self = limen::AnimatedBehavior::Sound;
+	static const auto table = limen::property::table<Self>( "sound", {
+		LIMEN_PROPERTY( clip, "clip", "the clip" ),
+		LIMEN_PROPERTY( seconds, "seconds", "this far into it" ).min( 0 ),
+		LIMEN_PROPERTY( sound, "sound", "the sound (a file, script:, schema:)" ),
+		LIMEN_PROPERTY( stop, "stop", "it stops the sound instead" ),
 	} );
 	return table;
 }
