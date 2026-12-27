@@ -72,6 +72,7 @@ local function release( holder, eye, launch )
 	physics:stopDriving()
 	physics:setMass( mass )
 	physics:enableGravity( true )
+	prop:fire( launch and "OnPhysGunPunt" or "OnPhysGunDrop", nil, holder and holder:uid() or 0 )
 	if launch and eye then
 		-- player_pickup.cpp: 1500 u/s to 100 kg, falling on a spline to 700 u/s at 600 kg; a random spin of up to 600 degrees a second each way
 		local speed = 1500
@@ -92,6 +93,7 @@ ent:addHook( "item:Holster.%UID%", function( payload ) release( entities.get( pa
 local function takeHold( holder, eye, prop )
 	local physics = prop:getComponent( "PhysicsBody" )
 	held.uid = prop:uid()
+	prop:fire( "OnPhysGunPickup", nil, holder and holder:uid() or 0 )
 	held.mass = physics:getMass()
 	local transform = prop:getComponent( "Transform" ):flatten()
 	held.turn = eye.orientation:inverse():multiply( transform.orientation )
@@ -205,6 +207,7 @@ ent:bind( "tick", function( self )
 		if way.y < 0 then way = Vector3f( way.x, way.y * -0.65, way.z ):normalize() end
 		local dv = math.min( ( 15000 / mass + 600 ) * UNIT, 2000 * UNIT )
 		physics:applyImpulse( way * ( physics:getMass() * dv ) )
+		prop:fire( "OnPhysGunPunt", nil, holder:uid() )
 		blast( eye, eye.position + forward * depth )
 		play( holder, sounds.launch[math.random( 1, #sounds.launch )], 0.27, 1.1 + math.random() * 0.1 )
 		inventory.animate( ent, "fire2" )

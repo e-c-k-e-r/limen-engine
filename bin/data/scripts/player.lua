@@ -96,6 +96,7 @@ local function takeHold( prop )
 	hands.error, hands.since = 0, time.current()
 	physics:setMass( 1 )
 	physics:enableGravity( false )
+	prop:fire( "OnPlayerPickup", nil, ent:uid() ) -- (Source's prop: a hint it shows goes as it is taken up)
 end
 -- what the hands carry let go of: thrown along the eye (player_throwforce 1000 u times its mass from half to four, a spin), or dropped; false when
 -- they carry nothing
@@ -107,6 +108,7 @@ local function letGo( throw )
 	physics:stopDriving()
 	physics:setMass( hands.mass )
 	physics:enableGravity( true )
+	prop:fire( "OnPhysGunDrop", nil, ent:uid() ) -- (Source's, as the player's hands let go too)
 	if throw then
 		local factor = 0.5 + ( math.min( math.max( hands.mass, 0.5 ), 15 ) - 0.5 ) / 14.5 * 3.5
 		physics:applyImpulse( eyeOf():axes().forward * ( 1000 * UNIT * factor ) )
