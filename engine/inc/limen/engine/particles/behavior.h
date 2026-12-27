@@ -71,5 +71,7 @@ namespace limen {
 		void LIMEN_API sprites( limen::stl::vector<limen::renderer::WorldSprite>& out ); // what they show this frame, as world sprites
 		void LIMEN_API burst( limen::Object& emitter, uint32_t count ); // as many sent out at once
 		size_t LIMEN_API count(); // alive
+		// an effect played once where `at` is, turned so, in the current scene, gone after `seconds` (Source's DispatchParticleEffect); NULL: no such effect
+		limen::Object* LIMEN_API play( const limen::stl::string& effect, const pod::Vector3f& at, const pod::Quaternion<>& orientation = { 0, 0, 0, 1 }, float seconds = 3.0f );
 	}
 }

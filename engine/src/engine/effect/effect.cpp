@@ -107,6 +107,8 @@ namespace {
 		// its frames, one after another in its pixels (a VTF's)
 		const uint32_t frames = std::max<uint32_t>( 1, image.layers ), height = image.size.y; // (a VTF's frames follow one another in its pixels)
 		const size_t bytes = (size_t) image.size.x * height * ( image.bpp / 8 );
+		// (none to make a texture of: an empty or unread picture would fail its renderer's texture)
+		if ( image.size.x == 0 || height == 0 || bytes == 0 || image.pixels.empty() ) { LIMEN_MSG_WARNING( "effect: {} is a picture of nothing ({}x{}, {} bits)", file, image.size.x, height, image.bpp ); limen::asset::remove( loaded ); return nullptr; }
 		for ( uint32_t f = 0; f < frames && bytes * ( f + 1 ) <= image.pixels.size(); ++f ) {
 			pod::Image frame = image;
 			frame.layers = 1;

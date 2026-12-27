@@ -6,6 +6,7 @@
 #include <limen/engine/record/entity.h>
 #include <limen/engine/property/entity.h>
 #include <limen/utils/math/transform.h>
+#include <limen/utils/time/time.h>
 #include <limen/utils/memory/unordered_map.h>
 #include <limen/utils/init/init.h>
 #include <limen/ext/json/json.h>
@@ -102,7 +103,31 @@ void limen::ParticleAttractorBehavior::render( limen::Object& self ) {}
 void limen::ParticleAttractorBehavior::destroy( limen::Object& self ) { ::attractors.erase( std::remove( ::attractors.begin(), ::attractors.end(), &self ), ::attractors.end() ); }
 #undef this
 
+namespace {
+	limen::stl::vector<std::pair<size_t, double>> played; // effects played once, by their emitters' uids, until when
+}
+limen::Object* limen::particles::play( const limen::stl::string& name, const pod::Vector3f& at, const pod::Quaternion<>& orientation, float seconds ) {
+	if ( name.empty() || limen::scene::scenes.empty() ) return nullptr;
+	limen::stl::vector<Part> parts;
+	if ( !limen::particles::effect( name, parts ) || parts.empty() ) { LIMEN_MSG_WARNING( "particles: no effect {}", name ); return nullptr; }
+	ext::json::Value json;
+	json["name"] = name;
+	json["behaviors"][0] = "ParticleEmitterBehavior";
+	auto& made = limen::scene::current().loadChild( json, true ).as<limen::Object>();
+	auto& transform = made.getComponent<pod::Transform<>>();
+	transform.position = at;
+	transform.orientation = orientation;
+	made.getComponent<Emitting>().effect = name; // (its parts made as it is first moved)
+	::played.emplace_back( made.uid(), limen::time::simulation::current + seconds );
+	return &made;
+}
 void limen::particles::update( float dt ) {
+	// those played once, gone in their time
+	for ( auto it = ::played.begin(); it != ::played.end(); ) {
+		if ( limen::time::simulation::current < it->second ) { ++it; continue; }
+		if ( auto* e = limen::Entity::find( it->first ) ) e->queueDeletion();
+		it = ::played.erase( it );
+	}
 	::pulling.clear();
 	for ( auto* self : ::attractors ) {
 		const auto& m = self->getComponent<Attracting>();
