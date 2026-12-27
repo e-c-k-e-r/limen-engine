@@ -6,6 +6,7 @@
 #if LIMEN_USE_VALVE
 #include <limen/ext/valve/items.h>
 #include <limen/ext/valve/portal.h>
+#include <limen/ext/valve/vtf.h>
 #include <limen/ext/valve/keyvalues.h>
 #include <limen/ext/valve/mdl.h>
 #include <limen/engine/damage/damage.h>
@@ -143,7 +144,47 @@ namespace {
 		for ( const char* glass : { "glass", "glassbottle", "combine_glass" } ) decals[glass] = five( "glass" );
 		return decals;
 	}
-	const Weapon* weaponOf( const limen::stl::string& classname ) { for ( const auto& w : WEAPONS ) if ( classname == w.classname ) return &w; return NULL; }
+		// a font of the games' clientscheme.res by its name, a file of a mounted game's folder: Half-Life 2's Crosshairs and WeaponIcons are its halflife2.ttf,
+	// its QuickInfo hl2crosshairs.ttf; "" none on disk
+	limen::stl::string gameFont( const limen::stl::string& name ) {
+		const auto lowered = limen::string::lowercase( name );
+		const limen::stl::string file = lowered == "quickinfo" ? "resource/hl2crosshairs.ttf" : lowered == "crosshairs" || lowered.starts_with( "weaponicons" ) ? "resource/halflife2.ttf" : "";
+		if ( file.empty() ) return "";
+		limen::stl::string prefix, relative;
+		limen::io::splitUri( "valve://resource", prefix, relative );
+		limen::vfs::Lock mounted;
+		for ( auto& mount : limen::vfs::mounts ) {
+			if ( mount.prefix != prefix || mount.path.empty() || mount.path.ends_with( ".vpk" ) ) continue;
+			const auto path = mount.path + ( mount.path.ends_with( "/" ) ? "" : "/" ) + file;
+			if ( limen::io::exists( path ) ) return path;
+		}
+		return "";
+	}
+	limen::stl::vector<limen::ItemBehavior::Reticle> crosshairOf( const ext::valve::KeyValues* script ) {
+		limen::stl::vector<limen::ItemBehavior::Reticle> out;
+		const auto* data = script ? script->find( "TextureData" ) : nullptr;
+		const auto* crosshair = data ? data->find( "crosshair" ) : nullptr;
+		if ( !crosshair ) return out;
+		limen::ItemBehavior::Reticle piece;
+		piece.color = { 1.0f, 208 / 255.0f, 64 / 255.0f, 1.0f };
+		if ( const auto font = crosshair->get( "font" ); !font.empty() ) {
+			piece.font = ::gameFont( font );
+			piece.text = crosshair->get( "character" );
+			piece.size = 40.0f / 1080.0f; // (its font's tall, in pixels whatever the screen's height up to 1599)
+			if ( piece.font.empty() || piece.text.empty() ) return out;
+		} else if ( const auto file = crosshair->get( "file" ); !file.empty() ) {
+			piece.image = "valve://materials/" + limen::string::lowercase( limen::string::replace( file, "\\", "/" ) ) + ".vtf";
+			pod::Image image;
+			const float x = std::atof( crosshair->get( "x", "0" ).c_str() ), y = std::atof( crosshair->get( "y", "0" ).c_str() ), w = std::atof( crosshair->get( "width", "0" ).c_str() ), h = std::atof( crosshair->get( "height", "0" ).c_str() );
+			if ( !ext::valve::loadVtf( image, piece.image ) || image.size.x == 0 || image.size.y == 0 || w <= 0.0f || h <= 0.0f ) return out;
+			piece.uv = { x / image.size.x, y / image.size.y, ( x + w ) / image.size.x, ( y + h ) / image.size.y };
+			piece.aspect = w / h;
+			piece.size = h / 480.0f;
+		} else return out;
+		out.emplace_back( piece );
+		return out;
+	}
+const Weapon* weaponOf( const limen::stl::string& classname ) { for ( const auto& w : WEAPONS ) if ( classname == w.classname ) return &w; return NULL; }
 	const Box* boxOf( const limen::stl::string& classname ) { for ( const auto& b : BOXES ) if ( classname == b.classname ) return &b; return NULL; }
 	const Kit* kitOf( const limen::stl::string& classname ) { for ( const auto& k : KITS ) if ( classname == k.classname ) return &k; return NULL; }
 	const Ammo* ammoOf( const limen::stl::string& kind ) { for ( const auto& a : AMMO ) if ( limen::string::lowercase( kind ) == limen::string::lowercase( a.kind ) ) return &a; return NULL; }
@@ -346,6 +387,8 @@ void ext::valve::describeItem( Builder& b, const limen::stl::string& classname )
 			break;
 		}
 	}
+	// its crosshair (its script's TextureData: a font's character, else a part of a picture as a 640 by 480 HUD draws it), in the HUD's yellow
+	if ( const auto crosshair = ::crosshairOf( script ); !crosshair.empty() ) b.set( "item.crosshair", crosshair );
 	// a sequence's length by activity (its first's), 0 none
 	const auto lasts = [&]( const limen::stl::string& activity ) { for ( const auto& s : sequences ) if ( s.activity == activity ) return s.seconds; return 0.0f; };
 	const auto timed = [&]( const char* activities, float fallback ) {
