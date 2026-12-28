@@ -168,19 +168,23 @@ namespace {
 		if ( !crosshair ) return out;
 		limen::ItemBehavior::Reticle piece;
 		piece.color = { 1.0f, 208 / 255.0f, 64 / 255.0f, 1.0f };
+		// (as Source's HUD draws them, in pixels whatever the screen: the Crosshairs font 40 tall, a picture's part its own size)
 		if ( const auto font = crosshair->get( "font" ); !font.empty() ) {
 			piece.font = ::gameFont( font );
 			piece.text = crosshair->get( "character" );
-			piece.size = 40.0f / 1080.0f; // (its font's tall, in pixels whatever the screen's height up to 1599)
+			piece.size = 40.0f;
 			if ( piece.font.empty() || piece.text.empty() ) return out;
 		} else if ( const auto file = crosshair->get( "file" ); !file.empty() ) {
-			piece.image = "valve://materials/" + limen::string::lowercase( limen::string::replace( file, "\\", "/" ) ) + ".vtf";
+			const auto material = limen::string::lowercase( limen::string::replace( file, "\\", "/" ) );
+			piece.image = "valve://materials/" + material + ".vtf";
 			pod::Image image;
 			const float x = std::atof( crosshair->get( "x", "0" ).c_str() ), y = std::atof( crosshair->get( "y", "0" ).c_str() ), w = std::atof( crosshair->get( "width", "0" ).c_str() ), h = std::atof( crosshair->get( "height", "0" ).c_str() );
 			if ( !ext::valve::loadVtf( image, piece.image ) || image.size.x == 0 || image.size.y == 0 || w <= 0.0f || h <= 0.0f ) return out;
 			piece.uv = { x / image.size.x, y / image.size.y, ( x + w ) / image.size.x, ( y + h ) / image.size.y };
 			piece.aspect = w / h;
-			piece.size = h / 480.0f;
+			piece.size = h;
+			ext::valve::Vmt vmt;
+			piece.additive = ext::valve::loadVmt( vmt, "materials/" + material + ".vmt" ) && vmt.number( "$additive", 0.0 ) != 0.0; // (sprites/crosshairs adds)
 		} else return out;
 		out.emplace_back( piece );
 		return out;
@@ -387,6 +391,13 @@ void ext::valve::describeItem( Builder& b, const limen::stl::string& classname )
 			b.set( "item.view.muzzle.offset", a.position );
 			break;
 		}
+	}
+	// where its shots leave it while no one holds it (its input FirePortal1, Portal's pedestal: FirePortal's GetAttachment): its world model's muzzle
+	limen::stl::vector<ext::valve::Attachment> attachments;
+	if ( const auto world = ext::valve::itemModel( classname ); !world.empty() && ext::valve::mdlAttachments( "valve://" + world, attachments ) ) for ( const auto& a : attachments ) if ( limen::string::lowercase( a.name ) == "muzzle" ) {
+		b.set( "weapon.barrel.at", a.place );
+		b.set( "weapon.barrel.way", a.way );
+		break;
 	}
 	// its crosshair (its script's TextureData: a font's character, else a part of a picture as a 640 by 480 HUD draws it), in the HUD's yellow
 	if ( const auto crosshair = ::crosshairOf( script ); !crosshair.empty() ) b.set( "item.crosshair", crosshair );

@@ -18,8 +18,11 @@
 #include <mutex>
 
 namespace {
+	// a held one's path: where it was by its age then; one it came to by a portal, that portal's way through (its step drawn into the one and
+	// out of the other, not across between them)
+	struct Point { float age = 0.0f; pod::Vector3f at = {}; bool passed = false; pod::Transform<> through; };
 	struct Shown { limen::effect::Sprite sprite; float age = 0.0f; bool streak = false; pod::Vector3f to = {}; float seen = 0.0f; bool drawn = false;
-		limen::stl::vector<std::pair<float, pod::Vector3f>> path; }; // (one held: where it was, by its age then)
+		limen::stl::vector<Point> path; uint32_t passes = 0; };
 	constexpr float GLOW_FADE = 8.0f; // a glow's alpha a second as it is seen or hidden
 	constexpr float GLOW_NEAR = 0.3f; // metres before a glow's middle what is there does not hide it (its lamp)
 	limen::stl::vector<Shown> shown;
@@ -179,10 +182,12 @@ void limen::effect::hold( size_t uid, const Sprite& sprite ) {
 	if ( !uid || sprite.image.empty() ) return;
 	auto& s = ::held[uid];
 	const float age = s.age, seen = s.seen;
+	const uint32_t passes = s.passes;
 	auto path = std::move( s.path );
 	s = Shown{ sprite };
 	s.age = age;
 	s.seen = seen;
+	s.passes = passes;
 	s.path = std::move( path );
 }
 void limen::effect::holdStrip( size_t uid, Strip&& strip ) {
@@ -220,19 +225,37 @@ void limen::effect::draw( float dt ) {
 		// its trail: where it was, the last `seconds` of it, each step a streak fading to the tail
 		if ( !s.sprite.trail.image.empty() && s.sprite.trail.seconds > 0.0f ) {
 			auto& path = held.path;
-			path.emplace_back( held.age, s.sprite.at );
-			std::erase_if( path, [&]( const auto& at ) { return held.age - at.first > s.sprite.trail.seconds; } );
-			for ( size_t i = 1; i < path.size(); ++i ) {
+			Point point{ held.age, s.sprite.at };
+			// (gone through a portal since: by its body's last pass, the way through the pair)
+			if ( entity->hasComponent<pod::PhysicsBody>() ) {
+				const auto& body = entity->getComponent<pod::PhysicsBody>();
+				if ( body.portalPasses != held.passes && !path.empty() && body.world ) {
+					pod::Portal from, to;
+					if ( limen::physics::getPortal( *body.world, body.portalFrom, from ) && limen::physics::getPortal( *body.world, body.portalTo, to ) ) { point.passed = true; point.through = limen::physics::through( from, to ); }
+				}
+				held.passes = body.portalPasses;
+			}
+			path.emplace_back( point );
+			std::erase_if( path, [&]( const Point& at ) { return held.age - at.age > s.sprite.trail.seconds; } );
+			const auto streak = [&]( const pod::Vector3f& a, const pod::Vector3f& b, float age ) {
 				Shown step;
 				step.streak = true;
 				step.sprite.image = s.sprite.trail.image;
-				step.sprite.at = path[i - 1].second; step.to = path[i].second;
+				step.sprite.at = a; step.to = b;
 				step.sprite.size = s.sprite.trail.width;
 				step.sprite.color = s.sprite.color;
-				step.sprite.color.w *= 1.0f - ( held.age - path[i].first ) / s.sprite.trail.seconds;
+				step.sprite.color.w *= 1.0f - ( held.age - age ) / s.sprite.trail.seconds;
 				step.sprite.blend = s.sprite.blend;
 				step.sprite.seconds = 0.0f;
 				placed.emplace_back( step );
+			};
+			for ( size_t i = 1; i < path.size(); ++i ) {
+				if ( !path[i].passed ) { streak( path[i - 1].at, path[i].at, path[i].age ); continue; }
+				// into the one (where it came out brought back) and out of the other (where it went in carried through)
+				const auto& t = path[i].through;
+				const auto back = limen::transform::inverse( t );
+				streak( path[i - 1].at, limen::transform::apply( back, path[i].at ), path[i].age );
+				streak( limen::transform::apply( t, path[i - 1].at ), path[i].at, path[i].age );
 			}
 		}
 		if ( s.sprite.glow ) {

@@ -257,7 +257,7 @@ bool ext::valve::describesClass( const limen::stl::string& classname ) {
 		|| classname == "func_button" || classname == "func_rot_button" || classname == "func_rotating" || classname == "func_brush" || classname == "func_wall_toggle"
 		|| classname == "logic_relay" || classname == "logic_timer" || classname == "math_counter" || classname == "logic_case" || classname == "logic_auto"
 		|| classname.starts_with( "trigger_" ) || classname == "filter_activator_name" || classname == "filter_activator_class" || classname == "filter_multi"
-		|| classname == "func_tracktrain" || classname == "func_train" || classname == "path_track" || classname == "path_corner"
+		|| classname == "filter_combineball_type" || classname == "func_tracktrain" || classname == "func_train" || classname == "path_track" || classname == "path_corner"
 		|| classname == "light" || classname == "light_spot" || classname == "light_dynamic" || classname == "light_environment" || classname == "ambient_generic"
 		|| classname == "func_breakable" || classname.starts_with( "prop_physics" ) || classname == "env_sprite" || classname == "env_glow" || classname == "info_particle_system" || classname == "env_tonemap_controller" || classname == "logic_choreographed_scene"
 		|| classname == "env_shake" || classname == "env_fade" || classname == "env_hudhint" || classname == "logic_autosave"
@@ -819,11 +819,13 @@ bool ext::valve::describeClass( limen::graph::ImportContext& import, const pod::
 	// any other trigger: only its outputs, the player's if its flags set none, as source's own touch
 	else if ( classname.starts_with( "trigger_" ) ) ::triggered( b, keys, flags, bounds, ::whoOf( flags, ::PLAYERS ) );
 	// passes by name, by class or by other filters, FilterType 1 for any; Negated is a number, hammer's words read as 0
-	else if ( classname == "filter_activator_name" || classname == "filter_activator_class" || classname == "filter_multi" ) {
+	else if ( classname == "filter_activator_name" || classname == "filter_activator_class" || classname == "filter_multi" || classname == "filter_combineball_type" ) {
 		limen::stl::vector<limen::stl::string> list;
 		const auto add = [&]( const char* key ) { const auto v = keys.text( key ); if ( !v.empty() ) list.emplace_back( v ); };
 		if ( classname == "filter_activator_name" ) { add( "filtername" ); if ( !list.empty() ) b.set( "filter.names", list ); }
 		else if ( classname == "filter_activator_class" ) { add( "filterclass" ); if ( !list.empty() ) b.set( "filter.classes", list ); }
+		// (a ball by its state, balltype: 3 one a launcher sent off, the energy balls' only, filters.cpp's CFilterCombineBall)
+		else if ( classname == "filter_combineball_type" ) b.set( "filter.classes", limen::stl::vector<limen::stl::string>{ keys.number( "balltype", 0.0 ) == 3.0 ? "prop_energy_ball" : "prop_combine_ball" } );
 		else {
 			for ( int i = 1; i <= 5; ++i ) add( FMT_FORMAT( "Filter{:02}", i ).c_str() );
 			if ( !list.empty() ) b.set( "filter.members", list );
@@ -1055,6 +1057,8 @@ void ext::valve::describeEntity( limen::graph::ImportContext& import, int32_t in
 		if ( model.centered ) { b.set( "physics.center", model.center ); b.set( "physics.offset", model.center ); }
 		b.set( "physics.mass", model.read && model.mass > 0.0f ? model.mass : 1.0f );
 		b.set( "physics.category", "dynamic" );
+		// (flag 1, Start Constrained: held where it is, by its parent as that moves, until taken: Portal's gun on its turning pedestal)
+		if ( classname != "item_item_crate" && ( flags & 1 ) ) b.set( "physics.still", true );
 		keys.bodied = keys.holdable = true;
 		if ( classname == "item_item_crate" ) ext::valve::describeCrate( b, keys.text( "ItemClass" ), (uint32_t) std::max( 1.0, keys.number( "ItemCount", 1.0 ) ) );
 		else {

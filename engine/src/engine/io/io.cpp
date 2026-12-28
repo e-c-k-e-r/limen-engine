@@ -254,8 +254,38 @@ namespace {
 		return value;
 	}
 
+	// it goes under `parent`, staying where it is in the world; never under itself
+	void adopt( limen::Entity& entity, limen::Entity& parent ) {
+		for ( auto* above = &parent; above; above = above->hasParent() ? &above->getParent() : nullptr ) if ( above == &entity ) return;
+		if ( entity.hasParent() && &entity.getParent() == &parent ) return;
+		if ( !entity.hasComponent<pod::Transform<>>() || !parent.hasComponent<pod::Transform<>>() ) { if ( entity.hasParent() ) parent.moveChild( entity ); else parent.addChild( entity ); return; }
+		auto& transform = entity.getComponent<pod::Transform<>>();
+		const auto world = limen::transform::model( transform, true );
+		if ( entity.hasParent() ) parent.moveChild( entity ); else parent.addChild( entity );
+		auto& under = parent.getComponent<pod::Transform<>>();
+		transform = limen::transform::fromMatrix( limen::matrix::inverse( limen::transform::model( under, true ) ) * world );
+		transform.reference = &under;
+		entity.wake();
+	}
+
 	bool engine( limen::Entity& entity, const limen::io::Message& message ) {
 		const auto& in = message.input;
+		// under another, or back under what its graph is under (its map's root), where it is kept (Source's SetParent, ClearParent)
+		if ( ::alike( in, "SetParent" ) ) {
+			auto* state = limen::io::stateOf( entity );
+			const auto name = message.parameter.string();
+			if ( !state || name.empty() ) return true;
+			const auto found = limen::io::targets( *state, name, &entity, message );
+			if ( !found.empty() && found.front() ) ::adopt( entity, *found.front() );
+			return true;
+		}
+		if ( ::alike( in, "ClearParent" ) ) {
+			limen::Entity* root = nullptr;
+			if ( const auto* part = std::as_const( entity ).getComponentPointer<limen::graph::Part>(); part && part->root ) root = part->root;
+			if ( !root && entity.hasParent() ) root = &entity.getRootParent();
+			if ( root ) ::adopt( entity, *root );
+			return true;
+		}
 		if ( ::alike( in, "Kill" ) || ::alike( in, "KillHierarchy" ) ) { entity.queueDeletion(); return true; }
 		if ( ::alike( in, "CancelPending" ) ) { limen::io::cancel( entity ); return true; }
 		if ( in.size() == 9 && ::alike( in.substr( 0, 8 ), "FireUser" ) && in[8] >= '1' && in[8] <= '4' ) { limen::io::fire( entity, limen::stl::string( "OnUser" ) + in[8], message.parameter, message.activator ); return true; }
@@ -777,6 +807,8 @@ const limen::stl::vector<limen::io::Input>& limen::io::engineInputs() {
 		{ "DisableMotion", Kind::NONE, "its body is held still where it is", {} },
 		{ "EnableCollision", Kind::NONE, "its body meets what it meets again", {} },
 		{ "DisableCollision", Kind::NONE, "its body meets nothing, nothing it", {} },
+		{ "SetParent", Kind::STRING, "it goes under the one named, where it is kept", {} },
+		{ "ClearParent", Kind::NONE, "it goes back under its map, where it is kept", {} },
 	};
 	return inputs;
 }

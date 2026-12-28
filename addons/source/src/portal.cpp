@@ -40,7 +40,7 @@ bool ext::valve::portal::game( const limen::graph::ImportContext& import ) { ret
 
 bool ext::valve::portal::describesClass( const limen::stl::string& classname ) {
 	return classname == "prop_portal" || classname == "func_noportal_volume" || classname == "func_portal_bumper" || classname == "trigger_portal_cleanser"
-		|| classname == "func_portal_detector" || classname == "npc_security_camera";
+		|| classname == "func_portal_detector" || classname == "npc_security_camera" || classname == "point_energy_ball_launcher";
 }
 
 bool ext::valve::portal::describeClass( limen::graph::ImportContext& import, const pod::Node& node, Entity& keys, const pod::AABB* bounds, Builder& b, int flags ) {
@@ -94,6 +94,29 @@ bool ext::valve::portal::describeClass( limen::graph::ImportContext& import, con
 		b.behavior( "CleanserBehavior" );
 		return true;
 	}
+	// what sends energy balls off (prop_energy_ball.cpp's CEnergyBallLauncher on prop_combine_ball.cpp's spawner): one from its place along its forward at
+	// maxspeed, ballcount as it starts, another ballrespawntime after one goes off (0: 4 s; less: none), off by flag 4096; each living BallLifetime (less
+	// than 0: ever, eball_infinite_life its look), at least MinLifeAfterPortal out of a portal, ballradius its size
+	if ( classname == "point_energy_ball_launcher" ) {
+		const float radius = (float) keys.number( "ballradius", 12.0 ) * impl::sourceToMeters, speed = (float) keys.number( "maxspeed", 200.0 ) * impl::sourceToMeters;
+		const double respawn = keys.number( "ballrespawntime", 0.0 ), lifetime = keys.number( "BallLifetime", 12.0 );
+		b.set( "launcher.what", limen::stl::string( "ent://valve/prop_energy_ball.json" ) );
+		b.set( "launcher.speed", speed );
+		b.set( "launcher.count", (uint32_t) std::max( 0.0, keys.number( "ballcount", 1.0 ) ) );
+		b.set( "launcher.respawn", respawn < 0.0 ? -1.0f : respawn == 0.0 ? 4.0f : (float) respawn );
+		b.set( "launcher.on", ( flags & 4096 ) == 0 );
+		b.set( "launcher.sound", limen::stl::string( "script:EnergyBall.Launch" ) );
+		ext::json::Value given;
+		given["explosive.fuse"] = lifetime > 0.0 ? lifetime : 0.0;
+		given["explosive.afterPortal"] = keys.number( "MinLifeAfterPortal", 5.0 );
+		given["explosive.speed"] = speed;
+		given["physics.radius"] = radius;
+		given["sprite.size"] = radius * 2.0f;
+		if ( lifetime < 0.0 ) given["sprite.image"] = limen::stl::string( "valve://materials/effects/eball_infinite_life.vmt" );
+		b.set( "launcher.given", given );
+		b.behavior( "LauncherBehavior" );
+		return true;
+	}
 	// a security camera (npc_security_camera.cpp): its model on its own, its lens turned to the player by its aim_yaw and aim_pitch bones (LR_Rot1,
 	// UD_Rot1) at 7 degrees a tick within 1500 units; held to its wall until Ragdoll lets it fall; flag 64 starts off
 	if ( classname == "npc_security_camera" ) {
@@ -127,29 +150,32 @@ void ext::valve::portal::describeGun( Builder& b, const Entity* keys ) {
 		b.set( name + "tint", ( orange ? ORANGE : BLUE ) * pod::Vector4f{ 3, 3, 3, 1 } );
 		b.set( name + "fizzle", limen::stl::string( orange ? "portal_2_badsurface" : "portal_1_badsurface" ) );
 		b.set( name + "hitWorld", limen::stl::string( "script:Portal.fizzle_invalid_surface" ) );
+		b.set( name + "charge.effect", limen::stl::string( orange ? "portal_2_charge" : "portal_1_charge" ) ); // (InputChargePortal1's)
 	}
-	// its quick info (hud_quickinfo.cpp): the brackets, the first's up left in its colour, the second's down right in its (the first's
-	// both when it fires that alone), whole where its portal may go, an outline where not, as a 640 by 480 HUD draws them (mod_textures.txt's rects)
-	// (its middle the HUD's own: qi_center is a picture Source adds over the screen, black where the Gui lays it over)
+	// its quick info (hud_quickinfo.cpp): in place of the HUD's own crosshair, its middle (hud_textures.txt's "crosshair", sprites/qi_center's 0 0 40 40,
+	// which is empty: Half-Life 2's ring is elsewhere in it), so nothing; the brackets, the first's up left in its colour, the second's down right in
+	// its (the first's both when it fires that alone), whole where its portal may go, an outline where not, at their pixels (mod_textures.txt's rects)
 	limen::stl::vector<limen::ItemBehavior::Reticle> crosshair;
+	crosshair.emplace_back(); // (a piece of nothing tied to no portal: the HUD's own is not drawn)
 	constexpr const char* BRACKETS = "valve://materials/sprites/hud/portal_crosshairs.vtf";
-	const auto bracket = [&]( float x, bool right, bool valid, uint8_t portal, const pod::Vector4f& color ) {
+	const auto bracket = [&]( float x, bool right, bool valid, uint8_t portal, const pod::Vector4f& color, bool alone ) {
 		limen::ItemBehavior::Reticle piece;
 		piece.image = BRACKETS;
 		if ( !::partOf( BRACKETS, x, 0, 44, 64, piece.uv, piece.aspect ) ) return;
-		piece.size = 64.0f / 480.0f;
+		piece.size = 64.0f;
 		piece.at = right ? pod::Vector2f{ 0.15f, -0.17f } : pod::Vector2f{ -0.14f, 0.17f };
 		piece.color = { color.x, color.y, color.z, 150 / 255.0f };
 		piece.portal = portal;
 		piece.when = valid ? 1 : 2;
+		piece.alone = alone;
 		crosshair.emplace_back( piece );
 	};
-	if ( first || second ) {
-		const uint8_t left = first ? 1 : 2, right = second ? 2 : 1;
-		const auto& leftColor = first ? BLUE : ORANGE, &rightColor = second ? ORANGE : BLUE;
-		bracket( 98, false, true, left, leftColor ); bracket( 2, false, false, left, leftColor );
-		bracket( 146, true, true, right, rightColor ); bracket( 50, true, false, right, rightColor );
-	}
+	// (each tied to the portal it shows; a gun that fires one alone shows it in both, its other bracket `alone`: as its triggers change, as a
+	// second gun gives it its other portal, the brackets follow)
+	bracket( 98, false, true, 1, BLUE, false ); bracket( 2, false, false, 1, BLUE, false );
+	bracket( 146, true, true, 2, ORANGE, false ); bracket( 50, true, false, 2, ORANGE, false );
+	bracket( 146, true, true, 1, BLUE, true ); bracket( 50, true, false, 1, BLUE, true );
+	bracket( 98, false, true, 2, ORANGE, true ); bracket( 2, false, false, 2, ORANGE, true );
 	if ( !crosshair.empty() ) b.set( "item.crosshair", crosshair );
 }
 #endif

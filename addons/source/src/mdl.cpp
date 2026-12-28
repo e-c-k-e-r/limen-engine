@@ -1297,17 +1297,58 @@ bool ext::valve::mdlAttachments( const limen::stl::string& filename, limen::stl:
 	limen::stl::vector<uint8_t> mdl;
 	if ( !limen::io::exists( filename ) || !limen::io::readAsBuffer( mdl, filename ) || mdl.size() < 400 || animAt<int32_t>( mdl, 0 ) != 0x54534449 ) return false;
 	const int32_t bones = animAt<int32_t>( mdl, 156 ), boneIndex = animAt<int32_t>( mdl, 160 ), count = animAt<int32_t>( mdl, 240 ), index = animAt<int32_t>( mdl, 244 );
+	// its bones as Source shows the model when nothing plays it (impl::restPose: its first sequence's first frame, which may turn a bone off its bind
+	// pose, as w_portalgun's idle turns its one a quarter), each in the model's space: an attachment is on its bone as it is posed, as drawn
+	limen::stl::vector<impl::MdlBone> skeleton( std::max( 0, std::min( bones, 256 ) ) );
+	for ( int32_t i = 0; i < (int32_t) skeleton.size(); ++i ) {
+		const int64_t b = boneIndex + (int64_t) i * sizeof( impl::mstudiobone_t );
+		if ( b + (int64_t) sizeof( impl::mstudiobone_t ) > (int64_t) mdl.size() ) { skeleton.clear(); break; }
+		const auto& src = *(const impl::mstudiobone_t*)( mdl.data() + b );
+		skeleton[i].name = impl::animString( mdl, b + src.sznameindex );
+		skeleton[i].parent = src.parent;
+		skeleton[i].position = impl::convertPos( src.pos );
+		skeleton[i].orientation = limen::quaternion::normalize( pod::Quaternion<>{ src.quat.y, -src.quat.z, -src.quat.x, src.quat.w } );
+	}
+	limen::stl::vector<pod::Vector3f> restPositions;
+	limen::stl::vector<pod::Quaternion<>> restOrientations;
+	limen::stl::vector<pod::Transform<>> posed;
+	if ( !skeleton.empty() && impl::restPose( filename, skeleton, impl::sourceToMeters, restPositions, restOrientations ) ) {
+		posed.resize( skeleton.size() );
+		for ( size_t i = 0; i < skeleton.size(); ++i ) {
+			pod::Transform<> local; local.position = restPositions[i]; local.orientation = restOrientations[i];
+			const int32_t parent = skeleton[i].parent;
+			if ( parent < 0 || parent >= (int32_t) i ) { posed[i] = local; continue; }
+			posed[i].position = posed[parent].position + limen::quaternion::rotate( posed[parent].orientation, local.position );
+			posed[i].orientation = limen::quaternion::normalize( limen::quaternion::multiply( posed[parent].orientation, local.orientation ) );
+		}
+	}
 	// mstudioattachment_t: its name, flags, its bone, the 3x4 matrix of its place on it (its last column where), 8 unused
 	for ( int32_t a = 0; a < count && a < 256; ++a ) {
 		const int64_t at = index + (int64_t) a * 92;
 		Attachment attachment;
 		attachment.name = impl::animString( mdl, at + animAt<int32_t>( mdl, at ) );
 		const int32_t bone = animAt<int32_t>( mdl, at + 8 );
+		float local[12];
+		for ( int i = 0; i < 12; ++i ) local[i] = animAt<float>( mdl, at + 12 + i * 4 );
+		const pod::Vector3f position = { local[3], local[7], local[11] }, forward = { local[0], local[4], local[8] };
+		pod::Vector3f place = position, way = forward;
 		if ( 0 <= bone && bone < bones ) {
 			const int64_t b = boneIndex + (int64_t) bone * sizeof( impl::mstudiobone_t );
 			attachment.bone = impl::animString( mdl, b + animAt<int32_t>( mdl, b ) );
+			// (its bone at rest: poseToBone's inverse, the model to the bone a turn and a move, rows of three and where)
+			float m[12];
+			for ( int i = 0; i < 12; ++i ) m[i] = animAt<float>( mdl, b + (int64_t) offsetof( impl::mstudiobone_t, poseToBone ) + i * 4 );
+			const auto turned = [&]( const pod::Vector3f& v ) { return pod::Vector3f{ m[0] * v.x + m[4] * v.y + m[8] * v.z, m[1] * v.x + m[5] * v.y + m[9] * v.z, m[2] * v.x + m[6] * v.y + m[10] * v.z }; };
+			place = turned( position - pod::Vector3f{ m[3], m[7], m[11] } );
+			way = turned( forward );
 		}
-		attachment.position = impl::convertPos( { animAt<float>( mdl, at + 12 + 12 ), animAt<float>( mdl, at + 12 + 28 ), animAt<float>( mdl, at + 12 + 44 ) } );
+		attachment.position = impl::convertPos( position );
+		attachment.place = impl::convertPos( place );
+		attachment.way = limen::vector::normalize( impl::convertPos( way, 1.0f ) );
+		if ( 0 <= bone && bone < (int32_t) posed.size() ) {
+			attachment.place = posed[bone].position + limen::quaternion::rotate( posed[bone].orientation, attachment.position );
+			attachment.way = limen::vector::normalize( limen::quaternion::rotate( posed[bone].orientation, limen::vector::normalize( impl::convertPos( forward, 1.0f ) ) ) );
+		}
 		if ( !attachment.name.empty() ) out.emplace_back( std::move( attachment ) );
 	}
 	return !out.empty();

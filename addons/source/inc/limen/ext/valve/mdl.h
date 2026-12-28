@@ -24,8 +24,9 @@ namespace ext {
 		};
 		// a model's own sequences, in order; false: none read
 		bool mdlSequences( const limen::stl::string& filename, limen::stl::vector<Sequence>& out );
-		// a place on a model (its $attachment: a view model's muzzle), on a bone: where from it, in the engine's axes and metres
-		struct Attachment { limen::stl::string name, bone; pod::Vector3f position = {}; };
+		// a place on a model (its $attachment: a view model's muzzle), on a bone: where from it, in the engine's axes and metres; and where in the model
+		// at rest (its bones as they were made), and the way its +x goes there (Source's forward: a muzzle's shots)
+		struct Attachment { limen::stl::string name, bone; pod::Vector3f position = {}, place = {}, way = {}; };
 		// a model's own attachments, in order; false: none read
 		bool mdlAttachments( const limen::stl::string& filename, limen::stl::vector<Attachment>& out );
 		// the bones its keyvalues' bone_followers name, whose solids its animation moves (a prop_dynamic's moving parts), in order; none: empty

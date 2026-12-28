@@ -156,7 +156,7 @@ bool limen::inventory::give( limen::Object& holder, limen::Object& item ) {
 		if ( heals ) limen::damage::apply( holder, -it->heal, limen::damage::GENERIC, item.uid(), item.uid() );
 		if ( arms ) health.armor = std::min( health.armorMax, health.armor + it->armor );
 		::heard( holder, *m, item );
-		limen::io::fire( item, "OnTaken", {}, holder.uid() );
+		limen::inventory::taken( item, holder );
 		item.queueDeletion();
 		return true;
 	}
@@ -194,7 +194,7 @@ bool limen::inventory::give( limen::Object& holder, limen::Object& item ) {
 		if ( it->count == 0 ) {
 			it->run.holder = 0;
 			::heard( holder, *m, item );
-			limen::io::fire( item, "OnTaken", {}, holder.uid() );
+			limen::inventory::taken( item, holder );
 			item.queueDeletion();
 			::changed( holder, *m, other->uid() );
 			return true;
@@ -207,11 +207,15 @@ bool limen::inventory::give( limen::Object& holder, limen::Object& item ) {
 	limen::ItemBehavior::settle( item );
 	item.wake();
 	::heard( holder, *m, item );
-	limen::io::fire( item, "OnTaken", {}, holder.uid() );
+	limen::inventory::taken( item, holder );
 	// nothing in hand: one to hold is taken in hand
 	if ( m->run.held < 0 && it->slot > 0 && m->run.started ) limen::inventory::select( holder, (int32_t) m->run.items.size() - 1 );
 	else ::changed( holder, *m, item.uid() );
 	return true;
+}
+void limen::inventory::taken( limen::Object& item, limen::Entity& holder ) {
+	limen::io::fire( item, "OnTaken", {}, holder.uid() );
+	if ( !limen::scene::scenes.empty() && &limen::scene::current().getPlayer() == &holder ) limen::io::fire( item, "OnPlayerPickup", {}, holder.uid() );
 }
 limen::Object* limen::inventory::make( limen::Object& holder, const limen::stl::string& description ) {
 	auto& scene = holder.getRootParent<limen::Object>();

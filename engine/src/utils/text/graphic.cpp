@@ -60,12 +60,12 @@ namespace {
 
 size_t limen::glyph::hashSettings( uint64_t c, const pod::GlyphSettings& metadata ) {
 	size_t seed{};
-	limen::hash( seed, c, metadata.padding[0], metadata.padding[1], metadata.spread, metadata.size, metadata.font );
+	limen::hash( seed, c, metadata.padding[0], metadata.padding[1], metadata.spread, metadata.size, metadata.font, metadata.sharp );
 	return seed;
 }
 size_t limen::glyph::hashSettings( const limen::stl::string& c, const pod::GlyphSettings& metadata ) {
 	size_t seed{};
-	limen::hash( seed, c, metadata.padding[0], metadata.padding[1], metadata.spread, metadata.size, metadata.font );
+	limen::hash( seed, c, metadata.padding[0], metadata.padding[1], metadata.spread, metadata.size, metadata.font, metadata.sharp );
 	return seed;
 }
 
@@ -153,6 +153,7 @@ limen::stl::vector<pod::GlyphBox> limen::glyph::calculateLayout( const limen::st
 			if ( glyph.buffer.empty() ) {
 				glyph.padding = { metadata.padding[0], metadata.padding[1] };
 				glyph.spread = metadata.spread;
+				glyph.sharp = metadata.sharp;
 				limen::glyph::generate( glyph, face, c, metadata.size );
 			}
 
@@ -283,6 +284,7 @@ const pod::Glyph* limen::glyph::metrics( uint64_t c, const pod::GlyphSettings& m
 	if ( glyph.buffer.empty() && glyph.advance.x == 0 ) {
 		glyph.padding = { (int) metadata.padding[0], (int) metadata.padding[1] };
 		glyph.spread = metadata.spread;
+		glyph.sharp = metadata.sharp;
 		limen::glyph::generate( glyph, face, c, metadata.size );
 	}
 	return &glyph;

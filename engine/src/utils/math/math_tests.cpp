@@ -31,3 +31,14 @@ TEST(Math_AQuaternionRotatesAsItsMatrixAndAZeroedOneLeavesAVector, {
 	const pod::Vector3f byZero = limen::quaternion::rotate( pod::Quaternion<>{ 0, 0, 0, 0 }, v );
 	EXPECT_EQ( byZero.x, v.x ); EXPECT_EQ( byZero.y, v.y ); EXPECT_EQ( byZero.z, v.z );
 })
+
+// a turn that looks along a way: its forward (+z) goes that way and its up as near the up given as it can be, whichever way it looks (it built the
+// turn back, and a pedestal's gun fired along the x axis backwards)
+TEST(Quaternion_LookAtTurnsForwardToTheWayAndUpToTheUp, {
+	for ( const auto& way : { pod::Vector3f{ 1, 0, 0 }, pod::Vector3f{ -1, 0, 0 }, pod::Vector3f{ 0, 0, 1 }, pod::Vector3f{ 0, 0, -1 }, limen::vector::normalize( pod::Vector3f{ 1, 0.5f, -2 } ) } ) {
+		const auto q = limen::quaternion::lookAt( way, pod::Vector3f{ 0, 1, 0 } );
+		const auto forward = limen::quaternion::rotate( q, pod::Vector3f{ 0, 0, 1 } ), up = limen::quaternion::rotate( q, pod::Vector3f{ 0, 1, 0 } );
+		EXPECT_NEAR( forward.x, way.x, 1.0e-4f ); EXPECT_NEAR( forward.y, way.y, 1.0e-4f ); EXPECT_NEAR( forward.z, way.z, 1.0e-4f );
+		EXPECT_GT( up.y, 0.5f );
+	}
+})

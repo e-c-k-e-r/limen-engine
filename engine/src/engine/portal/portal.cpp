@@ -151,8 +151,14 @@ namespace {
 		for ( const auto& pass : passes ) {
 			auto* who = pass.uid ? limen::Entity::find( pass.uid ) : nullptr;
 			const bool player = who && limen::scene::current().getPlayer().uid() == who->uid();
-			if ( auto* from = ownerOf( pass.from ) ) limen::io::fire( *from, player ? "OnPlayerTeleportFromMe" : "OnEntityTeleportFromMe", {}, pass.uid );
-			if ( auto* to = ownerOf( pass.to ) ) limen::io::fire( *to, player ? "OnPlayerTeleportToMe" : "OnEntityTeleportToMe", {}, pass.uid );
+			auto* from = ownerOf( pass.from ); auto* to = ownerOf( pass.to );
+			if ( from ) limen::io::fire( *from, player ? "OnPlayerTeleportFromMe" : "OnEntityTeleportFromMe", {}, pass.uid );
+			if ( to ) limen::io::fire( *to, player ? "OnPlayerTeleportToMe" : "OnEntityTeleportToMe", {}, pass.uid );
+			if ( who ) {
+				limen::portal::Passed passed;
+				passed.from = from ? from->uid() : 0; passed.to = to ? to->uid() : 0;
+				who->callHook( "portal:Passed.%UID%", passed );
+			}
 		}
 	}
 
@@ -254,6 +260,14 @@ bool limen::portal::takes( const pod::PhysicsBody& body, uint32_t feature ) {
 	const int32_t material = limen::graph::materialAt( body, feature );
 	if ( material < 0 ) return true;
 	return !( limen::graph::getMaterial( (size_t) material ).flags & pod::Material::Flags::NO_PORTAL );
+}
+const limen::property::Table& limen::portal::Passed::properties() {
+	using Self = limen::portal::Passed;
+	static const auto table = limen::property::table<Self>( "passed", {
+		LIMEN_PROPERTY( from, "from", "the uid of the portal it went in by" ),
+		LIMEN_PROPERTY( to, "to", "the uid of the one it came out of" ),
+	} );
+	return table;
 }
 pod::Quaternion<> limen::portal::frame( const pod::Vector3f& normal, const pod::Vector3f& up ) {
 	// a turn of +z onto the normal, then about it onto `up` (as it lies on the surface)

@@ -15,6 +15,7 @@ namespace pod {
 		pod::Vector2i advance = {};
 		pod::Vector2i padding = {};
 		size_t spread = 0;
+		bool sharp = false; // rasterized (no signed distances) unsmoothed: fine marks kept whole at small sizes
 
 		limen::stl::vector<uint8_t> buffer;
 	};

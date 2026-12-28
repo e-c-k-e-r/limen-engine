@@ -191,11 +191,12 @@ template<typename T> pod::Quaternion<T> limen::quaternion::lookAt( const pod::Ve
 	pod::Vector3t<T> forward = limen::vector::normalize(at);
 	pod::Vector3t<T> up = limen::vector::orthonormalize( _up, forward );
 	pod::Vector3t<T> right = limen::vector::cross(up, forward);
+	// (its axes the matrix's columns: the list is read a column at a time, so each line is one)
 	pod::Matrix4t<T> m({
-		right.x,   up.x,   forward.x,   0,
-		right.y,   up.y,   forward.y,   0,
-		right.z,   up.z,   forward.z,   0,
-		0,         0,      0,           1
+		right.x,     right.y,     right.z,     0,
+		up.x,        up.y,        up.z,        0,
+		forward.x,   forward.y,   forward.z,   0,
+		0,           0,           0,           1
 	});
 	return limen::quaternion::fromMatrix( m );
 }

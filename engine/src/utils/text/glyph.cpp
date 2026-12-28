@@ -51,11 +51,15 @@ uint8_t* limen::glyph::generate( pod::Glyph& glyph, ext::truetype::Font& g ) {
 	glyph.buffer.assign(size_padded.x * size_padded.y, 0);
 
 	if ( bitmap ) {
+		// (sharp: a mark smaller than a pixel lit whole rather than greyed out, as an unsmoothed font draws it: what has a third of its strongest pixel's
+		// cover is as bright as it)
+		uint8_t strongest = 0;
+		if ( glyph.sharp && glyph.spread == 0 ) for ( size_t i = 0; i < (size_t) width * height; ++i ) strongest = std::max( strongest, bitmap[i] );
 		for ( size_t y = 0; y < glyph.size.y; ++y ) {
 			const uint8_t* src = bitmap + y * width;
 			for ( size_t x = 0; x < glyph.size.x; ++x ) {
 				size_t dst = (y + glyph.padding.y) * size_padded.x + (x + glyph.padding.x);
-				glyph.buffer[dst] = src[x];
+				glyph.buffer[dst] = strongest > 0 ? (uint8_t) std::min( 255, src[x] * 255 * 3 / strongest ) : src[x];
 			}
 		}
 		stbtt_FreeBitmap(bitmap, nullptr);

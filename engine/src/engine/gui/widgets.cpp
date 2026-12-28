@@ -114,6 +114,7 @@ bool limen::gui::Label::set( const limen::stl::string& key, const ext::json::Val
 	else if ( key == "mono" ) style.mono = j.as<bool>( style.mono );
 	else if ( key == "font" ) style.font = j.is_string() ? limen::gui::font( j.as<limen::stl::string>() ) : j.as<int>( style.font );
 	else if ( key == "outline" ) style.outline = j.is_boolean() ? ( j.get<bool>() ? 1.0f : 0.0f ) : j.as<float>( style.outline );
+	else if ( key == "sharp" ) style.sharp = j.as<bool>( style.sharp );
 	else if ( key == "textAlign" ) align = j.is_string() ? ( j.as<limen::stl::string>() == "center" ? 0.5f : j.as<limen::stl::string>() == "right" ? 1.0f : 0.0f ) : j.as<float>( align );
 	else if ( key == "wrap" ) wrap = j.as<bool>( wrap );
 	else if ( key == "reveal" ) reveal = j.as<int>( reveal );
@@ -128,6 +129,7 @@ ext::json::Value limen::gui::Label::get( const limen::stl::string& key ) const {
 	else if ( key == "mono" ) j = style.mono;
 	else if ( key == "font" ) j = style.font;
 	else if ( key == "outline" ) j = style.outline;
+	else if ( key == "sharp" ) j = style.sharp;
 	else if ( key == "textAlign" ) j = align;
 	else if ( key == "wrap" ) j = wrap;
 	else if ( key == "reveal" ) j = reveal;

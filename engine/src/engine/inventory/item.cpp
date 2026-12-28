@@ -297,12 +297,14 @@ const limen::property::Table& limen::ItemBehavior::Reticle::properties() {
 		LIMEN_PROPERTY( font, "font", "a font, for its text" ),
 		LIMEN_PROPERTY( text, "text", "what of its font it shows" ),
 		LIMEN_PROPERTY( uv, "uv", "the part of its picture, 0 to 1: left, top, right, bottom" ),
-		LIMEN_PROPERTY( size, "size", "how high, the screen's height times" ).min( 0 ),
+		LIMEN_PROPERTY( size, "size", "how high, pixels at the Gui's scale 1 (it grows with the Gui)" ).min( 0 ),
+		LIMEN_PROPERTY( additive, "additive", "a picture that adds to what is behind it: its brightness its alpha" ),
 		LIMEN_PROPERTY( aspect, "aspect", "its width over its height" ).min( 0 ),
 		LIMEN_PROPERTY( at, "at", "from the middle, in its own widths and heights (+y up)" ),
 		LIMEN_PROPERTY( color, "color", "its tint" ),
 		LIMEN_PROPERTY( portal, "portal", "a portal gun's trigger (1, 2) it shows the portal of; 0 none" ),
 		LIMEN_PROPERTY( when, "when", "shown as that portal may (1) or may not (2) be put where it aims; 0 always" ),
+		LIMEN_PROPERTY( alone, "alone", "shown only while its gun fires that portal and not the other" ),
 	} );
 	return table;
 }
@@ -321,6 +323,7 @@ void limen::ItemBehavior::initialize( limen::Object& self ) {
 		limen::inventory::give( user->as<limen::Object>(), e.as<limen::Object>() );
 	} } );
 	limen::io::declare( self, limen::io::Output{ "OnTaken", Kind::NONE, "something took it (the activator)" } );
+	limen::io::declare( self, limen::io::Output{ "OnPlayerPickup", Kind::NONE, "the player took it" } );
 	limen::io::declare( self, limen::io::Output{ "OnDropped", Kind::NONE, "what held it let it go (the activator)" } );
 }
 void limen::ItemBehavior::tick( limen::Object& self ) {

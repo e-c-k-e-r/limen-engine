@@ -1,3 +1,4 @@
+#include <algorithm>
 #include "template.h"
 #include <limen/engine/description/description.h>
 #include <limen/engine/io/io.h>
@@ -10,6 +11,8 @@
 #include <limen/utils/math/transform.h>
 #include <limen/utils/io/fmt.h>
 #include <limen/utils/init/init.h>
+#include <limen/utils/time/time.h>
+#include <limen/engine/sound/sound.h>
 
 #include <functional>
 #include <random>
@@ -18,12 +21,14 @@ LIMEN_BEHAVIOR_REGISTER_CPP(limen::TemplateBehavior)
 LIMEN_BEHAVIOR_TRAITS_CPP(limen::TemplateBehavior, ticks = false, renders = false, thread = "")
 LIMEN_BEHAVIOR_REGISTER_CPP(limen::MakerBehavior)
 LIMEN_BEHAVIOR_TRAITS_CPP(limen::MakerBehavior, ticks = false, renders = false, thread = "")
+LIMEN_BEHAVIOR_REGISTER_CPP(limen::LauncherBehavior)
+LIMEN_BEHAVIOR_TRAITS_CPP(limen::LauncherBehavior, ticks = true, renders = false, thread = "")
 #define this (&self)
 
 namespace {
 	using Kind = limen::io::Kind;
 	using Description = limen::description::Description;
-	static limen::init::Registration templateProperties( []{ limen::property::bind<limen::TemplateBehavior::State>(); limen::property::bind<limen::MakerBehavior::State>(); } );
+	static limen::init::Registration templateProperties( []{ limen::property::bind<limen::TemplateBehavior::State>(); limen::property::bind<limen::MakerBehavior::State>(); limen::property::bind<limen::LauncherBehavior::State>(); } );
 	uint32_t instances = 0; // makings that took names of their own: name&0001 on (Source's, one count for every template)
 
 	pod::Transform<> worldOf( limen::Object& e ) { return limen::transform::flatten( e.getComponent<pod::Transform<>>() ); }
@@ -175,6 +180,136 @@ const limen::property::Table& limen::TemplateBehavior::State::properties() {
 }
 void limen::TemplateBehavior::State::pack( limen::Object& self, limen::record::Writer& writer ) {}
 void limen::TemplateBehavior::State::unpack( limen::Object& self, limen::record::Reader& reader ) {}
+
+#define this (&self)
+namespace {
+	// one it sent off that goes off: another after `respawn` (one taken out otherwise is not made again)
+	void hear( limen::Object& self, limen::Object& made ) {
+		auto& m = self.getComponent<limen::LauncherBehavior::State>();
+		if ( std::find( m.run.heard.begin(), m.run.heard.end(), made.uid() ) != m.run.heard.end() ) return;
+		m.run.heard.emplace_back( made.uid() );
+		made.addHook( "explosive:Exploded.%UID%", [launcher = self.uid(), ball = made.uid()]() {
+			auto* e = limen::Entity::find( launcher );
+			if ( !e || !e->hasComponent<limen::LauncherBehavior::State>() ) return;
+			auto& m = e->getComponent<limen::LauncherBehavior::State>();
+			m.run.out.erase( std::remove( m.run.out.begin(), m.run.out.end(), ball ), m.run.out.end() );
+			m.run.heard.erase( std::remove( m.run.heard.begin(), m.run.heard.end(), ball ), m.run.heard.end() );
+			if ( m.respawn < 0.0f ) return;
+			m.run.due.emplace_back( m.on ? limen::time::current + m.respawn : (double) m.respawn );
+			e->wake();
+		} );
+	}
+}
+limen::Object* limen::LauncherBehavior::launch( limen::Object& self ) {
+	auto& m = self.getComponent<State>();
+	if ( m.what.empty() ) return nullptr;
+	const auto* description = limen::description::load( limen::io::resolveURI( m.what, self.getComponent<limen::ObjectBehavior::State>().system.root ) );
+	if ( !description ) return nullptr;
+	auto& scene = self.getRootParent<limen::Object>();
+	auto& made = scene.makeChild( *description, false );
+	limen::description::spawn( made );
+	const auto at = ::worldOf( self );
+	auto& transform = made.getComponent<pod::Transform<>>();
+	transform.position = at.position;
+	transform.orientation = at.orientation;
+	transform.reference = &scene.getComponent<pod::Transform<>>();
+	made.initialize();
+	if ( m.given.is_object() ) for ( const auto& [ name, value ] : m.given.items() ) {
+		const auto why = limen::property::set( made, name, value );
+		if ( !why.empty() ) LIMEN_MSG_WARNING( "{}: what it sends off is not given {}: {}", self.name(), name, why );
+	}
+	const auto velocity = limen::quaternion::rotate( at.orientation, pod::Vector3f{ 0, 0, 1 } ) * m.speed;
+	if ( made.hasComponent<pod::PhysicsBody>() && made.getComponent<pod::PhysicsBody>().world ) limen::physics::setVelocity( made.getComponent<pod::PhysicsBody>(), velocity );
+	else if ( made.hasComponent<limen::ObjectBehavior::State>() ) made.getComponent<limen::ObjectBehavior::State>().physics.velocity = velocity; // (its body is made as its model comes in)
+	m.run.out.emplace_back( made.uid() );
+	::hear( self, made );
+	if ( !m.sound.empty() ) limen::sound::play( self, m.sound );
+	limen::io::fire( self, "OnPostSpawnBall", {}, made.uid() );
+	self.wake();
+	return &made;
+}
+
+void limen::LauncherBehavior::initialize( limen::Object& self ) {
+	auto& m = self.getComponent<State>();
+	limen::description::load( self, m );
+	LIMEN_BEHAVIOR_STATE_BIND_RECORD_HOOKS( m );
+	limen::io::attach( self );
+	// (while off, what is due is kept as how long from when it is on: Source's spawner's)
+	limen::io::declare( self, limen::io::Input{ "Enable", Kind::NONE, "it sends them off", []( limen::Entity& e, const limen::io::Message& ) {
+		auto& m = e.getComponent<State>();
+		if ( m.on ) return;
+		m.on = true;
+		for ( auto& when : m.run.due ) when += limen::time::current;
+		e.wake();
+	} } );
+	limen::io::declare( self, limen::io::Input{ "Disable", Kind::NONE, "it sends none off", []( limen::Entity& e, const limen::io::Message& ) {
+		auto& m = e.getComponent<State>();
+		if ( !m.on ) return;
+		m.on = false;
+		for ( auto& when : m.run.due ) when -= limen::time::current;
+	} } );
+	limen::io::declare( self, limen::io::Input{ "LaunchBall", Kind::NONE, "one sent off now", []( limen::Entity& e, const limen::io::Message& ) { limen::LauncherBehavior::launch( e.as<limen::Object>() ); } } );
+	limen::io::declare( self, limen::io::Output{ "OnPostSpawnBall", Kind::NONE, "one was sent off (it the activator)" } );
+}
+void limen::LauncherBehavior::tick( limen::Object& self ) {
+	const uint32_t token = self.wakeToken();
+	auto& m = self.getComponent<State>();
+	const double now = limen::time::current;
+	if ( !m.run.started ) { m.run.started = true; for ( uint32_t i = 0; i < m.count; ++i ) m.run.due.emplace_back( m.on ? now : 0.0 ); }
+	// what it sent off, brought back by a load: heard again (one gone meanwhile: gone, not made again)
+	for ( size_t i = 0; i < m.run.out.size(); ) {
+		auto* ball = limen::Entity::find( m.run.out[i] );
+		if ( !ball ) { m.run.out.erase( m.run.out.begin() + (std::ptrdiff_t) i ); continue; }
+		::hear( self, ball->as<limen::Object>() );
+		++i;
+	}
+	if ( m.on ) for ( size_t i = 0; i < m.run.due.size(); ) {
+		if ( m.run.due[i] > now ) { ++i; continue; }
+		m.run.due.erase( m.run.due.begin() + (std::ptrdiff_t) i );
+		limen::LauncherBehavior::launch( self );
+	}
+	// nothing due while it is on: it sleeps until it is told (one it sent off went off, Enable)
+	if ( m.run.due.empty() || !m.on ) self.sleepAt( limen::scene::SLEEP_MOVER, token );
+}
+static limen::init::Registration LauncherBehaviorSleeper( []{ limen::scene::registerSleeper( &limen::LauncherBehavior::tick, limen::scene::SLEEP_MOVER ); } );
+void limen::LauncherBehavior::render( limen::Object& self ) {}
+void limen::LauncherBehavior::destroy( limen::Object& self ) {}
+#undef this
+const limen::property::Table& limen::LauncherBehavior::State::properties() {
+	using Self = limen::LauncherBehavior::State;
+	static const auto table = limen::property::table<Self>( "launcher", {
+		LIMEN_PROPERTY( what, "launcher.what", "a description it sends off" ).file(),
+		LIMEN_PROPERTY( speed, "launcher.speed", "along its +z, m/s" ).min( 0 ),
+		LIMEN_PROPERTY( count, "launcher.count", "as many as it starts on" ),
+		LIMEN_PROPERTY( respawn, "launcher.respawn", "seconds after one explodes until another; less than 0 none" ),
+		LIMEN_PROPERTY( on, "launcher.on", "it sends them off" ),
+		LIMEN_PROPERTY( given, "launcher.given", "properties set on each, by name" ),
+		LIMEN_PROPERTY( sound, "launcher.sound", "as one is sent off" ),
+	} );
+	return table;
+}
+// its record: started, what is due (seconds from now, or while off how long from when it is on), what it sent off that is still out
+void limen::LauncherBehavior::State::pack( limen::Object& self, limen::record::Writer& writer ) {
+	if ( !run.started ) return;
+	writer.u8( 1 );
+	writer.u32( (uint32_t) run.due.size() );
+	for ( const double when : run.due ) writer.f32( (float) ( on ? when - limen::time::current : when ) );
+	writer.u32( (uint32_t) run.out.size() );
+	for ( const size_t uid : run.out ) writer.entity( uid );
+}
+void limen::LauncherBehavior::State::unpack( limen::Object& self, limen::record::Reader& reader ) {
+	if ( reader.u8() != 1 ) return;
+	limen::stl::vector<double> due( reader.u32() );
+	for ( auto& when : due ) { const float left = reader.f32(); when = on ? limen::time::current + left : left; }
+	limen::stl::vector<size_t> out( reader.u32() );
+	for ( auto& uid : out ) uid = reader.entity();
+	if ( !reader.ok() ) return;
+	run.started = true;
+	run.due = std::move( due );
+	run.out.clear(); run.heard.clear();
+	for ( const size_t uid : out ) if ( uid ) run.out.emplace_back( uid );
+	self.wake(); // (its tick hears them again)
+}
 
 const limen::property::Table& limen::MakerBehavior::State::properties() {
 	using Self = limen::MakerBehavior::State;

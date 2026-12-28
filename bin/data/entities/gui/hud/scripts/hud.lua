@@ -32,11 +32,17 @@ local function pieces( held )
 	for _, part in ipairs( parts ) do
 		local at = part.at or { 0, 0 }
 		local text = part.text and part.text ~= ""
-		local definition = { kind = text and "label" or "image", align = "center", pivot = { 0.5 - at[1], 0.5 + at[2] }, height = string.format( "%.3f%%", ( part.size or 0.05 ) * 100 ),
-			aspect = part.aspect or 1, color = part.color or { 1, 1, 1, 1 }, control = true, mouse = false }
-		if text then definition.text = part.text definition.font = part.font definition.textAlign = "center" definition.textColor = part.color definition.textSize = ( part.size or 0.05 ) * window.screen().y
-		else definition.image = part.image definition.uv = part.uv end
-		table.insert( reticle.pieces, { panel = root:add( definition ), portal = part.portal or 0, when = part.when or 0 } )
+		local image = part.image and part.image ~= ""
+		-- (one with neither is only there to take the HUD's own away)
+		if text or image then
+			-- (its size in the Gui's pixels: as big as the Gui)
+			local size = part.size or 32
+			local definition = { kind = text and "label" or "image", align = "center", pivot = { 0.5 - at[1], 0.5 + at[2] }, height = size, width = size * ( part.aspect or 1 ),
+				color = part.color or { 1, 1, 1, 1 }, control = true, mouse = false }
+			if text then definition.text = part.text definition.font = part.font definition.textAlign = "center" definition.textColor = part.color definition.textSize = size definition.sharp = true
+			else definition.image = part.image .. ( part.additive and "#additive" or "" ) definition.uv = part.uv end
+			table.insert( reticle.pieces, { panel = root:add( definition ), portal = part.portal or 0, when = part.when or 0, alone = part.alone or false } )
+		end
 	end
 end
 -- a portal gun's pieces shown as its portals may be put where it aims, looked at ten times a second
@@ -44,11 +50,16 @@ local function aimed()
 	local held = reticle.held
 	if not held or #reticle.pieces == 0 or time.current() < reticle.next then return end
 	reticle.next = time.current() + 0.1
-	local may = {}
+	local may, fires = {}, { weapon.portal( held, 1 ), weapon.portal( held, 2 ) }
 	for _, piece in ipairs( reticle.pieces ) do
-		if piece.portal > 0 and piece.when > 0 then
-			if may[piece.portal] == nil then may[piece.portal] = weapon.placeable( held, piece.portal ) end
-			piece.panel:set( "visible", ( piece.when == 1 ) == may[piece.portal] )
+		if piece.portal > 0 then
+			-- (one of a portal it does not fire, or one shown alone while it fires both: hidden)
+			local shown = fires[piece.portal] and not ( piece.alone and fires[3 - piece.portal] )
+			if shown and piece.when > 0 then
+				if may[piece.portal] == nil then may[piece.portal] = weapon.placeable( held, piece.portal ) end
+				shown = ( piece.when == 1 ) == may[piece.portal]
+			end
+			piece.panel:set( "visible", shown )
 		end
 	end
 end

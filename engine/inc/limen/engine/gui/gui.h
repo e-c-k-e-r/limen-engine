@@ -20,6 +20,7 @@ namespace limen {
 			bool mono = false; // the monospace font
 			float outline = 0.0f; // a dark edge, 0 to 1
 			int font = -1; // a face (limen::gui::font), -1: the proportional or the monospace one
+			bool sharp = false; // rasterized at the size it is drawn whatever its size (a font of fine marks, a crosshair's dots: signed distances lose them)
 		};
 		// a font in data/fonts by its file (or a whole path), a face to draw in (Style::font); -1: no such file
 		int LIMEN_API font( const limen::stl::string& file );

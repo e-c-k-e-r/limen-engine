@@ -30,9 +30,11 @@ namespace limen {
 			struct Ring { limen::stl::string image; float size = 0.0f, seconds = 0.5f, alpha = 1.0f; static const limen::property::Table& properties(); };
 			limen::stl::vector<Ring> rings;
 			float speed = 0.0f; // its speed held as it bounces, m/s (an energy ball's: Source renormalises it); 0 its own
+			float afterPortal = 0.0f; // seconds of its fuse at least left as it comes out of a portal (Portal's energy ball's MinLifeAfterPortal); 0 none
+			bool straight = false; // in an open portal's opening it goes along the portal's axis, in or out (Portal's energy ball: no bouncing at odd angles there)
 			// until it goes off: `damage` to each thing with health it touches, once, `sound` there; `bounce` heard as it touches anything else (Source's
-			// prop_combine_ball); 0 none
-			struct { float damage = 0.0f; uint32_t kind = limen::damage::DISSOLVE; limen::stl::string sound, bounce; } strike;
+			// prop_combine_ball), `mark` left where it touched what is still, `markSize` across, and `effect` played there; 0 none
+			struct { float damage = 0.0f; uint32_t kind = limen::damage::DISSOLVE; limen::stl::string sound, bounce, mark, effect; float markSize = 0.3f; } strike;
 
 			// runtime state, not properties
 			struct {

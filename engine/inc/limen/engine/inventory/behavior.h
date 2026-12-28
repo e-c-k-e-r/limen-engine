@@ -25,10 +25,12 @@ namespace limen {
 		struct LIMEN_API Reticle {
 			limen::stl::string image, font, text;
 			pod::Vector4f uv = { 0, 0, 1, 1 };
-			float size = 0.05f, aspect = 1.0f; // (its width over its height)
+			float size = 32.0f, aspect = 1.0f; // (pixels high as the Gui draws at its scale 1; its width over its height)
+			bool additive = false; // a picture that adds to what is behind it (Source's $additive): its brightness drawn as its alpha
 			pod::Vector2f at = {};
 			pod::Vector4f color = { 1, 1, 1, 1 };
 			uint8_t portal = 0, when = 0;
+			bool alone = false; // shown only while its gun fires that portal and not the other (a one-portal gun's both brackets)
 			static const limen::property::Table& properties();
 		};
 		LIMEN_BEHAVIOR_DEFINE_STATE(
@@ -136,8 +138,9 @@ namespace limen {
 			struct { limen::stl::vector<limen::stl::string> images; float size = 0.1f; } muzzle;
 			// once its shot's animation is done (`delay` seconds): its view plays this, and this sound (the shotgun's pump)
 			struct { limen::stl::string animation, sound; float delay = 0.0f; } after;
-			// before its shot: `delay` seconds from the pull, and this sound and its view's animation then (the AR2's energy ball's charge); 0 none
-			struct { limen::stl::string animation, sound; float delay = 0.0f; } charge;
+			// before its shot: `delay` seconds from the pull, and this sound and its view's animation then (the AR2's energy ball's charge); 0 none.
+			// And an effect (limen::particles) at its muzzle as it is told to charge (Charge: Portal's portal_1_charge, its gun on its pedestal)
+			struct { limen::stl::string animation, sound, effect; float delay = 0.0f; } charge;
 			// a bullet's or a strike's mark where it hits what does not move: one of its surface's pictures (`default`: any other's), `size` metres across
 			limen::stl::unordered_map<limen::stl::string, limen::stl::vector<limen::stl::string>> decals;
 			float decal = 0.12f;
@@ -157,6 +160,8 @@ namespace limen {
 			float reloadStart = 0.0f, reloadEnd = 0.0f; // one that loads a round at a time: seconds before its first round, after its last (its view's `reload start`, `reload end`)
 			float deploy = 0.5f; // seconds from being taken in hand until it fires
 			struct { limen::stl::string empty, reload, deploy; } sounds; // as its trigger is pulled with nothing to fire; reloading; taken in hand
+			// where its shots leave it and which way while nothing holds it (Fire, Fire2), in its own frame (its world model's muzzle)
+			struct { pod::Vector3f at = {}, way = { 0, 0, 1 }; } barrel;
 
 			// runtime state, not properties
 			struct {

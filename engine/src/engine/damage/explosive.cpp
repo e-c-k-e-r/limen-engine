@@ -5,6 +5,8 @@
 #include <limen/engine/sound/sound.h>
 #include <limen/engine/light/flash.h>
 #include <limen/engine/effect/effect.h>
+#include <limen/engine/particles/behavior.h>
+#include <limen/engine/portal/behavior.h>
 #include <limen/utils/renderer/backend.h>
 #include <algorithm>
 #include <limen/engine/record/record.h>
@@ -65,7 +67,25 @@ namespace {
 				limen::damage::apply( *other, m.strike.damage, m.strike.kind, self.uid(), m.run.attacker ? m.run.attacker : self.uid() );
 				other->wake();
 				if ( !m.strike.sound.empty() ) limen::sound::playAt( ::middleOf( self ), m.strike.sound );
-			} else if ( !hurtable && !m.strike.bounce.empty() ) limen::sound::playAt( ::middleOf( self ), m.strike.bounce );
+			} else if ( !hurtable ) {
+				if ( !m.strike.bounce.empty() ) limen::sound::playAt( ::middleOf( self ), m.strike.bounce );
+				// its mark where it touched what is still (what moves would leave it behind), facing it, and its effect there (Source's cball_bounce)
+				if ( m.strike.mark.empty() && m.strike.effect.empty() ) continue;
+				for ( const auto& event : limen::physics::getCollisionEvents( body ) ) {
+					const auto* there = event.a == &body ? event.b : event.a;
+					if ( !there || !there->object || there->object->uid() != uid ) continue;
+					pod::Vector3f normal = limen::vector::normalize( event.normal );
+					if ( limen::vector::dot( normal, ::middleOf( self ) - event.point ) < 0.0f ) normal = -normal; // (toward it)
+					if ( !m.strike.mark.empty() && there->inverseMass == 0.0f && !there->activity.kinematic ) {
+						limen::effect::Sprite mark;
+						mark.image = m.strike.mark; mark.at = event.point; mark.normal = normal; mark.size = m.strike.markSize;
+						mark.roll = (float) ( std::rand() % 6283 ) * 0.001f; mark.seconds = 600.0f; mark.blend = limen::renderer::WorldSprite::MODULATE;
+						limen::effect::add( mark );
+					}
+					if ( !m.strike.effect.empty() ) limen::particles::play( m.strike.effect, event.point + normal * 0.0254f, limen::portal::frame( normal, pod::Vector3f{ 0, 1, 0 } ) );
+					break;
+				}
+			}
 		}
 		m.run.touching = std::move( touching );
 	}
@@ -96,6 +116,7 @@ bool limen::ExplosiveBehavior::explode( limen::Object& self ) {
 	}
 	limen::damage::radius( at, m.radius, m.damage, m.kind, self.uid(), m.run.attacker ? m.run.attacker : self.uid(), &self );
 	limen::io::fire( self, "OnExplode", {}, m.run.attacker );
+	self.callHook( "explosive:Exploded.%UID%" ); // (what sent it off, told: a launcher's next)
 	if ( m.gone ) self.queueDeletion();
 	return true;
 }
@@ -112,6 +133,13 @@ void limen::ExplosiveBehavior::initialize( limen::Object& self ) {
 	limen::io::attach( self );
 	limen::io::declare( self, limen::io::Input{ "Explode", Kind::NONE, "it explodes now", []( limen::Entity& e, const limen::io::Message& ) { explode( e.as<limen::Object>() ); } } );
 	limen::io::declare( self, limen::io::Output{ "OnExplode", Kind::NONE, "it exploded (its owner the activator)" } );
+	// out of a portal: at least `afterPortal` of its fuse left
+	this->addHook( "portal:Passed.%UID%", [&]( limen::portal::Passed& ) {
+		auto& m = this->getComponent<State>();
+		if ( m.fuse <= 0.0f || m.afterPortal <= 0.0f || m.run.exploded ) return;
+		const double left = m.fuse - ( limen::time::current - m.run.since );
+		if ( left < m.afterPortal ) m.run.since = limen::time::current - ( m.fuse - m.afterPortal );
+	} );
 }
 void limen::ExplosiveBehavior::tick( limen::Object& self ) {
 	const uint32_t token = this->wakeToken();
@@ -119,13 +147,25 @@ void limen::ExplosiveBehavior::tick( limen::Object& self ) {
 	if ( m.run.exploded ) { this->sleepAt( limen::scene::SLEEP_MOVER, token ); return; }
 	const bool dead = this->hasComponent<limen::HealthBehavior::State>() && this->getComponent<limen::HealthBehavior::State>().run.dead;
 	const bool burnt = m.fuse > 0.0f && limen::time::current - m.run.since >= m.fuse;
+	// (what it touches struck first: one that goes off as it touches something hurts what it hit, a slug's whole damage)
+	if ( m.strike.damage > 0.0f && !dead && !burnt ) ::strike( self, m );
 	if ( dead || burnt || ( m.contact && ::touched( self, m ) ) ) { explode( self ); return; }
-	if ( m.strike.damage > 0.0f ) ::strike( self, m );
-	// its speed held: what it bounces off turns it, not slows it
-	if ( m.speed > 0.0f && this->hasComponent<pod::PhysicsBody>() ) {
+	// its speed held: what it bounces off turns it, not slows it (not while it is held: a gravity gun carries it as it will, and lets it go at its speed)
+	if ( m.speed > 0.0f && this->hasComponent<pod::PhysicsBody>() && !this->getComponent<pod::PhysicsBody>().drive.active ) {
 		auto& body = this->getComponent<pod::PhysicsBody>();
 		const float now = limen::vector::norm( body.velocity );
 		if ( body.world && now > 1.0e-3f && std::abs( now - m.speed ) > 1.0e-3f ) limen::physics::setVelocity( body, body.velocity * ( m.speed / now ) );
+	}
+	// in an open portal's opening that leads: straight along its axis, in if it was going in, else out (prop_energy_ball.cpp's VPhysicsCollision)
+	if ( m.straight && this->hasComponent<pod::PhysicsBody>() && !this->getComponent<pod::PhysicsBody>().drive.active ) {
+		auto& body = this->getComponent<pod::PhysicsBody>();
+		if ( body.world && body.portal ) for ( const auto& portal : limen::physics::getPortals( *body.world ) ) {
+			if ( portal.id != body.portal || !portal.partner || portal.partner == portal.id ) continue;
+			const auto face = limen::quaternion::rotate( portal.orientation, pod::Vector3f{ 0, 0, 1 } );
+			const float now = limen::vector::norm( body.velocity );
+			if ( now > 1.0e-3f ) limen::physics::setVelocity( body, ( limen::vector::dot( body.velocity, face ) < 0.0f ? -face : face ) * now );
+			break;
+		}
 	}
 	// nothing to wait on: it sleeps until it dies (its health wakes it) or is told
 	if ( m.fuse <= 0.0f && !m.contact && m.strike.damage <= 0.0f && m.speed <= 0.0f ) this->sleepAt( limen::scene::SLEEP_MOVER, token );
@@ -142,6 +182,7 @@ const limen::property::Table& limen::ExplosiveBehavior::State::properties() {
 		LIMEN_PROPERTY( radius, "explosive.radius", "metres its damage reaches" ).min( 0 ),
 		LIMEN_PROPERTY( kind, "explosive.kind", "its damage's kinds (limen::damage bits)" ),
 		LIMEN_PROPERTY( fuse, "explosive.fuse", "seconds from its start until it explodes; 0 none" ).min( 0 ),
+		LIMEN_PROPERTY( afterPortal, "explosive.afterPortal", "seconds of its fuse at least left as it comes out of a portal; 0 none" ).min( 0 ),
 		LIMEN_PROPERTY( contact, "explosive.contact", "it explodes as it touches something" ),
 		LIMEN_PROPERTY( gone, "explosive.gone", "removed as it explodes" ),
 		LIMEN_PROPERTY( sound, "explosive.sound", "its bang, a sound ref" ).file(),
@@ -152,10 +193,14 @@ const limen::property::Table& limen::ExplosiveBehavior::State::properties() {
 		LIMEN_PROPERTY( sprite.color, "explosive.sprite.color", "its fire's tint (a cloud of gas's colour)" ),
 		LIMEN_PROPERTY( rings, "explosive.rings", "its shock rings, each a picture turned to the eye, spreading as it fades: image, size (metres across), seconds, alpha" ),
 		LIMEN_PROPERTY( speed, "explosive.speed", "its speed held as it bounces, m/s; 0 its own" ).min( 0 ),
+		LIMEN_PROPERTY( straight, "explosive.straight", "in an open portal's opening it goes along its axis, in or out" ),
 		LIMEN_PROPERTY( strike.damage, "explosive.strike.damage", "until it goes off: damage to each thing with health it touches, once; 0 none" ).min( 0 ),
 		LIMEN_PROPERTY( strike.kind, "explosive.strike.kind", "its strike's damage's kinds (limen::damage bits)" ),
 		LIMEN_PROPERTY( strike.sound, "explosive.strike.sound", "heard where it strikes something" ).file(),
 		LIMEN_PROPERTY( strike.bounce, "explosive.strike.bounce", "heard as it touches anything it does not strike" ).file(),
+		LIMEN_PROPERTY( strike.mark, "explosive.strike.mark", "left where it touches what is still, a picture (a decal)" ).file(),
+		LIMEN_PROPERTY( strike.markSize, "explosive.strike.markSize", "its mark's size, metres across" ).min( 0 ),
+		LIMEN_PROPERTY( strike.effect, "explosive.strike.effect", "a particle effect where it touches what it does not strike" ),
 	} );
 	return table;
 }

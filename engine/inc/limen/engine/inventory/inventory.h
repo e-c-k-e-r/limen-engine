@@ -31,6 +31,8 @@ namespace limen {
 
 		// takes the item in: stowed, or added to a stack of its kind that has room (it is gone then); false: no inventory, not an item, or itself
 		bool LIMEN_API give( limen::Object& holder, limen::Object& item );
+		// it was taken by `holder`: its OnTaken, and the player's OnPlayerPickup (Source's: Portal's gun opens its chamber's door)
+		void LIMEN_API taken( limen::Object& item, limen::Entity& holder );
 		// a new item from a description, given to it; NULL if it made none
 		limen::Object* LIMEN_API make( limen::Object& holder, const limen::stl::string& description );
 

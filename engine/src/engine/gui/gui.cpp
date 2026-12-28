@@ -194,6 +194,7 @@ namespace {
 		float outline = 0.0f;
 		int font = -1; // -1: a solid rect
 		uint16_t pixels = 0; // a glyph drawn at this size as it is (small text), 0: from the signed distances
+		bool sharp = false; // (Style::sharp: unsmoothed)
 		uint64_t code = 0;
 		bool quad = false; // four corners of its own (a line, a turned box), not the box: cut to the clip as a polygon
 		pod::Vector2f corners[4] = {};
@@ -219,12 +220,34 @@ namespace {
 	struct Picture { limen::renderer::TextureId texture = 0; pod::Vector2f size = {}; bool tried = false; pod::Image given; }; // given: its pixels when they were handed over, not a file's (what a restart rebuilds it from)
 	limen::stl::unordered_map<limen::stl::string, Picture> pictures;
 	limen::stl::vector<limen::stl::string> framed; // this frame's, slot = index + 1
-	Picture* picture( const limen::stl::string& filename ) {
-		if ( filename.empty() ) return NULL;
-		auto& p = ::pictures[filename];
+	// a picture by its file; `<file>#additive`: one that adds to what is behind it (Source's $additive sprites), its brightness its alpha
+	constexpr const char* ADDITIVE = "#additive";
+	void additive( pod::Image& image ) {
+		if ( image.bpp != 32 && image.bpp != 24 ) return;
+		const size_t channels = image.bpp / 8, count = (size_t) image.size.x * image.size.y;
+		if ( image.pixels.size() < count * channels ) return;
+		limen::stl::vector<uint8_t> out( count * 4 );
+		for ( size_t i = 0; i < count; ++i ) {
+			const uint8_t* in = image.pixels.data() + i * channels;
+			const float a = channels == 4 ? in[3] / 255.0f : 1.0f;
+			const float r = in[0] * a, g = in[1] * a, b = in[2] * a, most = std::max( { r, g, b } );
+			out[i * 4 + 0] = most > 0.0f ? (uint8_t) std::min( 255.0f, r * 255.0f / most ) : 0;
+			out[i * 4 + 1] = most > 0.0f ? (uint8_t) std::min( 255.0f, g * 255.0f / most ) : 0;
+			out[i * 4 + 2] = most > 0.0f ? (uint8_t) std::min( 255.0f, b * 255.0f / most ) : 0;
+			out[i * 4 + 3] = (uint8_t) std::min( 255.0f, most );
+		}
+		image.pixels = std::move( out );
+		image.bpp = 32;
+		image.channels = 4;
+	}
+	Picture* picture( const limen::stl::string& name ) {
+		if ( name.empty() ) return NULL;
+		auto& p = ::pictures[name];
 		if ( !p.texture && !p.given.pixels.empty() ) p.texture = limen::renderer::createTexture( p.given );
 		else if ( !p.tried ) {
 			p.tried = true;
+			const bool adds = name.ends_with( ADDITIVE );
+			const auto filename = adds ? name.substr( 0, name.size() - limen::stl::string( ADDITIVE ).size() ) : name;
 			pod::Image image;
 			// what the image library reads, else an importer's reader (a game's VTF): its first frame
 			const auto extension = limen::string::lowercase( limen::io::extension( filename ) );
@@ -243,6 +266,7 @@ namespace {
 				}
 			}
 			if ( read ) {
+				if ( adds ) ::additive( image );
 				p.texture = limen::renderer::createTexture( image );
 				const auto d = image.size;
 				p.size = { (float) d.x, (float) d.y };
@@ -264,9 +288,9 @@ namespace {
 
 	// small text without an outline is drawn from glyphs rasterized at its size (signed distances blur and thin out there)
 	const float BITMAP_BELOW = 20.5f;
-	pod::GlyphSettings settingsOf( int font, uint16_t pixels ) {
+	pod::GlyphSettings settingsOf( int font, uint16_t pixels, bool sharp = false ) {
 		pod::GlyphSettings settings = ::faceOf( font );
-		if ( pixels ) { settings.size = pixels; settings.spread = 0; settings.padding = { 1, 1 }; }
+		if ( pixels ) { settings.size = pixels; settings.spread = 0; settings.padding = { 1, 1 }; settings.sharp = sharp; }
 		return settings;
 	}
 	const Metrics& metricsOf( int font ) {
@@ -289,8 +313,8 @@ namespace {
 		const float line = std::ceil( style.size * 1.25f );
 		const float cap = m.cap * scale;
 		// (a backend with no signed distances has every glyph rasterized at its size)
-		const uint16_t pixels = ( !limen::renderer::caps().overlayShapes || ( style.outline <= 0.0f && style.size < BITMAP_BELOW ) ) ? (uint16_t) std::max( 6l, std::lround( style.size ) ) : 0;
-		const auto settings = settingsOf( font, pixels );
+		const uint16_t pixels = ( !limen::renderer::caps().overlayShapes || ( style.outline <= 0.0f && ( style.size < BITMAP_BELOW || style.sharp ) ) ) ? (uint16_t) std::max( 6l, std::lround( style.size ) ) : 0;
+		const auto settings = settingsOf( font, pixels, style.sharp );
 		const float glyphScale = style.size / (float) settings.size;
 		float x = at.x, baseline = at.y + ( line - cap ) * 0.5f + cap, width = 0.0f;
 		size_t lines = 1;
@@ -309,7 +333,7 @@ namespace {
 				pod::Vector2f corner = { x + ( g->bearing.x - (float) settings.padding[0] ) * glyphScale, baseline - ( g->bearing.y + (float) settings.padding[1] ) * glyphScale };
 				if ( pixels ) corner = { std::round( corner.x ), std::round( corner.y ) };
 				item.box = { corner.x, corner.y, g->size.x * glyphScale, g->size.y * glyphScale };
-				item.color = style.color; item.clip = clipping; item.font = font; item.pixels = pixels; item.code = c;
+				item.color = style.color; item.clip = clipping; item.font = font; item.pixels = pixels; item.sharp = style.sharp && pixels; item.code = c;
 				out->emplace_back( item );
 			}
 			x += g->advance.x * glyphScale;
@@ -521,12 +545,12 @@ void limen::gui::flush() {
 		limen::atlas::add( ::atlas, white, ::WHITE );
 		dirty = true;
 	}
-	limen::stl::map<std::pair<int, uint16_t>, limen::stl::vector<pod::GlyphBox>> wanted; // by font and size
-	if ( shapes ) for ( int font = (int) ::seeded; font < (int) ::faces.size(); ++font ) for ( uint64_t c = 33; c < 127; ++c ) { pod::GlyphBox g; g.code = c; wanted[{ font, 0 }].emplace_back( g ); limen::glyph::metrics( c, ::faceOf( font ) ); }
+	limen::stl::map<std::tuple<int, uint16_t, bool>, limen::stl::vector<pod::GlyphBox>> wanted; // by font and size (and sharpness)
+	if ( shapes ) for ( int font = (int) ::seeded; font < (int) ::faces.size(); ++font ) for ( uint64_t c = 33; c < 127; ++c ) { pod::GlyphBox g; g.code = c; wanted[{ font, 0, false }].emplace_back( g ); limen::glyph::metrics( c, ::faceOf( font ) ); }
 	::seeded = ::faces.size();
-	for ( const auto& item : items ) if ( item.font >= 0 ) { pod::GlyphBox g; g.code = item.code; wanted[{ item.font, item.pixels }].emplace_back( g ); }
+	for ( const auto& item : items ) if ( item.font >= 0 ) { pod::GlyphBox g; g.code = item.code; wanted[{ item.font, item.pixels, item.sharp }].emplace_back( g ); }
 	bool packed = false;
-	for ( const auto& [ key, boxes ] : wanted ) { const bool generated = limen::glyph::generateAtlas( boxes, settingsOf( key.first, key.second ), ::atlas ); packed = packed || generated; }
+	for ( const auto& [ key, boxes ] : wanted ) { const bool generated = limen::glyph::generateAtlas( boxes, settingsOf( std::get<0>( key ), std::get<1>( key ), std::get<2>( key ) ), ::atlas ); packed = packed || generated; }
 	if ( dirty && !packed ) limen::atlas::generate( ::atlas );
 	if ( dirty || packed || !::glyphs ) {
 		if ( ::glyphs ) limen::renderer::updateTexture( ::glyphs, ::atlas.image );
@@ -603,7 +627,7 @@ void limen::gui::flush() {
 			continue;
 		}
 		if ( item.font >= 0 ) {
-			const auto hash = FMT_FORMAT( "{}", limen::glyph::hashSettings( item.code, settingsOf( item.font, item.pixels ) ) );
+			const auto hash = FMT_FORMAT( "{}", limen::glyph::hashSettings( item.code, settingsOf( item.font, item.pixels, item.sharp ) ) );
 			const auto a = limen::atlas::mapUv( ::atlas, pod::Vector2f{ 0, 0 }, hash ), b = limen::atlas::mapUv( ::atlas, pod::Vector2f{ 1, 1 }, hash );
 			const pod::Vector4f uv = { a.x, a.y, b.x, b.y };
 			if ( shapes || item.outline <= 0.0f ) { box( item.box, uv, item.color, item.clip, { item.pixels ? 3.0f : item.outline > 0.0f ? 2.0f : 1.0f, item.outline }, {} ); continue; }

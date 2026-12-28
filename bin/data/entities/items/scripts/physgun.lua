@@ -147,6 +147,17 @@ ent:bind( "tick", function( self )
 	local hold = eye.position + forward * grab.distance
 	local origin = hold - want:rotate( grab.offset )
 	local ragdoll = entities.whole( prop ):uid() ~= prop:uid()
+	-- held by a joint (a carousel on its hinge, a swing's seat on its ropes): turned about its middle as far as brings the point it met toward the aim,
+	-- not as the eye turns, which would turn it about its hinge against the aim, the held point going the other way
+	if physics:jointed() and not ragdoll and not turning then
+		local now = transform.orientation
+		local from, to = now:rotate( grab.offset ), hold - transform.position
+		local axis = from:cross( to )
+		local s = axis:norm()
+		want = s > 1.0e-6 and Quaternion.axisAngle( axis * ( 1 / s ), math.atan2( s, from:dot( to ) ) ):multiply( now ) or now
+		grab.turn = eye.orientation:inverse():multiply( want ) -- (as it is let go of to +use's turning)
+		origin = hold - want:rotate( grab.offset )
+	end
 	origin, want = physics:heldThrough( eye.position, origin, want ) -- (gone through a portal the eye looks through: held past it)
 	physics:driveTo( origin, want, ragdoll and 0.1 or 0.05, 5000 * 0.0254, math.rad( 5000 ) )
 	beam( eye, transform.position + transform.orientation:rotate( grab.offset ), grab.distance )

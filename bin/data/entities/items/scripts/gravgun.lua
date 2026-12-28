@@ -192,7 +192,8 @@ ent:bind( "tick", function( self )
 		return
 	end
 
-	-- punt: what moves within 6.35 m, Δv 15000/m + 600 u/s (at most 2000 u/s), its aim lifted when it points down; else a dry fire
+	-- punt: what moves within 6.35 m, its aim lifted when it points down: Source's PuntVPhysics, 15000 at its middle and its mass (to 250 kg) times
+	-- 600 where it was hit (so what is held to a hinge turns: a carousel), kg in/s; else a dry fire
 	if pressed and t >= timers.primary then
 		timers.primary, timers.secondary = t + 0.5, t + 0.5
 		local prop, depth = aimed( holder, eye, reach.punt )
@@ -205,8 +206,8 @@ ent:bind( "tick", function( self )
 		local mass = math.min( physics:getMass(), maxMass )
 		local way = Vector3f( forward.x, forward.y, forward.z )
 		if way.y < 0 then way = Vector3f( way.x, way.y * -0.65, way.z ):normalize() end
-		local dv = math.min( ( 15000 / mass + 600 ) * UNIT, 2000 * UNIT )
-		physics:applyImpulse( way * ( physics:getMass() * dv ) )
+		physics:applyImpulse( way * ( 15000 * UNIT ) )
+		physics:applyImpulseAtPoint( way * ( mass * 600 * UNIT ), eye.position + forward * depth )
 		prop:fire( "OnPhysGunPunt", nil, holder:uid() )
 		blast( eye, eye.position + forward * depth )
 		play( holder, sounds.launch[math.random( 1, #sounds.launch )], 0.27, 1.1 + math.random() * 0.1 )

@@ -325,22 +325,34 @@ namespace {
 		const pod::Vector3f degrees = { between( k.min.x, k.max.x ) + climb, between( k.min.y, k.max.y ) + either() * climb / 3.0f, between( k.min.z, k.max.z ) + either() * climb / 8.0f };
 		if ( degrees.x != 0.0f || degrees.y != 0.0f || degrees.z != 0.0f ) limen::PlayerCameraBehavior::kick( holder, degrees );
 	}
-	// a shot: its sound, its view model's animation, then what it does
+	// where its shots leave it while nothing holds it: its barrel in the world, facing the way they go
+	pod::Transform<> barrelOf( limen::Object& self, const State& m ) {
+		const auto placed = limen::transform::flatten( self.getComponent<pod::Transform<>>() );
+		pod::Transform<> eye;
+		eye.position = limen::transform::apply( placed, m.barrel.at );
+		const auto way = limen::vector::normalize( limen::quaternion::rotate( placed.orientation, m.barrel.way ) );
+		eye.orientation = limen::quaternion::lookAt( way, std::fabs( way.y ) < 0.99f ? pod::Vector3f{ 0, 1, 0 } : pod::Vector3f{ 0, 0, 1 } );
+		return eye;
+	}
+	// a shot: its sound, its view model's animation, then what it does; from its holder's eye (out of its view's muzzle), or with none (`holder` itself:
+	// Fire) out of its barrel
 	void shoot( limen::Object& self, limen::Object& holder, State& m, uint32_t which ) {
 		const auto& fire = ::fireOf( m, which );
-		::kick( holder, m, which );
-		const auto eye = ::eyeOf( holder );
+		const bool held = &holder != &self;
+		if ( held ) ::kick( holder, m, which );
+		const auto eye = held ? ::eyeOf( holder ) : ::barrelOf( self, m );
 		// its muzzle: its view's, where the eye sees it, else before the eye
-		pod::Vector3f muzzle; float scale = 1.0f;
-		if ( !limen::inventory::muzzle( self, muzzle, &scale ) ) muzzle = ::muzzleOf( eye );
+		pod::Vector3f muzzle = eye.position; float scale = 1.0f;
+		const bool viewed = held && limen::inventory::muzzle( self, muzzle, &scale );
+		if ( held && !viewed ) muzzle = ::muzzleOf( eye );
 		// its flash there, over its view; its light: Source's, 256 units about, warm, for a twentieth of a second
 		if ( !fire.muzzle.images.empty() && fire.muzzle.size > 0.0f ) {
 			limen::effect::Sprite flash;
 			flash.image = fire.muzzle.images[(size_t) ( ::uniform() * fire.muzzle.images.size() ) % fire.muzzle.images.size()];
 			flash.at = muzzle; flash.size = fire.muzzle.size * scale; flash.roll = ::uniform() * 6.28318530718f; flash.seconds = 0.05f;
-			flash.blend = limen::renderer::WorldSprite::ADDITIVE; flash.view = true; // (where its gun is before it, hidden by it: the AR2's barrel)
+			flash.blend = limen::renderer::WorldSprite::ADDITIVE; flash.view = viewed; // (where its gun is before it, hidden by it: the AR2's barrel)
 			flash.color = { 3, 3, 3, 1 }; // (Source's FX_MuzzleEffect stacks eight along the barrel: seen down it, about three over one another)
-			flash.follow = [item = self.uid()]( pod::Vector3f& at ) { auto* gun = limen::Entity::find( item ); return gun && limen::inventory::muzzle( gun->as<limen::Object>(), at ); }; // (on its gun as it kicks)
+			if ( viewed ) flash.follow = [item = self.uid()]( pod::Vector3f& at ) { auto* gun = limen::Entity::find( item ); return gun && limen::inventory::muzzle( gun->as<limen::Object>(), at ); }; // (on its gun as it kicks)
 			limen::effect::add( flash );
 		}
 		// its light: about the gun, not the room (Source's muzzle flash light: 32 to 64 units, 255 192 64, a twentieth of a second)
@@ -466,7 +478,7 @@ int limen::WeaponBehavior::taken( limen::Object& holder, limen::Object& item ) {
 		took += limen::inventory::add( holder, fire.ammo, rounds, fire.most );
 	}
 	if ( took == 0 ) return -1;
-	limen::io::fire( item, "OnTaken", {}, holder.uid() );
+	limen::inventory::taken( item, holder );
 	item.queueDeletion();
 	return 1;
 }
@@ -555,6 +567,38 @@ void limen::WeaponBehavior::initialize( limen::Object& self ) {
 	limen::io::attach( self );
 	limen::io::declare( self, limen::io::Output{ "OnFire", limen::io::Kind::NONE, "its first trigger fired (its holder the activator)" } );
 	limen::io::declare( self, limen::io::Output{ "OnFire2", limen::io::Kind::NONE, "its second trigger fired (its holder the activator)" } );
+	// told to fire, by its holder's eye, else out of its own barrel (Portal's gun on its pedestal), with nothing spent; told to charge, its effect
+	const auto fireBy = []( uint32_t which ) {
+		return [which]( limen::Entity& e, const limen::io::Message& ) {
+			auto& o = e.as<limen::Object>();
+			auto& m = o.getComponent<State>();
+			if ( ::fireOf( m, which ).kind == Kind::NONE ) return;
+			auto* holder = ::holderOf( o );
+			::shoot( o, holder ? *holder : o, m, which );
+		};
+	};
+	const auto chargeBy = []( uint32_t which ) {
+		return [which]( limen::Entity& e, const limen::io::Message& ) {
+			auto& o = e.as<limen::Object>();
+			auto& m = o.getComponent<State>();
+			const auto& charge = ::fireOf( m, which ).charge;
+			if ( charge.effect.empty() ) return;
+			auto* holder = ::holderOf( o );
+			pod::Vector3f at = {};
+			const auto eye = holder ? ::eyeOf( *holder ) : ::barrelOf( o, m );
+			if ( !holder || !limen::inventory::muzzle( o, at ) ) at = holder ? ::muzzleOf( eye ) : eye.position;
+			limen::particles::play( charge.effect, at, eye.orientation );
+		};
+	};
+	limen::io::declare( self, limen::io::Input{ "Fire", limen::io::Kind::NONE, "its first trigger's shot", fireBy( 0 ) } );
+	limen::io::declare( self, limen::io::Input{ "Fire2", limen::io::Kind::NONE, "its second trigger's shot", fireBy( 1 ) } );
+	limen::io::declare( self, limen::io::Input{ "Charge", limen::io::Kind::NONE, "its first trigger's charge effect at its muzzle", chargeBy( 0 ) } );
+	limen::io::declare( self, limen::io::Input{ "Charge2", limen::io::Kind::NONE, "its second trigger's", chargeBy( 1 ) } );
+	// (Portal's names)
+	limen::io::declare( self, limen::io::Input{ "FirePortal1", limen::io::Kind::NONE, "as Fire", fireBy( 0 ) } );
+	limen::io::declare( self, limen::io::Input{ "FirePortal2", limen::io::Kind::NONE, "as Fire2", fireBy( 1 ) } );
+	limen::io::declare( self, limen::io::Input{ "ChargePortal1", limen::io::Kind::NONE, "as Charge", chargeBy( 0 ) } );
+	limen::io::declare( self, limen::io::Input{ "ChargePortal2", limen::io::Kind::NONE, "as Charge2", chargeBy( 1 ) } );
 	// taken in hand: drawn, it fires once it is ready; put away, its reload is dropped
 	this->addHook( "item:Equip.%UID%", [&]( limen::inventory::Hand& hand ) {
 		auto& m = this->getComponent<State>();
@@ -722,6 +766,7 @@ const limen::property::Table& limen::WeaponBehavior::State::properties() {
 		LIMEN_PROPERTY( TRIGGER.charge.delay, "weapon." NAME ".charge.delay", "seconds from the pull to its shot (a charge); 0 none" ).min( 0 ), \
 		LIMEN_PROPERTY( TRIGGER.charge.sound, "weapon." NAME ".charge.sound", "a sound as it charges" ).file(), \
 		LIMEN_PROPERTY( TRIGGER.charge.animation, "weapon." NAME ".charge.animation", "its view's animation as it charges" ), \
+		LIMEN_PROPERTY( TRIGGER.charge.effect, "weapon." NAME ".charge.effect", "an effect at its muzzle as it is told to charge (Charge)" ), \
 		LIMEN_PROPERTY( TRIGGER.decals, "weapon." NAME ".decals", "a hit's mark on what does not move, pictures by surface (`default` any other's)" ).file(), \
 		LIMEN_PROPERTY( TRIGGER.decal, "weapon." NAME ".decal", "a mark's size, metres across" ).min( 0 ), \
 		LIMEN_PROPERTY( TRIGGER.tracer, "weapon." NAME ".tracer", "a bullet's streak from the muzzle, a picture (a portal's shot: what flies); none: none" ).file(), \
@@ -740,6 +785,8 @@ const limen::property::Table& limen::WeaponBehavior::State::properties() {
 		LIMEN_PROPERTY( sounds.empty, "weapon.sounds.empty", "its trigger pulled with nothing to fire" ).file(),
 		LIMEN_PROPERTY( sounds.reload, "weapon.sounds.reload", "reloading" ).file(),
 		LIMEN_PROPERTY( sounds.deploy, "weapon.sounds.deploy", "taken in hand" ).file(),
+		LIMEN_PROPERTY( barrel.at, "weapon.barrel.at", "where its shots leave it while nothing holds it, in its own frame" ),
+		LIMEN_PROPERTY( barrel.way, "weapon.barrel.way", "which way they go, in its own frame" ),
 	} );
 	#undef LIMEN_WEAPON_FIRE
 	return table;

@@ -128,6 +128,11 @@ namespace limen {
 	}
 
 	namespace portal {
+		// portal:Passed.%UID%, what passed's: it went in by one and out of the other (their uids)
+		struct LIMEN_API Passed {
+			size_t from = 0, to = 0;
+			static const limen::property::Table& properties();
+		};
 		// a point no portal may cover (in an active NoPortal volume)
 		bool LIMEN_API refused( const pod::Vector3f& point );
 		// whether a portal's shot from `from` to `to` meets an enabled cleanser's bounds on the way, where first (Portal's TraceFirePortal: an

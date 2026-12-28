@@ -29,6 +29,7 @@ namespace pod {
 		size_t size = 96;
 		size_t spread = 0;
 		pod::Vector2ui padding = { 8, 8 };
+		bool sharp = false; // (pod::Glyph::sharp)
 	};
 }
 

@@ -49,6 +49,8 @@ namespace binds {
 		// frozen where it is (the physics gun's freeze): not simulated, others stop against it; let go, it moves with its mass again
 		void freeze( pod::PhysicsBody& self, bool frozen ) { limen::physics::freeze( self, frozen ); }
 		bool frozen( const pod::PhysicsBody& self ) { return self.activity.frozen; }
+		// held by a joint to another body or the world (a carousel on its hinge, a swing's seat on its ropes)
+		bool jointed( const pod::PhysicsBody& self ) { return self.activity.constraints > 0; }
 		void setMass( pod::PhysicsBody& self, float mass ) { self.inverseMass = ( mass == 0.0f ? 0.0f : 1.0f / mass );  }
 
 		void setGravity( pod::PhysicsBody& self, const pod::Vector3f& gravity ) {
@@ -317,6 +319,7 @@ namespace {
 				.method<&binds::body::stopDriving>( "stopDriving" )
 				.method<&binds::body::applyAngularVelocity>( "applyAngularVelocity" )
 				.method<&limen::physics::applyImpulse>( "applyImpulse" )
+				.method<&limen::physics::applyImpulseAtPoint>( "applyImpulseAtPoint" )
 				.method<&binds::body::applyRotation>( "applyRotation" )
 				.method<&binds::body::setCategory>( "setCategory" )
 				.method<&binds::body::getTransform>( "getTransform" )
@@ -330,6 +333,7 @@ namespace {
 				.method<&binds::body::getMass>( "getMass" )
 				.method<&binds::body::freeze>( "freeze" )
 				.method<&binds::body::frozen>( "frozen" )
+				.method<&binds::body::jointed>( "jointed" )
 				.method<&binds::body::setMass>( "setMass" )
 				.method<&binds::body::bounds>( "bounds" )
 				.method<&binds::body::asAabb>( "asAabb" )
