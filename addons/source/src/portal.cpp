@@ -1,5 +1,8 @@
 // Portal's own entities as the engine's, following its server's prop_portal.cpp, func_noportal_volume.cpp, func_portal_bumper.cpp,
 // trigger_portal_cleanser.cpp, func_portal_detector.cpp; metres, seconds
+#include <limen/ext/valve/npcs.h>
+#include <limen/engine/npc/behavior.h>
+#include <limen/utils/io/fmt.h>
 #include <limen/config.h>
 #if LIMEN_USE_VALVE
 #include <limen/ext/valve/portal.h>
@@ -44,7 +47,7 @@ bool ext::valve::portal::game( const limen::graph::ImportContext& import ) { ret
 
 bool ext::valve::portal::describesClass( const limen::stl::string& classname ) {
 	return classname == "prop_portal" || classname == "func_noportal_volume" || classname == "func_portal_bumper" || classname == "trigger_portal_cleanser"
-		|| classname == "func_portal_detector" || classname == "npc_security_camera" || classname == "point_energy_ball_launcher";
+		|| classname == "func_portal_detector" || classname == "npc_security_camera" || classname == "npc_portal_turret_floor" || classname == "npc_rocket_turret" || classname == "point_energy_ball_launcher";
 }
 
 bool ext::valve::portal::describeClass( limen::graph::ImportContext& import, const pod::Node& node, Entity& keys, const pod::AABB* bounds, Builder& b, int flags ) {
@@ -123,20 +126,91 @@ bool ext::valve::portal::describeClass( limen::graph::ImportContext& import, con
 		b.behavior( "LauncherBehavior" );
 		return true;
 	}
-	// a security camera (npc_security_camera.cpp): its model on its own, its lens turned to the player by its aim_yaw and aim_pitch bones (LR_Rot1,
-	// UD_Rot1) at 7 degrees a tick within 1500 units; held to its wall until Ragdoll lets it fall; flag 64 starts off
+	// a security camera (npc_security_camera.cpp): it watches the player everywhere within 1500 units (through portals too), its lens turned by
+	// its bones (LR_Rot1, UD_Rot1) at 7 degrees a tick, keeping to where it lost it half a second; idle it holds still (Portal's never moves: its
+	// UpdateFacing is commented out); held to its wall until Ragdoll lets it fall; flag 64 starts off
 	if ( classname == "npc_security_camera" ) {
-		constexpr const char* MODEL = "models/props/security_camera.mdl";
-		b.prefab( "ent://animated.json" ).asset( limen::stl::string( "valve://" ) + MODEL );
-		b.set( "graph.key", limen::stl::string( "valve://" ) + MODEL );
+		ext::valve::npcModel( b, "models/props/security_camera.mdl", "light", {}, "LR_Rot1", "UD_Rot1", "" );
+		b.behavior( "WatcherBehavior" );
 		b.set( "physics.type", "bounding box" ).set( "physics.mass", 10.0f ).set( "physics.model mass", true ).set( "physics.category", "dynamic" ).set( "physics.still", true );
 		keys.bodied = true;
-		b.set( "aim.yaw", limen::stl::string( "LR_Rot1" ) );
-		b.set( "aim.pitch", limen::stl::string( "UD_Rot1" ) );
-		b.set( "aim.speed", 70.0f );
-		b.set( "aim.range", 1500.0f * impl::sourceToMeters );
-		b.set( "aim.on", ( flags & 64 ) == 0 );
-		b.behavior( "AimBehavior" );
+		b.set( "actor.faction", limen::stl::string( "combine" ) ).set( "actor.class", classname );
+		b.set( "npc.on", ( flags & 64 ) == 0 );
+		limen::NpcBehavior::Cone all; all.angle = 360.0f; all.range = 1500.0f * impl::sourceToMeters;
+		b.set( "npc.sight.cones", limen::stl::vector<limen::NpcBehavior::Cone>{ all } );
+		b.set( "npc.aim.speed", 70.0f ).set( "npc.aim.yaw limits", pod::Vector2f{ -180, 180 } ).set( "npc.aim.pitch limits", pod::Vector2f{ -90, 90 } );
+		b.set( "watcher.sweeps", false ).set( "watcher.hold", 0.5f );
+		return true;
+	}
+	// a floor turret (npc_portal_turret_floor.cpp over Half-Life 2's): closed until it sees one it hates within 1500 units in a 133 degree cone
+	// about its body, through portals too; it opens, waits (its distance's share of 1500 units, squared, times 2.5 s), fires two bullets a tenth of
+	// a second from a pair of its four barrels in turn while its eye is within 10 degrees of it, fires on where it lost it 2 s, searches 5 s (2:
+	// flag 128) sweeping 20 degrees each way, closes. Knocked over 60 degrees or into water: fires wildly 2 to 2.5 s, then dies (skin 1). Held it
+	// only clicks. It says what it comes to (npc_sounds_turret_portal.txt's lines). 64 starts off, 256 is out of ammo
+	if ( classname == "npc_portal_turret_floor" ) {
+		ext::valve::npcModel( b, "models/props/turret_01.mdl", "eyes", { "LFT_Gun1_Muzzle", "RT_Gun1_Muzzle", "LFT_Gun2_Muzzle", "RT_Gun2_Muzzle" }, "Aim_LR", "Aim_UD", "npc_portal_turret_floor", 2 );
+		b.behavior( "SentryBehavior" );
+		b.set( "physics.type", "bounding box" ).set( "physics.mass", 30.0f ).set( "physics.model mass", true ).set( "physics.category", "dynamic" );
+		keys.bodied = true;
+		b.set( "actor.faction", limen::stl::string( "combine" ) ).set( "actor.class", classname );
+		b.set( "npc.on", ( flags & 64 ) == 0 );
+		limen::NpcBehavior::Cone cone; cone.angle = 132.8f; cone.range = 1500.0f * impl::sourceToMeters;
+		b.set( "npc.sight.cones", limen::stl::vector<limen::NpcBehavior::Cone>{ cone } );
+		b.set( "npc.sight.pitch", 28.0f ).set( "npc.sight.near", 64.0f * impl::sourceToMeters );
+		b.set( "npc.aim.speed", 120.0f ).set( "npc.aim.yaw limits", pod::Vector2f{ -60, 60 } ).set( "npc.aim.pitch limits", pod::Vector2f{ -15, 15 } );
+		b.set( "npc.aim.sweep", pod::Vector2f{ 20, 20 } ).set( "npc.aim.sweep rate", pod::Vector2f{ 2.5f, 1.5f } );
+		b.set( "npc.upset", 60.0f ).set( "npc.drowns", true );
+		b.set( "npc.upright.turn", 25.0f ).set( "npc.upright.fastest", 100.0f * impl::sourceToMeters ).set( "npc.upright.spin", 30.0f );
+		b.set( "sentry.grace.player", 0.0f ).set( "sentry.grace.far", 2.5f );
+		b.set( "sentry.search", ( flags & 128 ) ? 2.0f : 5.0f );
+		b.set( "sentry.activities.fire", limen::stl::vector<limen::stl::string>{ "ACT_FLOOR_TURRET_FIRE", "ACT_FLOOR_TURRET_FIRE2" } );
+		b.set( "sentry.dryWhenHeld", true );
+		if ( flags & 256 ) b.set( "sentry.empty", true );
+		b.set( "sentry.deadSkin", (int32_t) 1 );
+		// (no alarm or alert: m_bNoAlarmSounds)
+		b.set( "sentry.sounds.open", limen::stl::string( "script:NPC_FloorTurret.Deploy" ) );
+		b.set( "sentry.sounds.close", limen::stl::string( "script:NPC_FloorTurret.Retire" ) );
+		b.set( "sentry.sounds.ping", limen::stl::string( "script:NPC_FloorTurret.Ping" ) );
+		b.set( "sentry.sounds.die", limen::stl::string( "script:NPC_FloorTurret.Die" ) );
+		limen::stl::unordered_map<limen::stl::string, limen::SentryBehavior::Line> lines;
+		const auto line = [&]( const char* event, const char* sound, float quiet ) { lines[event] = limen::SentryBehavior::Line{ FMT_FORMAT( "script:NPC_FloorTurret.{}", sound ), quiet }; };
+		line( "search", "TalkSearch", 1.75f ); line( "autosearch", "TalkAutosearch", 1.75f ); line( "deploy", "TalkDeploy", 1.75f ); line( "active", "TalkActive", 2.5f );
+		line( "retire", "TalkRetire", 3.5f ); line( "tipped", "TalkTipped", 1.15f ); line( "disabled", "TalkDisabled", 0.0f ); line( "pickup", "TalkPickup", 2.25f );
+		b.set( "sentry.lines", lines );
+		// its laser (c_npc_portal_turret_floor.cpp): from its `light` along its eyes' way, red, three quarters of a unit across
+		limen::NpcBehavior::Place light; light.node = "Base";
+		{ limen::stl::vector<ext::valve::Attachment> attachments; if ( ext::valve::mdlAttachments( "valve://models/props/turret_01.mdl", attachments ) ) for ( const auto& a : attachments ) if ( a.name == "light" ) { light.node = a.bone; light.offset = a.position; } }
+		b.set( "sentry.laser.image", limen::stl::string( "valve://materials/effects/redlaser1.vmt" ) ).set( "sentry.laser.width", 0.75f * impl::sourceToMeters );
+		b.set( "sentry.laser.color", pod::Vector4f{ 1.0f, 32.0f / 255.0f, 32.0f / 255.0f, 1.0f } ).set( "sentry.laser.from", light ).set( "sentry.laser.range", 8192.0f * impl::sourceToMeters );
+		return true;
+	}
+	// a rocket turret (npc_rocket_turret.cpp): it follows the player wherever it can see it (through portals too, 8192 units), easing 5 % of the
+	// way a twentieth of a second; locks on 2 s (beeps, skin 1, then skin 2), fires a rocket at 550 units a second along where it faces, 4 s
+	// between; jitters a few degrees while it cannot see. Enable opens it ("open"), Disable closes it; flag 1 starts off
+	if ( classname == "npc_rocket_turret" ) {
+		ext::valve::npcModel( b, "models/props_bts/rocket_sentry.mdl", "barrel", { "barrel" }, "Rot_LR", "Rot_UD", "npc_rocket_turret", 3, { "open", "close", "inactive", "load", "fire" }, "barrel" );
+		b.behavior( "SentryBehavior" );
+		b.set( "physics.type", "bounding box" ).set( "physics.mass", 0.0f ).set( "physics.category", "static" );
+		keys.bodied = true;
+		b.set( "actor.faction", limen::stl::string( "combine" ) ).set( "actor.class", classname );
+		b.set( "npc.on", ( flags & 1 ) == 0 );
+		limen::NpcBehavior::Cone all; all.angle = 360.0f; all.range = 8192.0f * impl::sourceToMeters;
+		b.set( "npc.sight.cones", limen::stl::vector<limen::NpcBehavior::Cone>{ all } );
+		b.set( "npc.memory.reaction", 0.0f ).set( "npc.memory.alerted", 0.0f );
+		b.set( "npc.aim.speed", 0.0f ).set( "npc.aim.follow", 1.0f ).set( "npc.aim.yaw limits", pod::Vector2f{ -180, 180 } ).set( "npc.aim.pitch limits", pod::Vector2f{ -90, 40 } );
+		b.set( "npc.aim.cone", 3.0f ).set( "npc.aim.sweep", pod::Vector2f{ 15, 30 } ).set( "npc.aim.sweep rate", pod::Vector2f{ 0.3f, 0.2f } );
+		b.set( "sentry.search", 1.0e9f ).set( "sentry.suppress", 0.0f ).set( "sentry.grace.player", 0.0f ).set( "sentry.grace.other", 0.0f );
+		b.set( "sentry.activities.open", limen::stl::string( "open" ) ).set( "sentry.activities.openIdle", limen::stl::string( "ACT_ROCKET_SENTRY_IDLE" ) );
+		b.set( "sentry.activities.close", limen::stl::string( "close" ) ).set( "sentry.activities.closedIdle", limen::stl::string( "inactive" ) );
+		b.set( "sentry.activities.fire", limen::stl::vector<limen::stl::string>{ "fire" } );
+		b.set( "sentry.fire.burst", 1u ).set( "sentry.fire.lock", 2.0f ).set( "sentry.fire.cooldown", 4.0f );
+		b.set( "sentry.fire.lockSound", limen::stl::string( "script:NPC_RocketTurret.LockingBeep" ) ).set( "sentry.fire.lockedSound", limen::stl::string( "script:NPC_FloorTurret.LockedBeep" ) );
+		b.set( "sentry.fire.lockSkin", (int32_t) 1 ).set( "sentry.fire.lockedSkin", (int32_t) 2 );
+		// its laser: blue, from its barrel
+		limen::NpcBehavior::Place barrel; barrel.node = "Rot_UD";
+		{ limen::stl::vector<ext::valve::Attachment> attachments; if ( ext::valve::mdlAttachments( "valve://models/props_bts/rocket_sentry.mdl", attachments ) ) for ( const auto& a : attachments ) if ( a.name == "barrel" ) { barrel.node = a.bone; barrel.offset = a.position; } }
+		b.set( "sentry.laser.image", limen::stl::string( "valve://materials/effects/bluelaser1.vmt" ) ).set( "sentry.laser.width", 1.0f * impl::sourceToMeters );
+		b.set( "sentry.laser.color", pod::Vector4f{ 100.0f / 255.0f, 100.0f / 255.0f, 1.0f, 1.0f } ).set( "sentry.laser.from", barrel ).set( "sentry.laser.range", 8192.0f * impl::sourceToMeters );
 		return true;
 	}
 	return false;

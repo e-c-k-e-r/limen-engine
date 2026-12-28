@@ -1,0 +1,13 @@
+{
+	"name": "Rocket",
+	// Portal's rocket_turret_projectile (npc_rocket_turret.cpp): straight on, unturned, no gravity, and it explodes as it touches something (its
+	// ExplosionCreate: magnitude 200, radius 25 units, no sparks, light or smoke)
+	"import": "/model.json",
+	"behaviors": [ "ExplosiveBehavior" ],
+	"assets": [ "valve://models/props_bts/rocket.mdl" ],
+	"metadata": {
+		"physics": { "type": "sphere", "radius": 0.08, "mass": 2, "gravity": [ 0, 0, 0 ], "inertia": false },
+		"explosive": { "sprite": { "image": "valve://materials/sprites/zerogxplode.vmt", "size": 3, "seconds": 1.2 }, "damage": 200, "radius": 0.635, "contact": true, "sound": "script:BaseExplosionEffect.Sound" },
+		"graph": { "key": "valve://models/props_bts/rocket.mdl", "exporter": { "unwrap": false }, "baking": { "enabled": false } }
+	}
+}

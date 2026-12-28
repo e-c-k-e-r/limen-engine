@@ -1,0 +1,196 @@
+#include <limen/ext/valve/npcs.h>
+#include <limen/ext/valve/common.h>
+#include <limen/ext/valve/mdl.h>
+#include <limen/engine/npc/npc.h>
+#include <limen/engine/npc/behavior.h>
+#include <limen/utils/string/ext.h>
+#include <limen/utils/init/init.h>
+#include <limen/utils/io/fmt.h>
+
+#include <algorithm>
+#include <cmath>
+
+#if LIMEN_USE_VALVE
+namespace {
+	using Builder = limen::description::Builder;
+	using Regard = limen::npc::Relation;
+	const float UNITS = impl::sourceToMeters;
+	// Half-Life 2's and Portal's default relationships (hl2_gamerules.cpp's InitDefaultAIRelationships, portal_gamerules.cpp's alike), for the
+	// classes its NPCs so far are: what they say beyond a class liking its own and minding none else
+	struct Rule { const char* from; const char* to; limen::npc::Disposition disposition; };
+	const Rule RULES[] = {
+		{ "combine", "player", limen::npc::HATE }, { "combine", "player_ally", limen::npc::HATE }, { "combine", "player_ally_vital", limen::npc::HATE },
+		{ "combine", "citizen_rebel", limen::npc::HATE },
+		{ "military", "player", limen::npc::HATE }, { "military", "citizen_rebel", limen::npc::HATE },
+		{ "player", "combine", limen::npc::HATE }, { "player", "military", limen::npc::HATE }, { "player", "bullseye", limen::npc::HATE },
+		{ "player", "citizen_rebel", limen::npc::LIKE }, { "player", "citizen_passive", limen::npc::LIKE }, { "player", "player_ally", limen::npc::LIKE },
+		{ "player", "player_ally_vital", limen::npc::LIKE },
+		{ "citizen_rebel", "combine", limen::npc::HATE }, { "citizen_rebel", "military", limen::npc::HATE }, { "citizen_rebel", "player", limen::npc::LIKE },
+		{ "player_ally", "combine", limen::npc::HATE }, { "player_ally", "military", limen::npc::HATE }, { "player_ally", "player", limen::npc::LIKE },
+		{ "player_ally_vital", "combine", limen::npc::HATE }, { "player_ally_vital", "military", limen::npc::HATE }, { "player_ally_vital", "player", limen::npc::LIKE },
+	};
+	static limen::init::Registration valveFactions( []{
+		for ( const auto& rule : ::RULES ) limen::npc::relate( rule.from, rule.to, Regard{ rule.disposition, 0 } );
+	}, []{
+		for ( const auto& rule : ::RULES ) limen::npc::forget( rule.from );
+	} );
+	limen::npc::Relation hates( int32_t priority = 0 ) { return { limen::npc::HATE, priority }; }
+	limen::NpcBehavior::Cone cone( float degrees, float units, uint8_t level = 3, float height = 0.0f ) {
+		limen::NpcBehavior::Cone c; c.angle = degrees; c.range = units * UNITS; c.level = level; c.height = height;
+		return c;
+	}
+}
+
+void ext::valve::npcModel( Builder& b, const limen::stl::string& model, const limen::stl::string& eye, const limen::stl::vector<limen::stl::string>& muzzles,
+	const limen::stl::string& yaw, const limen::stl::string& pitch, const limen::stl::string& gun, int32_t skins, const limen::stl::vector<limen::stl::string>& named,
+	const limen::stl::string& rest ) {
+	const auto file = "valve://" + model;
+	b.prefab( "ent://animated.json" ).asset( file );
+	b.behavior( "ActorBehavior" ).behavior( "NpcBehavior" ).behavior( "AnimatedBehavior" );
+	// its clips: its sequences tagged with an activity, by activity
+	limen::stl::vector<ext::valve::Sequence> sequences;
+	limen::stl::vector<limen::stl::string> clips;
+	if ( ext::valve::mdlSequences( file, sequences ) ) {
+		limen::stl::unordered_map<limen::stl::string, limen::stl::vector<limen::stl::string>> activities;
+		for ( const auto& s : sequences ) {
+			const bool asked = std::any_of( named.begin(), named.end(), [&]( const auto& n ) { return limen::string::lowercase( n ) == limen::string::lowercase( s.name ); } );
+			if ( !s.activity.empty() ) activities[s.activity].emplace_back( s.name );
+			if ( !s.activity.empty() || asked ) clips.emplace_back( s.name );
+		}
+		if ( !activities.empty() ) b.set( "npc.activities", activities );
+		if ( !clips.empty() ) b.set( "graph.valve.sequences", clips );
+	}
+	// its skins, each a mesh of its own beside the first (Portal's turret's dead one, the rocket turret's lock); keyed by what shapes its model:
+	// NPCs of a class share one
+	limen::stl::string shapes = ext::valve::mdlVariant( model, 0, 0 );
+	for ( const auto& clip : clips ) shapes += "#" + clip;
+	limen::stl::vector<limen::stl::string> meshes;
+	limen::stl::vector<int32_t> more;
+	for ( int32_t skin = 0; skin < std::max( 1, skins ); ++skin ) {
+		meshes.emplace_back( ext::valve::mdlVariant( model, 0, skin ) );
+		if ( skin > 0 ) { more.emplace_back( skin ); shapes += FMT_FORMAT( "#skin{}", skin ); }
+	}
+	b.set( "graph.key", shapes );
+	if ( !more.empty() ) b.set( "graph.valve.skins", more );
+	b.set( "animated.skins", meshes );
+	// its eye and muzzles: its attachments, on their bones
+	limen::stl::vector<ext::valve::Attachment> attachments;
+	if ( ext::valve::mdlAttachments( file, attachments ) ) {
+		const auto placeOf = [&]( const limen::stl::string& name, limen::NpcBehavior::Place& out ) {
+			for ( const auto& a : attachments ) if ( limen::string::lowercase( a.name ) == limen::string::lowercase( name ) && !a.bone.empty() ) { out.node = a.bone; out.offset = a.position; return true; }
+			return false;
+		};
+		limen::NpcBehavior::Place place;
+		if ( !eye.empty() && placeOf( eye, place ) ) b.set( "npc.eye", place );
+		// where its aim faces unturned: its attachment's way (a rocket turret's gun faces aside)
+		for ( const auto& a : attachments ) if ( !rest.empty() && limen::string::lowercase( a.name ) == limen::string::lowercase( rest ) ) b.set( "npc.aim.rest", limen::NpcBehavior::anglesOf( a.way ) );
+		limen::stl::vector<limen::NpcBehavior::Place> places;
+		for ( const auto& muzzle : muzzles ) if ( placeOf( muzzle, place ) ) places.emplace_back( place );
+		if ( !places.empty() ) b.set( "npc.muzzles", places );
+	}
+	if ( !yaw.empty() ) b.set( "npc.aim.yaw", yaw );
+	if ( !pitch.empty() ) b.set( "npc.aim.pitch", pitch );
+	if ( !gun.empty() ) {
+		b.behavior( "InventoryBehavior" );
+		b.set( "inventory.items", limen::stl::vector<limen::stl::string>{ FMT_FORMAT( "valve-item://gun/{}.json", gun ) } );
+		b.set( "inventory.held", (int32_t) 0 );
+		b.set( "inventory.takes", false );
+	}
+}
+
+bool ext::valve::describesNpc( const limen::stl::string& classname ) {
+	return classname == "npc_turret_floor" || classname == "npc_turret_ceiling" || classname == "npc_bullseye" || classname == "ai_relationship";
+}
+bool ext::valve::describeNpc( limen::graph::ImportContext& import, const pod::Node& node, Entity& keys, const pod::AABB* bounds, Builder& b, int flags ) {
+	const auto classname = keys.text( "classname" );
+	// a rule of how some regard others (ai_relationship.cpp): subject, target (names or classes; !player), disposition 1 hate 2 fear 3 like 4
+	// neutral, rank, radius (0 any), StartActive, Reciprocal
+	if ( classname == "ai_relationship" ) {
+		static const char* const DISPOSITIONS[] = { "neutral", "hate", "fear", "like", "neutral" };
+		const int disposition = std::clamp( (int) keys.number( "disposition", 1.0 ), 0, 4 );
+		b.behavior( "RelationshipBehavior" );
+		b.set( "relationship.subject", keys.text( "subject" ) ).set( "relationship.target", keys.text( "target" ) );
+		b.set( "relationship.disposition", limen::stl::string( DISPOSITIONS[disposition] ) );
+		b.set( "relationship.priority", (int32_t) keys.number( "rank", 0.0 ) );
+		b.set( "relationship.radius", (float) keys.number( "radius", 0.0 ) * UNITS );
+		b.set( "relationship.active", keys.number( "StartActive", 0.0 ) != 0.0 );
+		b.set( "relationship.reciprocal", keys.number( "Reciprocal", 0.0 ) != 0.0 );
+		return true;
+	}
+	// an invisible target NPCs may be told to shoot at (npc_bullseye.cpp): health (sk_bullseye_health 35), a 32 unit box unless flag 65536 (not
+	// solid); its class is regarded by none unless a relationship says so (the player hates it)
+	if ( classname == "npc_bullseye" ) {
+		b.behavior( "ActorBehavior" ).behavior( "HealthBehavior" );
+		b.set( "actor.faction", limen::stl::string( "bullseye" ) ).set( "actor.class", classname ).set( "actor.eye", pod::Vector3f{} );
+		b.set( "health.health", (float) keys.number( "health", 35.0 ) );
+		if ( !( flags & 65536 ) ) {
+			keys.bodied = true;
+			pod::AABB box; box.min = { -16, -16, -16 }; box.max = { 16, 16, 16 }; // (in its units: boxed converts)
+			ext::valve::boxed( b, box );
+			b.set( "physics.mass", 0.0f ).set( "physics.category", limen::stl::string( "npc" ) );
+		}
+		return true;
+	}
+	// Half-Life 2's floor turret (npc_turret_floor.cpp): closed until it sees one it hates within 1200 units in a 133 degree cone about its body,
+	// it opens, waits half a second for the player, fires 10 pistol rounds a second while its gun is within 10 degrees of it, searches 5 seconds
+	// (2: flag 128) sweeping and pinging, closes. Knocked over (60 degrees) it fires wildly for 2 to 2.5 s, then dies. A citizen's (flag 512) is
+	// the player's ally and does not fire as it falls; 64 starts off, 256 is out of ammo
+	if ( classname == "npc_turret_floor" ) {
+		const bool citizen = flags & 512;
+		ext::valve::npcModel( b, citizen ? "models/combine_turrets/citizen_turret.mdl" : "models/combine_turrets/floor_turret.mdl", "eyes", { "eyes" }, "Leftright", "Gun", "npc_turret_floor", citizen ? 5 : 1 );
+		b.behavior( "SentryBehavior" );
+		b.set( "physics.type", "bounding box" ).set( "physics.mass", 30.0f ).set( "physics.model mass", true ).set( "physics.category", "dynamic" );
+		keys.bodied = true;
+		b.set( "actor.faction", limen::stl::string( citizen ? "player_ally" : "combine" ) ).set( "actor.class", classname );
+		b.set( "npc.on", ( flags & 64 ) == 0 );
+		b.set( "npc.sight.cones", limen::stl::vector<limen::NpcBehavior::Cone>{ ::cone( 132.8f, 1200.0f ) } );
+		b.set( "npc.sight.portals", false );
+		b.set( "npc.sight.pitch", 28.0f ).set( "npc.sight.near", 64.0f * UNITS );
+		b.set( "npc.aim.speed", 120.0f ).set( "npc.aim.yaw limits", pod::Vector2f{ -60, 60 } ).set( "npc.aim.pitch limits", pod::Vector2f{ -15, 15 } );
+		b.set( "npc.aim.sweep", pod::Vector2f{ 60, 15 } ).set( "npc.aim.sweep rate", pod::Vector2f{ 2, 1 } );
+		b.set( "npc.upset", 60.0f );
+		b.set( "npc.upright.turn", 25.0f ).set( "npc.upright.fastest", 300.0f * UNITS ).set( "npc.upright.spin", 90.0f );
+		b.set( "sentry.search", ( flags & 128 ) ? 2.0f : 5.0f );
+		b.set( "sentry.tipped.fires", !citizen );
+		if ( flags & 256 ) b.set( "sentry.empty", true );
+		b.set( "sentry.sounds.alert", limen::stl::string( "script:NPC_FloorTurret.Alert" ) );
+		b.set( "sentry.sounds.open", limen::stl::string( "script:NPC_FloorTurret.Deploy" ) );
+		b.set( "sentry.sounds.close", limen::stl::string( "script:NPC_FloorTurret.Retire" ) );
+		b.set( "sentry.sounds.ping", limen::stl::string( "script:NPC_FloorTurret.Ping" ) );
+		b.set( "sentry.sounds.alarm", limen::stl::string( "script:NPC_FloorTurret.Alarm" ) );
+		b.set( "sentry.sounds.die", limen::stl::string( "script:NPC_FloorTurret.Die" ) );
+		b.set( "sentry.sounds.dry", limen::stl::string( "script:NPC_FloorTurret.DryFire" ) );
+		return true;
+	}
+	// Half-Life 2's ceiling turret (npc_turret_ceiling.cpp): a 180 degree cone down out of the ceiling, 1500 units; 10 AR2 rounds a second; 1000
+	// health (a tenth taken while closed); flags 64 starts off, 128 never closes, 256 out of ammo
+	if ( classname == "npc_turret_ceiling" ) {
+		ext::valve::npcModel( b, "models/combine_turrets/ceiling_turret.mdl", "eyes", { "eyes" }, "LeftRight", "UpDown", "npc_turret_ceiling" );
+		b.behavior( "SentryBehavior" ).behavior( "HealthBehavior" );
+		b.set( "physics.type", "bounding box" ).set( "physics.mass", 0.0f ).set( "physics.category", "static" );
+		keys.bodied = true;
+		b.set( "actor.faction", limen::stl::string( "combine" ) ).set( "actor.class", classname );
+		b.set( "health.health", 1000.0f );
+		b.set( "npc.on", ( flags & 64 ) == 0 );
+		b.set( "npc.sight.cones", limen::stl::vector<limen::NpcBehavior::Cone>{ ::cone( 180.0f, 1500.0f ) } );
+		b.set( "npc.sight.portals", false );
+		b.set( "npc.aim.speed", 240.0f ).set( "npc.aim.yaw limits", pod::Vector2f{ -180, 180 } ).set( "npc.aim.pitch limits", pod::Vector2f{ -90, 90 } );
+		b.set( "npc.aim.sweep", pod::Vector2f{ 45, 15 } ).set( "npc.aim.sweep rate", pod::Vector2f{ 2, 1 } );
+		b.set( "sentry.search", ( flags & 128 ) ? 1.0e9f : 5.0f );
+		if ( flags & 256 ) b.set( "sentry.empty", true );
+		b.set( "sentry.activities.open", limen::stl::string( "ACT_CEILING_TURRET_OPEN" ) );
+		b.set( "sentry.activities.openIdle", limen::stl::string( "ACT_CEILING_TURRET_OPEN_IDLE" ) );
+		b.set( "sentry.activities.close", limen::stl::string( "ACT_CEILING_TURRET_CLOSE" ) );
+		b.set( "sentry.activities.closedIdle", limen::stl::string( "ACT_CEILING_TURRET_CLOSED_IDLE" ) );
+		b.set( "sentry.activities.fire", limen::stl::vector<limen::stl::string>{ "ACT_CEILING_TURRET_FIRE" } );
+		b.set( "sentry.sounds.alert", limen::stl::string( "script:NPC_CeilingTurret.Alert" ) );
+		b.set( "sentry.sounds.open", limen::stl::string( "script:NPC_CeilingTurret.Deploy" ) );
+		b.set( "sentry.sounds.close", limen::stl::string( "script:NPC_CeilingTurret.Retire" ) );
+		b.set( "sentry.sounds.ping", limen::stl::string( "script:NPC_CeilingTurret.Ping" ) );
+		b.set( "sentry.sounds.die", limen::stl::string( "script:NPC_CeilingTurret.Die" ) );
+		return true;
+	}
+	(void) import; (void) node; (void) bounds;
+	return false;
+}
+#endif

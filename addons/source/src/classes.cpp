@@ -4,6 +4,7 @@
 #include <limen/config.h>
 #if LIMEN_USE_VALVE
 #include <limen/ext/valve/classes.h>
+#include <limen/ext/valve/npcs.h>
 #include <limen/ext/valve/soundscapes.h>
 #include <limen/ext/valve/common.h>
 #include <limen/ext/valve/items.h>
@@ -268,7 +269,7 @@ bool ext::valve::describesClass( const limen::stl::string& classname ) {
 		|| classname == "logic_collision_pair" || classname == "env_microphone"
 		|| classname == "env_texturetoggle" || classname == "material_modify_control" || classname == "env_soundscape" || classname == "env_soundscape_triggerable"
 		|| classname == "keyframe_rope" || classname == "move_rope"
-		|| ext::valve::portal::describesClass( classname );
+		|| ext::valve::portal::describesClass( classname ) || ext::valve::describesNpc( classname );
 }
 
 bool ext::valve::describeClass( limen::graph::ImportContext& import, const pod::Node& node, Entity& keys, const pod::AABB* bounds, bool touched ) {
@@ -283,6 +284,7 @@ bool ext::valve::describeClass( limen::graph::ImportContext& import, const pod::
 	bool voiced = false; // a mover, button or follower sound: AudioEmitterBehavior
 	// a game's own first (Portal's: portal.cpp)
 	if ( ext::valve::portal::describeClass( import, node, keys, bounds, b, flags ) ) return true;
+	if ( ext::valve::describeNpc( import, node, keys, bounds, b, flags ) ) return true;
 
 	// a switched or patterned light: named, styled, patterned or initially dark; the sun only when switched
 	// its pattern is a style's letters, styles 1-12 as in its lightmaps, else `pattern`, else its default style's

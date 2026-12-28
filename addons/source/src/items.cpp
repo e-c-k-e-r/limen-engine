@@ -2,6 +2,7 @@
 // or Garry's Mod's scripts/weapons/) world and view models, slot, clip, ammo and sounds, what it does Half-Life 2's code's (weapon_*.cpp: rates, spreads,
 // bullets, projectiles; sequence durations where its code takes them) and skill.cfg's (damage, the most ammo held); item_ammo_* its ammo, item_healthkit
 // and item_healthvial health (items.cpp, healthkit.cpp); all taken by a touch. Metres (a unit is 0.0254), seconds
+#include <limen/ext/valve/npcs.h>
 #include <limen/config.h>
 #if LIMEN_USE_VALVE
 #include <limen/ext/valve/soundscapes.h>
@@ -553,21 +554,67 @@ limen::stl::string ext::valve::itemDescription( const limen::stl::string& classn
 	if ( classname == "weapon_portalgun" ) ext::valve::portal::describeGun( b, nullptr ); // (both its portals: Portal's own over it)
 	return ext::json::encode( limen::description::toJson( b.build() ) );
 }
+// the guns NPC classes hold (their own code's shots: npc_turret_floor.cpp's Shoot, npc_portal_turret_floor.cpp's, npc_turret_ceiling.cpp's), fired
+// from their muzzles along their aim (limen::npc::muzzle): no clip, no ammo, never taken
+limen::stl::string ext::valve::npcGun( const limen::stl::string& classname ) {
+	struct Gun { const char* classname; float damage, spread, rate; uint32_t bullets; const char* sound; const char* tracer; };
+	static const Gun GUNS[] = {
+		// pistol rounds (sk_npc_dmg_pistol 3), a 10 degree cone, one a tenth of a second, an AR2 tracer each
+		{ "npc_turret_floor", 3.0f, 10.0f, 0.1f, 1, "script:NPC_FloorTurret.ShotSounds", "valve://materials/effects/gunshiptracer.vmt" },
+		// two at once from a pair of its four barrels, 4 degrees, three times a pistol round's against the player
+		{ "npc_portal_turret_floor", 9.0f, 4.0f, 0.1f, 2, "script:NPC_FloorTurret.ShotSounds", "valve://materials/effects/gunshiptracer.vmt" },
+		// AR2 rounds (sk_npc_dmg_ar2 3), 5 degrees (its ShotSounds are in no script: silent, as in Half-Life 2)
+		{ "npc_turret_ceiling", 3.0f, 5.0f, 0.1f, 1, "script:NPC_CeilingTurret.ShotSounds", "valve://materials/effects/gunshiptracer.vmt" },
+	};
+	// a rocket turret's: one rocket (rocket_turret_projectile: 550 units a second, straight on)
+	if ( classname == "npc_rocket_turret" ) {
+		Builder b;
+		b.name( "npc_rocket_turret gun" ).behavior( "ItemBehavior" ).behavior( "WeaponBehavior" );
+		b.set( "item.take", false ).set( "item.slot", 1u );
+		b.set( "weapon.primary.kind", limen::stl::string( "projectile" ) ).set( "weapon.primary.projectile", limen::stl::string( "ent://valve/rocket_turret_projectile.json" ) );
+		b.set( "weapon.primary.speed", 550.0f * 0.0254f ).set( "weapon.primary.rate", 0.1f ).set( "weapon.primary.sound", limen::stl::string( "script:NPC_FloorTurret.RocketFire" ) );
+		return ext::json::encode( limen::description::toJson( b.build() ) );
+	}
+	for ( const auto& gun : GUNS ) {
+		if ( classname != gun.classname ) continue;
+		Builder b;
+		b.name( FMT_FORMAT( "{} gun", classname ) ).behavior( "ItemBehavior" ).behavior( "WeaponBehavior" );
+		b.set( "item.take", false ).set( "item.slot", 1u ); // (one with a slot is held)
+		b.set( "weapon.primary.kind", limen::stl::string( "hitscan" ) );
+		b.set( "weapon.primary.damage", gun.damage ).set( "weapon.primary.spread", gun.spread ).set( "weapon.primary.rate", gun.rate ).set( "weapon.primary.automatic", true );
+		if ( gun.bullets > 1 ) b.set( "weapon.primary.bullets", gun.bullets );
+		b.set( "weapon.primary.range", 8192.0f * 0.0254f ); // (MAX_TRACE_LENGTH, units in metres)
+		b.set( "weapon.primary.sound", limen::stl::string( gun.sound ) );
+		b.set( "weapon.primary.tracer", limen::stl::string( gun.tracer ) ).set( "weapon.primary.tracers", 1u ).set( "weapon.primary.tracer width", 0.2f );
+		b.set( "weapon.primary.flash", 4.0f );
+		limen::stl::vector<limen::stl::string> flashes;
+		for ( int i = 1; i <= 4; ++i ) flashes.emplace_back( FMT_FORMAT( "valve://materials/effects/muzzleflash{}.vmt", i ) );
+		b.set( "weapon.primary.muzzle.images", flashes ).set( "weapon.primary.muzzle.size", 0.1f );
+		b.set( "weapon.primary.decals", ::shotDecals() );
+		return ext::json::encode( limen::description::toJson( b.build() ) );
+	}
+	return "";
+}
 namespace {
-	// valve-item://<class>.json: an item of Source's as a description
+	// valve-item://<class>.json: an item of Source's as a description; valve-item://gun/<class>.json: an NPC class's gun
 	limen::stl::string classOf( const limen::stl::string& path ) {
 		auto name = limen::string::lowercase( path );
 		while ( !name.empty() && name.front() == '/' ) name.erase( name.begin() );
 		if ( name.ends_with( ".json" ) ) name.resize( name.size() - 5 );
 		return name;
 	}
-	bool itemExists( pod::Mount&, const limen::stl::string& path ) { const auto name = ::classOf( path ); return ext::valve::describesItem( name ) && ( name == "item_dynamic_resupply" || !ext::valve::itemModel( name ).empty() ); }
+	limen::stl::string descriptionOf( const limen::stl::string& name ) { return name.starts_with( "gun/" ) ? ext::valve::npcGun( name.substr( 4 ) ) : ext::valve::itemDescription( name ); }
+	bool itemExists( pod::Mount&, const limen::stl::string& path ) {
+		const auto name = ::classOf( path );
+		if ( name.starts_with( "gun/" ) ) return !ext::valve::npcGun( name.substr( 4 ) ).empty();
+		return ext::valve::describesItem( name ) && ( name == "item_dynamic_resupply" || !ext::valve::itemModel( name ).empty() );
+	}
 	bool itemRead( pod::Mount&, const limen::stl::string& path, limen::stl::vector<uint8_t>& out ) {
-		const auto text = ext::valve::itemDescription( ::classOf( path ) );
+		const auto text = ::descriptionOf( ::classOf( path ) );
 		out.assign( text.begin(), text.end() );
 		return !text.empty();
 	}
-	size_t itemSize( pod::Mount&, const limen::stl::string& path ) { return ext::valve::itemDescription( ::classOf( path ) ).size(); }
+	size_t itemSize( pod::Mount&, const limen::stl::string& path ) { return ::descriptionOf( ::classOf( path ) ).size(); }
 	size_t itemTime( pod::Mount&, const limen::stl::string& ) { return 0; }
 }
 // Half-Life 2's weapons, ammo and kits in the spawn menu's Weapons (limen::inventory::offer), as valve-item://<class>.json makes them; listed as asked, so

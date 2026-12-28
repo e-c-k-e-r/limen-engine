@@ -1,0 +1,23 @@
+#pragma once
+
+#include <limen/config.h>
+#include <limen/engine/description/description.h>
+#include <limen/engine/graph/graph.h>
+#include <limen/ext/valve/classes.h>
+
+// Source's NPCs as the engine's (limen::npc): its classes' relationships as factions, its NPC classes, the guns they hold
+namespace ext {
+	namespace valve {
+		bool describesNpc( const limen::stl::string& classname );
+		bool describeNpc( limen::graph::ImportContext&, const pod::Node&, Entity& keys, const pod::AABB* bounds, limen::description::Builder&, int flags );
+		// the gun an NPC class holds, as valve-item://gun/<class>.json is; "" none
+		limen::stl::string npcGun( const limen::stl::string& classname );
+		// an NPC on a model of its own: its model as an animated graph with its sequences that are tagged with an activity as its clips (by activity),
+		// and those `named` (its code plays by name), and its first `skins` skins to show, where its aim faces unturned (the way of its attachment
+		// `rest`: a gun that faces aside at rest; none its forward), its eye and muzzles at its attachments of those names, its aim's bones; and the gun of its class in
+		// hand, where it has one
+		void npcModel( limen::description::Builder&, const limen::stl::string& model, const limen::stl::string& eye, const limen::stl::vector<limen::stl::string>& muzzles,
+			const limen::stl::string& yaw, const limen::stl::string& pitch, const limen::stl::string& gun, int32_t skins = 1, const limen::stl::vector<limen::stl::string>& named = {},
+			const limen::stl::string& rest = "" );
+	}
+}
