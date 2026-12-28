@@ -7,6 +7,7 @@
 #include <limen/utils/debug/profile.h>
 #include <limen/engine/light/behavior.h>
 #include <cmath>
+#include <cstring>
 #if LIMEN_USE_SH4ZAM
 #include <shz_xmtrx.h>
 #include <shz_mem.h>
@@ -1308,6 +1309,35 @@ namespace {
 		making.depth = k.map.depth;
 		making.valid = true;
 	}
+	// whether the eye drawing `view` may see a box (its object's, placed by `model`) by the world's own visibility (setSeen): one meeting the world's boxes,
+	// none of them its eye's, is not seen; one meeting none is. What it meets is kept with its instance, found again when it moves or they change
+	bool seenBy( const ext::pvr::Scene& scene, const ext::pvr::View& view, ext::pvr::Drawable& d, size_t place, const pod::Matrix4f& model, const pod::Vector3f& lo, const pod::Vector3f& hi ) {
+		const auto& boxes = scene.boxes;
+		if ( !boxes.version || view.eye >= view.eyes || !view.words ) return true;
+		if ( d.placed.size() <= place ) d.placed.resize( place + 1 );
+		auto& placed = d.placed[place];
+		// (its place and box, word by word: FNV-1a over them)
+		uint32_t key = 2166136261u;
+		const auto mix = [&]( const float* at, size_t n ) { for ( size_t k = 0; k < n; ++k ) { uint32_t word; std::memcpy( &word, at + k, 4 ); key = ( key ^ word ) * 16777619u; } };
+		mix( &model[0], 16 ); mix( &lo.x, 3 ); mix( &hi.x, 3 );
+		if ( placed.version != boxes.version || placed.key != key ) {
+			pod::Vector3f a = { INFINITY, INFINITY, INFINITY }, b = { -INFINITY, -INFINITY, -INFINITY };
+			for ( int c = 0; c < 8; ++c ) {
+				const pod::Vector4f w = ::clipOf( model, { c & 1 ? hi.x : lo.x, c & 2 ? hi.y : lo.y, c & 4 ? hi.z : lo.z } );
+				a = { std::min( a.x, w.x ), std::min( a.y, w.y ), std::min( a.z, w.z ) }; b = { std::max( b.x, w.x ), std::max( b.y, w.y ), std::max( b.z, w.z ) };
+			}
+			placed.boxes.clear();
+			for ( uint32_t r = 0; r < boxes.lo.size(); ++r ) {
+				const auto& rl = boxes.lo[r], & rh = boxes.hi[r];
+				if ( rl.x <= b.x && a.x <= rh.x && rl.y <= b.y && a.y <= rh.y && rl.z <= b.z && a.z <= rh.z ) placed.boxes.push_back( r );
+			}
+			placed.version = boxes.version; placed.key = key;
+		}
+		if ( placed.boxes.empty() ) return true;
+		const uint32_t* bits = view.seen.data() + (size_t) view.eye * view.words;
+		for ( uint32_t r : placed.boxes ) if ( ( r >> 5 ) < view.words && ( bits[r >> 5] & ( 1u << ( r & 31 ) ) ) ) return true;
+		return false;
+	}
 }
 
 void ext::pvr::forgetMaps() {
@@ -1841,6 +1871,8 @@ void ext::pvr::encode( State& s, const View& view, Frame& frame, const pod::Matr
 						past |= codes;
 					}
 					seen = all == 0;
+					// nor is what the world's own visibility says its eye cannot see (a view model, the sky's room: not of the world)
+					if ( seen && !d.state.sky && d.state.view <= 0.0f ) seen = ::seenBy( *scene, view, d, place, object->model, lo, hi );
 				}
 				bool lit = false, offsetLit = false;
 				if ( seen && lightable && normals.data && !unlit ) {
@@ -2218,6 +2250,7 @@ void ext::pvr::encodePortals( State& s, const View& view, Frame& frame ) {
 		View through = view;
 		through.ownShadows = true; through.shadows = ext::pvr::settings::Shadows::OFF;
 		through.camera.count = 1;
+		through.eye = k + 1; // (setSeen's eyes: the camera's, then each view's)
 		through.camera.eyes[0].view = v.view;
 		through.camera.eyes[0].projection = boxed;
 		through.camera.position = { v.eye.x, v.eye.y, v.eye.z };

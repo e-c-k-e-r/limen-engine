@@ -340,6 +340,16 @@ namespace limen {
 			PortalView views[MAX];
 			PortalGhost ghost[GHOSTS];
 		};
+		// what each eye of a view may see of its scene by the world's own visibility (a BSP's PVS, limen::region's): the boxes its world is cut into (its
+		// regions', one or more each), and of them the ones each eye sees, the camera's and then each view through portals' (ViewPortals' order). A draw whose
+		// box meets boxes, none of them seen by the eye drawing it, is not drawn; one meeting none is. No boxes, or an eye not given: all of it may be seen
+		struct LIMEN_API ViewSeen {
+			uint64_t version = 0; // which boxes (another: they are not the ones before; 0: none)
+			const limen::stl::vector<pod::Vector3f>* lo = NULL, * hi = NULL; // where they are in the world, read during the call alone
+			uint32_t words = 0; // an eye's bits by box, in words of 32
+			uint32_t eyes = 0;
+			limen::stl::vector<uint32_t> bits; // eyes x words
+		};
 		// a scene's arrays, laid out as the shaders read them (pod::Camera::Viewports, pod::DrawCommand, pod::Instance, pod::Material, pod::Texture, pod::Light, ...): the camera's is written by the view that draws it
 		enum class SceneArray : uint8_t {
 			CAMERA, TIME, DRAW_COMMANDS, INSTANCES, ADDRESSES, LOD_METADATA, JOINTS, JOINTS_PREVIOUS, OBJECTS, MATERIALS, TEXTURES, LIGHTS,
@@ -441,6 +451,7 @@ namespace limen {
 			bool (*setPost)( ViewId, const limen::stl::string& pass, bool enabled, const PostParams& values ) = NULL; // false: the view has no such pass
 			void (*setGI)( ViewId, const ViewGI& ) = NULL; // each frame, before setCamera
 			void (*setPortals)( ViewId, const ViewPortals& ) = NULL; // each frame, before setCamera; none: what portals lead to is not seen
+			void (*setSeen)( ViewId, const ViewSeen& ) = NULL; // each frame, after setPortals; none: its frustum alone leaves out what it does not see
 
 			// scenes
 			SceneId (*createScene)() = NULL;

@@ -158,9 +158,9 @@ namespace {
 		pvr_scene_finish();
 		sent();
 	}
-	// a frame drawn into a texture (16-bit rows at `address`), before the frame that reads it (the PVR draws the two in turn); then the TA polled until it is
-	// ready again. (A render writes its last 32 bytes a render late: the frame's last row must not change, as a shadow map's white edge does not.) Cut to
-	// its tiles, the arrays are cut once what was drawing is drawn, and put back once it is
+	// a frame drawn into a texture (16-bit rows at `address`), before the frame that reads it (the PVR draws the two in turn: the next scene sent waits
+	// for the TA, so nothing waits here for it to begin). (A render writes its last 32 bytes a render late: the frame's last row must not change, as a shadow
+	// map's white edge does not.) Cut to its tiles, the arrays are cut once what was drawing is drawn, and put back once it is
 	void submitTexture( const Frame& frame, uint32_t address ) {
 		pvr_wait_ready();
 		const bool cutting = ext::pvr::settings::tileCut && ::readRegions( limen::renderer::settings::width, limen::renderer::settings::height );
@@ -168,7 +168,6 @@ namespace {
 		pvr_scene_begin_rtt( (pvr_ptr_t) ( PVR_RAM_INT_BASE + address ), frame.width, frame.height, frame.width );
 		::sendLists( frame, { List::OP, List::OP_MODIFIER, List::PT, List::TR } );
 		if ( cutting ) { ::waitRendered(); ::uncutTiles(); }
-		while ( pvr_check_ready() < 0 ) thd_pass();
 	}
 	// what the chip reads as it draws, not a scene's own (the fog's table and colours, the punch-through's reference, the cheap shadow's scale): a frame still
 	// drawing reads them as they are, so they are written only when they change, and then once what is drawing is drawn. The background is the scene's own
@@ -243,11 +242,16 @@ namespace {
 				LIMEN_PROFILE_ZONE( "pvr: overlay" );
 				encodeOverlay( s, s.frame ); // (first in its list: see submit)
 			}
-			if ( drawn ) encode( s, *drawn, s.frame );
+			// the views through portals first: on the Dreamcast each is sent to be drawn into its texture at once, which the PVR draws once it has drawn the
+			// last frame, while the frame's own view is encoded (sent with it at the end, the CPU waited out the last frame's drawing for it)
 			if ( drawn ) {
 				LIMEN_PROFILE_ZONE( "pvr: portals" );
 				encodePortals( s, *drawn, s.frame );
+			#if LIMEN_ENV_DREAMCAST
+				for ( const auto& portal : s.portals ) if ( portal.drawn ) submitTexture( portal.frame, portal.layout.address );
+			#endif
 			}
+			if ( drawn ) encode( s, *drawn, s.frame );
 			{
 				LIMEN_PROFILE_ZONE( "pvr: world text and lines" );
 				encodeWorld( s, drawn, s.frame );
@@ -257,7 +261,6 @@ namespace {
 		{
 			LIMEN_PROFILE_ZONE( "pvr submit" );
 			if ( s.shadowMap.drawn ) submitTexture( s.shadowMap.frame, s.shadowMap.layout.address );
-			for ( const auto& portal : s.portals ) if ( portal.drawn ) submitTexture( portal.frame, portal.layout.address );
 			submit( s.frame );
 		}
 	#else
@@ -383,6 +386,7 @@ namespace {
 		.setSky = ext::pvr::setSky,
 		.setScene = ext::pvr::setScene,
 		.setPortals = ext::pvr::setPortals,
+		.setSeen = ext::pvr::setSeen,
 		.createScene = ext::pvr::createScene,
 		.destroyScene = ext::pvr::destroyScene,
 		.uploadArray = ext::pvr::uploadArray,

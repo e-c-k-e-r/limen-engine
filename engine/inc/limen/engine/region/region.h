@@ -32,6 +32,8 @@ namespace limen {
 
 		struct LIMEN_API Region {
 			Bounds bounds;
+			// the boxes `bounds` is the union of, where it holds more than they do (a BSP cluster's leaves, far apart); none: `bounds` alone
+			limen::stl::vector<Bounds> parts;
 			pod::Vector3f anchor = {};
 			uint64_t key = 0;
 
@@ -101,6 +103,9 @@ namespace limen {
 		void LIMEN_API scoreByOverlap( size_t regions, const limen::stl::vector<limen::stl::vector<Id>>& overlapped, const limen::stl::vector<Score>& scores, limen::stl::vector<Score>& out );
 		// regions seen from the viewpoint's regions within `limit` metres, by the PVS where there is one
 		void LIMEN_API scoreByPvs( const Map& map, const limen::stl::vector<Viewpoint>& viewpoints, float limit, limen::stl::vector<Score>& out, float slack = 2.0f );
+		// what may be seen from any of `count` points by the map's own visibility (a BSP's PVS): each region holding one (its parts', as scoreByPvs takes a
+		// box) and what it sees, as bits by id (`words` of them); false when it cannot say, a point in no region or a map that sees nothing: all of it may be seen
+		bool LIMEN_API seenFrom( const Map& map, const pod::Vector3f* points, size_t count, limen::stl::vector<uint32_t>& bits );
 		// two sets of scores merged at the lower of each, `scale` puts the second in the first's measure
 		void LIMEN_API mergeScores( const limen::stl::vector<Score>& a, const limen::stl::vector<Score>& b, float scale, limen::stl::vector<Score>& out );
 
@@ -166,6 +171,7 @@ namespace limen {
 			int64_t id = 0;
 			bool bounded = false, anchored = false;
 			pod::Vector3f min = {}, max = {}, anchor = {};
+			limen::stl::vector<pod::Vector3f> parts; // the boxes its box is the union of, a min then a max each, where it holds more than they do; none: its box
 			limen::stl::vector<std::pair<int64_t, int64_t>> visible;
 			int32_t node = -1;
 			limen::stl::vector<int32_t> members;

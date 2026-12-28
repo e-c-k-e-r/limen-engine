@@ -18,6 +18,7 @@
 #include <limen/utils/io/file.h>
 #include <limen/utils/memory/unordered_set.h>
 #include <limen/utils/debug/draw.h>
+#include <limen/utils/renderer/scene.h>
 #include <limen/utils/io/console.h>
 #include <limen/utils/math/physics/narrowphase/ray.h>
 #include <limen/ext/json/json.h>
@@ -124,6 +125,23 @@ namespace {
 			metadata.instance = instance->lifetime;
 			metadata.nodes = nodes.size();
 			metadata.built = true;
+			{
+				static uint64_t made = 0;
+				auto& boxes = metadata.boxes;
+				const auto& map = metadata.regions.map;
+				boxes.lo.clear(); boxes.hi.clear(); boxes.region.clear();
+				// (none where no region sees another: rooms without a PVS leave nothing out)
+				bool sees = false;
+				for ( limen::region::Id id = 0; id < map.size() && !sees; ++id ) sees = !map.visible( id ).empty();
+				boxes.version = sees ? ++made : 0;
+				const auto box = [&]( const limen::region::Bounds& b, limen::region::Id id ) { boxes.lo.push_back( b.lo ); boxes.hi.push_back( b.hi ); boxes.region.push_back( id ); };
+				for ( limen::region::Id id = 0; id < map.size() && sees; ++id ) {
+					const auto& region = map.at( id );
+					if ( !region.bounds.valid ) continue; // (an anchor's: no box to meet)
+					if ( region.parts.empty() ) box( region.bounds, id );
+					else for ( const auto& part : region.parts ) box( part, id );
+				}
+			}
 			metadata.streamer = limen::region::Streamer();
 			metadata.activity = limen::region::Streamer();
 			metadata.geometry = limen::region::Streamer();
@@ -1266,11 +1284,50 @@ static void lookAround( limen::Object& self ) {
 	if ( !metadata.waiting.empty() ) if ( auto* root = rootOf( metadata ) ) { giveRecords( metadata, *root ); if ( !metadata.waiting.empty() ) metadata.checkTime = now; }
 	// every scene has it; with nothing on there is nothing to do
 	const auto& on = metadata.settings;
-	if ( !( on.stream || on.hide || on.evict || on.freeze || on.despawn ) && !on.debug.draw ) return;
+	const bool layered = on.stream || on.hide || on.evict || on.freeze || on.despawn || on.debug.draw;
+	if ( !layered && !( on.cull && limen::renderer::takesSeen() ) ) return;
 	findRegions( self );
 	if ( !metadata.built ) { metadata.checkTime = now + std::max( metadata.settings.cooldown, 2.0f ); return; } // no regions yet: retried now and then
+	if ( !layered ) return; // (found for what the views see alone)
 	look( self );
 	if ( metadata.settings.debug.draw ) drawRegions( metadata );
+}
+void limen::WorldRegionBehavior::seen( limen::Object& self, const pod::Vector3f& eye, const limen::renderer::ViewPortals& portals, limen::renderer::ViewSeen& out ) {
+	const auto& metadata = this->getComponent<limen::WorldRegionBehavior::State>();
+	out.version = 0; out.lo = out.hi = NULL; out.words = out.eyes = 0;
+	if ( !metadata.settings.cull || !metadata.built || !metadata.boxes.version ) return;
+	const auto& map = metadata.regions.map;
+	const auto& boxes = metadata.boxes;
+	out.version = boxes.version; out.lo = &boxes.lo; out.hi = &boxes.hi;
+	out.words = (uint32_t) ( ( boxes.region.size() + 31 ) / 32 );
+	out.eyes = 1 + std::min( portals.count, limen::renderer::ViewPortals::MAX );
+	out.bits.assign( (size_t) out.words * out.eyes, 0u );
+	static limen::stl::vector<uint32_t> bits;
+	// (by box: each its region's)
+	const auto put = [&]( uint32_t at, const pod::Vector3f* points, size_t count ) {
+		uint32_t* eye = out.bits.data() + (size_t) at * out.words;
+		if ( !limen::region::seenFrom( map, points, count, bits ) ) { std::fill( eye, eye + out.words, ~0u ); return; } // (it cannot say: all of it)
+		for ( size_t k = 0; k < boxes.region.size(); ++k ) {
+			const limen::region::Id id = boxes.region[k];
+			if ( ( bits[id >> 5] >> ( id & 31 ) ) & 1u ) eye[k >> 5] |= 1u << ( k & 31 );
+		}
+	};
+	put( 0, &eye, 1 );
+	// a view through portals: from the corners of where it comes out, a little past them into what is there (its opening's corners pushed back through
+	// it, carried there by the pair)
+	constexpr float PAST = 0.0254f; // (Source's: a unit)
+	for ( uint32_t k = 0; k + 1 < out.eyes; ++k ) {
+		const auto& v = portals.views[k];
+		const pod::Matrix4f there = limen::matrix::inverse( v.back );
+		const pod::Vector3f centre = { v.centre.x, v.centre.y, v.centre.z }, right = { v.right.x, v.right.y, v.right.z }, up = { v.up.x, v.up.y, v.up.z }, normal = { v.normal.x, v.normal.y, v.normal.z };
+		pod::Vector3f corners[4];
+		for ( int c = 0; c < 4; ++c ) {
+			const pod::Vector3f p = centre + right * ( c & 1 ? 1.0f : -1.0f ) + up * ( c & 2 ? 1.0f : -1.0f ) - normal * PAST;
+			const pod::Vector4f q = limen::matrix::multiply( there, pod::Vector4f{ p.x, p.y, p.z, 1.0f } );
+			corners[c] = { q.x, q.y, q.z };
+		}
+		put( k + 1, corners, 4 );
+	}
 }
 void limen::WorldRegionBehavior::tick( limen::Object& self ) {
 	::lookAround( self );
@@ -1297,6 +1354,7 @@ const limen::property::Table& limen::WorldRegionBehavior::State::properties() {
 		LIMEN_PROPERTY( settings.cooldown, "regions.cooldown", "seconds between checks" ).min( 0 ),
 		LIMEN_PROPERTY( settings.budget, "regions.budget", "regions loaded per check; 0 = all" ),
 		LIMEN_PROPERTY( settings.hide, "regions.hide", "hide unkept regions" ),
+		LIMEN_PROPERTY( settings.cull, "regions.cull", "views leave out what the world's visibility says they cannot see" ),
 		LIMEN_PROPERTY( settings.freeze, "regions.freeze", "freeze inactive regions" ),
 		LIMEN_PROPERTY( settings.evict, "regions.evict", "evict far regions' meshes" ),
 		LIMEN_PROPERTY( settings.despawn, "regions.despawn", "despawn far entities, restore later" ),

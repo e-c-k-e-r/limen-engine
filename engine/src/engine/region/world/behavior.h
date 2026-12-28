@@ -11,6 +11,7 @@
 #include <limen/utils/memory/unordered_set.h>
 #include <limen/engine/property/property.h>
 #include <limen/engine/record/entity.h>
+#include <limen/utils/renderer/backend.h>
 
 namespace limen {
 	namespace WorldRegionBehavior {
@@ -36,6 +37,7 @@ namespace limen {
 				float cooldown = 0.25f;
 				uint32_t budget = 0;
 				bool hide = false;
+				bool cull = true; // each view leaves out what the world's own visibility says it cannot see, where the renderer takes it (seen)
 				bool freeze = false;
 				struct {
 					limen::stl::string policy = "";
@@ -74,6 +76,9 @@ namespace limen {
 			} settings;
 
 			limen::region::RootRegions regions;
+			// its regions' boxes (each part of one) as the renderer takes them (limen::renderer::ViewSeen), another version each time they are made, and each
+			// one's region
+			struct { uint64_t version = 0; limen::stl::vector<pod::Vector3f> lo, hi; limen::stl::vector<limen::region::Id> region; } boxes;
 			limen::region::Streamer streamer; // the draws'
 			limen::region::Streamer activity;
 			limen::region::Streamer geometry;
@@ -139,6 +144,9 @@ namespace limen {
 		size_t LIMEN_API spawn( limen::Object& self, limen::region::Id );
 		// rings nest: what moves is frozen while the ground under it is not in, thawed once it is; each tick while the world streams
 		void LIMEN_API settle( limen::Object& self );
+		// what each eye of a scene's view may see of its regions by their own visibility (a BSP's PVS): the camera's from `eye`, each view through portals'
+		// from the corners of the opening it comes out of (Source's AddToVisAsExitPortal); none while it has no regions or `regions.cull` is off
+		void LIMEN_API seen( limen::Object& self, const pod::Vector3f& eye, const limen::renderer::ViewPortals& portals, limen::renderer::ViewSeen& out );
 		// the instance whose regions it keeps, NULL while it has none
 		limen::Object* LIMEN_API rootOf( limen::Object& self );
 		// a save's record of a node of its root (limen::save): the one it holds (waiting for the node's scripts, or kept while its region is away, with what

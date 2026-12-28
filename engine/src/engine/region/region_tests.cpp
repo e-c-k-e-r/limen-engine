@@ -584,6 +584,46 @@ TEST(Region_ByPvsWhatIsSeenFromTheRegionsThatHaveTheViewpointIsScoredByHowFarItI
 	scoreByPvs( map, {}, 10.0f, out ); EXPECT_TRUE( out.empty() );
 })
 
+// what may be seen from points: each region holding one and what it sees, as bits; one in no region, or a map that sees nothing, cannot say
+TEST(Region_WhatIsSeenFromPointsIsTheirRegionsAndWhatTheySeeAndAPointInNoneSaysNothing, {
+	Map map;
+	const Id a = map.add( box( 0, 0, 0, 10, 10, 10 ) ), b = map.add( box( 5, 0, 0, 15, 10, 10 ) );
+	const Id c = map.add( box( 40, 0, 0, 50, 10, 10 ) ), d = map.add( box( 100, 0, 0, 110, 10, 10 ) ), e = map.add( box( 200, 0, 0, 210, 10, 10 ) );
+	map.see( a, c ); map.see( b, d );
+	const auto has = []( const limen::stl::vector<uint32_t>& bits, Id id ) { return ( bits[id >> 5] >> ( id & 31 ) ) & 1u; };
+	limen::stl::vector<uint32_t> bits;
+	const pod::Vector3f inA = at( 2, 5, 5 ).position, inBoth = at( 7, 5, 5 ).position, inE = at( 205, 5, 5 ).position, inNone = at( 25, 5, 5 ).position;
+	EXPECT_TRUE( seenFrom( map, &inA, 1, bits ) );
+	EXPECT_EQ( bits.size(), size_t(1) );
+	EXPECT_TRUE( has( bits, a ) && has( bits, c ) ); EXPECT_FALSE( has( bits, b ) || has( bits, d ) || has( bits, e ) );
+	// in two: what either sees (the safe side); from two points: what each sees
+	EXPECT_TRUE( seenFrom( map, &inBoth, 1, bits ) );
+	EXPECT_TRUE( has( bits, a ) && has( bits, b ) && has( bits, c ) && has( bits, d ) ); EXPECT_FALSE( has( bits, e ) );
+	const pod::Vector3f two[2] = { inA, inE };
+	EXPECT_TRUE( seenFrom( map, two, 2, bits ) );
+	EXPECT_TRUE( has( bits, a ) && has( bits, c ) && has( bits, e ) ); EXPECT_FALSE( has( bits, d ) );
+	// at the edge of a box, a little past it, still in it
+	const pod::Vector3f edge = at( -0.2f, 5, 5 ).position;
+	EXPECT_TRUE( seenFrom( map, &edge, 1, bits ) ); EXPECT_TRUE( has( bits, a ) );
+	// in none: it cannot say
+	EXPECT_FALSE( seenFrom( map, &inNone, 1, bits ) );
+	EXPECT_FALSE( seenFrom( map, NULL, 0, bits ) );
+	Map blind; blind.add( box( 0, 0, 0, 1, 1, 1 ) );
+	const pod::Vector3f inside = at( 0.5f, 0.5f, 0.5f ).position;
+	EXPECT_FALSE( seenFrom( blind, &inside, 1, bits ) );
+	// a region of parts far apart (a BSP cluster of two leaves) holds what they do, not all its box does
+	Map parted;
+	auto apart = box( 0, 0, 0, 100, 10, 10 );
+	limen::region::Bounds left, right;
+	left.add( { 0, 0, 0 } ); left.add( { 10, 10, 10 } ); right.add( { 90, 0, 0 } ); right.add( { 100, 10, 10 } );
+	apart.parts = { left, right };
+	const Id f = parted.add( apart ), g = parted.add( box( 40, 0, 0, 60, 10, 10 ) );
+	parted.see( f, f ); parted.see( g, g );
+	const pod::Vector3f inLeft = at( 5, 5, 5 ).position, between = at( 50, 5, 5 ).position;
+	EXPECT_TRUE( seenFrom( parted, &inLeft, 1, bits ) ); EXPECT_TRUE( has( bits, f ) ); EXPECT_FALSE( has( bits, g ) );
+	EXPECT_TRUE( seenFrom( parted, &between, 1, bits ) ); EXPECT_TRUE( has( bits, g ) ); EXPECT_FALSE( has( bits, f ) );
+})
+
 TEST(Region_TwoSetsOfScoresAreMergedAtTheLowerOfEachRegionsValues, {
 	limen::stl::vector<Score> out;
 	mergeScores( scores( { { 1, 5.0f }, { 2, 10.0f } } ), scores( { { 2, 2.0f }, { 3, 4.0f } } ), 2.5f, out );

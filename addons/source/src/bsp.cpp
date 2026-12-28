@@ -1132,12 +1132,16 @@ namespace impl {
 		if ( context.visibility.size() < 8 || context.leafs.empty() ) return;
 		const int32_t clusters = *(const int32_t*) context.visibility.data();
 		if ( clusters <= 0 || (size_t) clusters * 8 + 4 > context.visibility.size() ) return;
+		// a cluster's box, and its leaves' (convex, so tight: a cluster of several far apart holds much its leaves do not)
 		limen::stl::vector<limen::region::Bounds> boxes( clusters );
+		limen::stl::vector<limen::stl::vector<limen::region::Bounds>> leaves( clusters );
 		for ( auto& leaf : context.leafs ) {
 			if ( leaf.cluster < 0 || leaf.cluster >= clusters ) continue;
 			const pod::Vector3f a = impl::convertPos( pod::Vector3f{ (float) leaf.mins[0], (float) leaf.mins[1], (float) leaf.mins[2] } );
 			const pod::Vector3f b = impl::convertPos( pod::Vector3f{ (float) leaf.maxs[0], (float) leaf.maxs[1], (float) leaf.maxs[2] } );
 			boxes[leaf.cluster].add( a ); boxes[leaf.cluster].add( b );
+			auto& own = leaves[leaf.cluster].emplace_back();
+			own.add( a ); own.add( b );
 		}
 		auto& regions = import.regions;
 		size_t listed = 0, runsTotal = 0;
@@ -1149,6 +1153,7 @@ namespace impl {
 			entry.bounded = true;
 			entry.min = boxes[cluster].lo;
 			entry.max = boxes[cluster].hi;
+			if ( leaves[cluster].size() > 1 ) for ( const auto& leaf : leaves[cluster] ) { entry.parts.push_back( leaf.lo ); entry.parts.push_back( leaf.hi ); }
 			const auto seen = impl::clustersSeenFrom( context, cluster, clusters );
 			size_t runs = 0;
 			for ( int32_t c = 0; c < clusters; ) {

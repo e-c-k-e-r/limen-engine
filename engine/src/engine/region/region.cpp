@@ -9,6 +9,8 @@
 namespace {
 	constexpr float INFINITE = std::numeric_limits<float>::max();
 	constexpr int64_t KEY_BIAS = 1048576;
+	// the boxes of a BSP are whole units and a viewer isn't: a viewpoint at the edge of a cluster's union box is in it
+	constexpr float HELD = 0.25f;
 
 	// the nearest of the viewpoints to a region by `measure`
 	template<typename Measure>
@@ -140,8 +142,7 @@ void limen::region::scoreByPvs( const Map& map, const limen::stl::vector<Viewpoi
 	limen::stl::vector<float> best( map.size(), std::numeric_limits<float>::max() );
 	for ( auto& viewpoint : viewpoints ) {
 		limen::stl::vector<Id> own;
-		// the boxes of a BSP are whole units and a viewer isn't: a viewpoint at the edge of a cluster's union box is in it
-        for ( Id id = 0; id < map.size(); ++id ) if ( map.at( id ).bounds.valid && map.at( id ).bounds.distance( viewpoint.position ) <= 0.25f ) own.push_back( id );
+		for ( Id id = 0; id < map.size(); ++id ) if ( map.at( id ).bounds.valid && map.at( id ).bounds.distance( viewpoint.position ) <= HELD ) own.push_back( id );
 		if ( own.empty() ) {
 			const Id nearest = viewpoint.region != NONE ? viewpoint.region : map.locate( viewpoint.position, slack );
 			if ( nearest != NONE ) own.push_back( nearest );
@@ -155,6 +156,24 @@ void limen::region::scoreByPvs( const Map& map, const limen::stl::vector<Viewpoi
 		}
 	}
 	for ( Id id = 0; id < map.size(); ++id ) if ( best[id] < std::numeric_limits<float>::max() ) out.push_back( Score{ id, best[id] } );
+}
+
+bool limen::region::seenFrom( const Map& map, const pod::Vector3f* points, size_t count, limen::stl::vector<uint32_t>& bits ) {
+	bits.assign( ( map.size() + 31 ) / 32, 0u );
+	bool held = false, sees = false;
+	const auto holds = []( const Region& region, const pod::Vector3f& point ) {
+		if ( !region.bounds.valid || region.bounds.distance( point ) > HELD ) return false;
+		if ( region.parts.empty() ) return true;
+		for ( const auto& part : region.parts ) if ( part.distance( point ) <= HELD ) return true;
+		return false;
+	};
+	for ( size_t p = 0; p < count; ++p ) for ( Id id = 0; id < map.size(); ++id ) {
+		if ( !holds( map.at( id ), points[p] ) ) continue;
+		held = true;
+		bits[id >> 5] |= 1u << ( id & 31 );
+		for ( Id to : map.visible( id ) ) { bits[to >> 5] |= 1u << ( to & 31 ); sees = true; }
+	}
+	return held && sees;
 }
 
 void limen::region::scoreByDistance( const Map& map, const limen::stl::vector<Viewpoint>& viewpoints, float limit, limen::stl::vector<Score>& out ) {

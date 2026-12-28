@@ -45,6 +45,7 @@
 #include <limen/engine/io/io.h>
 #include <limen/engine/property/unclaimed.h>
 #include <limen/engine/gui/panel.h>
+#include "../region/world/behavior.h"
 
 //#include "../../ext.h"
 // #include "../../gui/gui.h"
@@ -687,6 +688,12 @@ namespace {
 			auto portals = limen::portal::views( eyes.eyes[0].view, eyes.eyes[0].projection, eyes.position );
 			portals.sky = sky;
 			limen::renderer::setPortals( id, portals );
+			// what each of its eyes may see of the world by its own visibility (a BSP's PVS)
+			if ( limen::renderer::takesSeen() && this->hasComponent<limen::WorldRegionBehavior::State>() ) {
+				static limen::renderer::ViewSeen seen;
+				limen::WorldRegionBehavior::seen( *this, eyes.position, portals, seen );
+				limen::renderer::setSeen( id, seen );
+			}
 		}
 
 		// accumulation restarts when the view moves; the backend's too, in setCamera

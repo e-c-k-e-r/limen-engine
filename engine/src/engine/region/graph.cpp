@@ -21,6 +21,7 @@ const limen::property::Table& limen::region::Outline::properties() {
 		LIMEN_PROPERTY( bounded, "bounded", "a box" ),
 		LIMEN_PROPERTY( min, "min", "box min" ),
 		LIMEN_PROPERTY( max, "max", "box max" ),
+		LIMEN_PROPERTY( parts, "parts", "boxes its box is the union of, min then max; none = its box" ),
 		LIMEN_PROPERTY( anchored, "anchored", "a place" ),
 		LIMEN_PROPERTY( anchor, "anchor", "place" ),
 		LIMEN_PROPERTY( visible, "visible", "regions seen, runs [ first, last ]" ),
@@ -141,6 +142,11 @@ size_t limen::region::fromRoot( limen::Object& root, RootRegions& out ) {
 			for ( size_t i = 0; i < 3; ++i ) if ( region.bounds.lo[i] > region.bounds.hi[i] ) std::swap( region.bounds.lo[i], region.bounds.hi[i] );
 			region.bounds.valid = true;
 			region.anchor = region.center();
+			for ( size_t k = 0; k + 1 < outline.parts.size(); k += 2 ) {
+				Bounds part;
+				part.add( outline.parts[k] ); part.add( outline.parts[k + 1] );
+				region.parts.push_back( part );
+			}
 		} else if ( outline.anchored ) region.anchor = outline.anchor;
 		else continue;
 		const uint64_t key = (uint64_t) outline.id;

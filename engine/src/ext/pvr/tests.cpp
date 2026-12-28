@@ -737,7 +737,7 @@ namespace {
 	// its lights a sun straight down, or as `lightsAt` makes them before each frame (its second entry empty: none past it)
 	struct Box { pod::Vector3f lo, hi; pod::Vector4f color = { 1, 1, 1, 1 }; bool blended = false, additive = false; };
 	using LightsAt = std::function<void( int frame, pod::Light lights[2] )>;
-	limen::raster::Buffer<uint32_t> drawnScene( const char* shadows, const limen::stl::vector<Box>& boxes, const pod::Vector3f& eye, const pod::Vector3f& at, int frames = 1, const limen::renderer::ViewSettings* settings = NULL, const LightsAt& lightsAt = {} ) {
+	limen::raster::Buffer<uint32_t> drawnScene( const char* shadows, const limen::stl::vector<Box>& boxes, const pod::Vector3f& eye, const pod::Vector3f& at, int frames = 1, const limen::renderer::ViewSettings* settings = NULL, const LightsAt& lightsAt = {}, const limen::renderer::ViewSeen* seen = NULL ) {
 		ext::pvr::vram::initialize();
 		auto& s = ext::pvr::state();
 		const auto scene = ext::pvr::createScene();
@@ -781,6 +781,7 @@ namespace {
 		ext::pvr::setCamera( viewId, camera );
 		ext::pvr::setScene( viewId, scene );
 		if ( settings ) ext::pvr::setSettings( viewId, *settings );
+		if ( seen ) ext::pvr::setSeen( viewId, *seen );
 		ext::pvr::Frame frame;
 		for ( int f = 0; f < frames; ++f ) {
 			if ( lightsAt ) {
@@ -835,6 +836,42 @@ namespace {
 		return d;
 	}
 }
+
+// what the world's own visibility (setSeen: a BSP's PVS) says the eye cannot see is not drawn: a box meeting regions, none of them seen; one in a region seen,
+// or meeting none, or with no regions given or the eye not among them, is
+TEST(PVRBackend_WhatTheWorldsVisibilitySaysTheEyeCannotSeeIsNotDrawn, {
+	// a floor across both regions, a red box in the left one, a green one in the right, both before the eye
+	const limen::stl::vector<Box> boxes = { { { -6, 0, -6 }, { 6, 0, 6 } }, { { -2, 0.5f, -0.5f }, { -1, 1.5f, 0.5f }, { 1, 0, 0, 1 } }, { { 1, 0.5f, -0.5f }, { 2, 1.5f, 0.5f }, { 0, 1, 0, 1 } } };
+	const limen::stl::vector<pod::Vector3f> lo = { { -6, -1, -6 }, { 0.5f, -1, -6 } }, hi = { { 0, 3, 6 }, { 6, 3, 6 } };
+	const auto shown = [&]( const limen::renderer::ViewSeen* seen, size_t& reds, size_t& greens ) {
+		const auto image = drawnScene( "off", boxes, { 0, 3, -4 }, { 0, 0.5f, 0 }, 1, NULL, {}, seen );
+		reds = greens = 0;
+		for ( uint32_t p : image.data ) {
+			const uint32_t r = ( p >> 16 ) & 255, g = ( p >> 8 ) & 255, b = p & 255;
+			reds += r > 80 && g < 30 && b < 30; greens += g > 80 && r < 30 && b < 30;
+		}
+	};
+	const auto seeing = [&]( uint32_t bits, uint32_t eyes ) {
+		limen::renderer::ViewSeen seen;
+		seen.version = 7; seen.lo = &lo; seen.hi = &hi; seen.words = 1; seen.eyes = eyes; seen.bits.assign( eyes, bits );
+		return seen;
+	};
+	size_t reds = 0, greens = 0;
+	shown( NULL, reds, greens );
+	EXPECT_GT( reds, (size_t) 20 ); EXPECT_GT( greens, (size_t) 20 );
+	const size_t allReds = reds, allGreens = greens;
+	auto left = seeing( 1u, 1 ), right = seeing( 2u, 1 ), both = seeing( 3u, 1 ), none = seeing( 0u, 1 ), unsaid = seeing( 1u, 0 );
+	shown( &left, reds, greens ); EXPECT_EQ( reds, allReds ); EXPECT_EQ( greens, (size_t) 0 );
+	shown( &right, reds, greens ); EXPECT_EQ( reds, (size_t) 0 ); EXPECT_EQ( greens, allGreens );
+	shown( &both, reds, greens ); EXPECT_EQ( reds, allReds ); EXPECT_EQ( greens, allGreens );
+	shown( &none, reds, greens ); EXPECT_EQ( reds, (size_t) 0 ); EXPECT_EQ( greens, (size_t) 0 );
+	shown( &unsaid, reds, greens ); EXPECT_EQ( reds, allReds ); EXPECT_EQ( greens, allGreens );
+	// a box in no region is drawn whatever its eye sees
+	const limen::stl::vector<pod::Vector3f> farLo = { { 50, 50, 50 } }, farHi = { { 60, 60, 60 } };
+	limen::renderer::ViewSeen elsewhere = seeing( 0u, 1 );
+	elsewhere.lo = &farLo; elsewhere.hi = &farHi; elsewhere.version = 8;
+	shown( &elsewhere, reds, greens ); EXPECT_EQ( reds, allReds ); EXPECT_EQ( greens, allGreens );
+})
 
 // blobs and projected shadows: what is under the caster (the floor) is drawn again darker; the caster is not, and nothing is lighter for it
 TEST(PVRBackend_BlobAndProjectedShadowsDarkenTheFloorUnderTheCaster, {

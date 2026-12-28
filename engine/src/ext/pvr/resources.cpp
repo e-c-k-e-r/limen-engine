@@ -211,6 +211,19 @@ void ext::pvr::setPortals( limen::renderer::ViewId id, const limen::renderer::Vi
 	std::lock_guard<std::mutex> lock( s.mutex );
 	if ( auto* v = s.views.get( id ) ) v->portals = portals;
 }
+void ext::pvr::setSeen( limen::renderer::ViewId id, const limen::renderer::ViewSeen& seen ) {
+	auto& s = state();
+	std::lock_guard<std::mutex> lock( s.mutex );
+	auto* v = s.views.get( id );
+	if ( !v ) return;
+	v->seen.assign( seen.bits.begin(), seen.bits.end() );
+	v->words = seen.words; v->eyes = seen.bits.size() >= (size_t) seen.words * seen.eyes ? seen.eyes : 0;
+	auto* scene = s.scenes.get( v->scene );
+	if ( !scene || scene->boxes.version == seen.version ) return;
+	scene->boxes.version = seen.lo && seen.hi && seen.lo->size() == seen.hi->size() ? seen.version : 0;
+	if ( scene->boxes.version ) { scene->boxes.lo = *seen.lo; scene->boxes.hi = *seen.hi; }
+	else { scene->boxes.lo.clear(); scene->boxes.hi.clear(); }
+}
 void ext::pvr::setScene( limen::renderer::ViewId id, limen::renderer::SceneId scene ) {
 	auto& s = state();
 	std::lock_guard<std::mutex> lock( s.mutex );

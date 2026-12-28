@@ -649,6 +649,10 @@ void limen::renderer::setPortals( ViewId view, ViewPortals portals ) {
 	}
 	limen::renderer::backend->setPortals( view, portals );
 }
+bool limen::renderer::takesSeen() { return limen::renderer::backend && limen::renderer::backend->setSeen; }
+void limen::renderer::setSeen( ViewId view, const ViewSeen& seen ) {
+	if ( limen::renderer::takesSeen() ) limen::renderer::backend->setSeen( view, seen );
+}
 bool limen::renderer::outlineObjects( ViewId view, const limen::stl::vector<ObjectId>& ids, PostParams values ) {
 	{
 		std::lock_guard<std::mutex> lock( ::mutex );

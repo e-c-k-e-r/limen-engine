@@ -66,6 +66,8 @@ namespace ext {
 			limen::stl::vector<uint8_t> arrays[(size_t) limen::renderer::SceneArray::COUNT]; // the ones the frame reads, as the engine gave them
 			limen::stl::vector<limen::renderer::TextureId> flat, cubes; // its images (setImages): pod::Texture::index counts in flat
 			int32_t sky = -1; // the map's sky among cubes, -1: the view's own
+			// the boxes its world is cut into (setSeen's, kept while its version is the same)
+			struct { uint64_t version = 0; limen::stl::vector<pod::Vector3f> lo, hi; } boxes;
 		};
 		// a mesh attribute of a draw, from its first vertex: where it is, how it is stored
 		struct Attribute {
@@ -107,6 +109,10 @@ namespace ext {
 			// skinned, of its draw of its mesh as it was, and how many times (its light is kept while they are the same: Lit::pose)
 			struct Posed { uint32_t version = 0, draw = ~0u, frame = 0, skinned = 0; bool turned = false; limen::stl::vector<pod::Vector3f> positions, normals; };
 			limen::stl::vector<Posed> posed;
+			// each draw's instances' boxes of its scene (setSeen's) that their own meet where they were placed, found again when one moves or those change
+			// (`key`: its place and box)
+			struct Placed { uint64_t version = 0; uint32_t key = 0; limen::stl::vector<uint32_t> boxes; };
+			limen::stl::vector<Placed> placed;
 		};
 		constexpr uint32_t LIGHTS = 4; // a draw's strongest, lit on its vertices: its caps' `lights`, the encoder's own whatever backend is current
 		// engine.ext.pvr, read before initialize
@@ -164,6 +170,10 @@ namespace ext {
 			settings::Lighting lightingMode() const { return ownLighting ? lighting : settings::lighting; }
 			settings::Shadows shadowsMode() const { return ownShadows ? shadows : settings::shadows; }
 			limen::renderer::ViewPortals portals; // what its camera sees through portals (setPortals, each frame)
+			// what each eye may see of its scene's boxes (setSeen, each frame): bits by box, `words` an eye; and which eye draws it (0 the camera's, 1 + a
+			// view's through portals)
+			limen::stl::vector<uint32_t> seen;
+			uint32_t words = 0, eyes = 0, eye = 0;
 		};
 
 		struct State {
@@ -232,6 +242,7 @@ namespace ext {
 		void setSettings( limen::renderer::ViewId, const limen::renderer::ViewSettings& );
 		void setScene( limen::renderer::ViewId, limen::renderer::SceneId );
 		void setPortals( limen::renderer::ViewId, const limen::renderer::ViewPortals& );
+		void setSeen( limen::renderer::ViewId, const limen::renderer::ViewSeen& );
 
 		limen::renderer::SceneId createScene();
 		void destroyScene( limen::renderer::SceneId );

@@ -44,6 +44,9 @@ namespace limen {
 		// what a view sees through portals (ViewPortals, each frame before setCamera): its ghosts' objects named by ObjectId, made their rows here (one not
 		// there is left out)
 		void LIMEN_API setPortals( ViewId, ViewPortals portals );
+		// what each eye of a view may see of its scene by the world's own visibility (ViewSeen, each frame after setPortals), where the backend takes it
+		bool LIMEN_API takesSeen();
+		void LIMEN_API setSeen( ViewId, const ViewSeen& );
 		// the renderer was lost: every scene's layout is forgotten and the engine adds its objects again
 		void LIMEN_API forgetScenes();
 		// a copy of what a scene's arrays hold, as laid out at its last update (tests, the console)
