@@ -78,6 +78,8 @@ void limen::PlayerMovementBehavior::tick(limen::Object& self) {
 
 	auto& camera = this->getComponent<pod::Camera>();
 	auto& cameraTransform = camera.transform;
+	// this tick's time: it ticks each frame, its pushes, friction and timers by the second however fast the frames come
+	const float dt = limen::physics::time::delta;
 	
 	auto cameraAxes = limen::transform::axes( cameraTransform );
 	auto axes = limen::transform::axes( transform );
@@ -148,12 +150,12 @@ void limen::PlayerMovementBehavior::tick(limen::Object& self) {
 		if ( input.crouch ) swim -= pod::Vector3f{ 0, 1, 0 };
 		if ( limen::vector::norm(swim) > 0 ) swim = limen::vector::normalize(swim);
 		const float speed = metadata.settings.swim * ( input.run ? 1.5f : 1.0f );
-		physicsBody.velocity += swim * std::clamp( speed - limen::vector::dot(physicsBody.velocity, swim), 0.0f, speed * 10.0f * ONE_OVER_SIXTY );
+		physicsBody.velocity += swim * std::clamp( speed - limen::vector::dot(physicsBody.velocity, swim), 0.0f, speed * 10.0f * dt );
 		if ( input.jump && physicsBody.water.depth < 0.35f ) physicsBody.velocity.y = std::max( physicsBody.velocity.y, metadata.settings.swim * 1.8f );
 		metadata.walking = input.movement.x != 0 || input.movement.y != 0;
 		metadata.running = input.run;
 		if ( physicsBody.object ) limen::physics::setVelocity(physicsBody, physicsBody.velocity + ground);
-		else transform.position += physicsBody.velocity * ONE_OVER_SIXTY;
+		else transform.position += physicsBody.velocity * dt;
 		return;
 	}
 
@@ -163,7 +165,7 @@ void limen::PlayerMovementBehavior::tick(limen::Object& self) {
 	pod::Vector3f wish = target; wish.y = 0; // walk direction
 	const bool wishing = limen::vector::norm(wish) > 0.5f;
 	if ( wishing ) wish = limen::vector::normalize(wish);
-	metadata.release = std::max( 0.0f, metadata.release - ONE_OVER_SIXTY );
+	metadata.release = std::max( 0.0f, metadata.release - dt );
 
 	// where the body holds a ladder: its side, a body width from the ends, shoulder height at the top
 	auto takeHold = [&]( const pod::Medium& ladder, const pod::Vector3f& heading ) {
@@ -218,7 +220,7 @@ void limen::PlayerMovementBehavior::tick(limen::Object& self) {
 			metadata.settling = true;
 			metadata.mounting = 0.0f;
 		} else {
-			metadata.mounting -= ONE_OVER_SIXTY;
+			metadata.mounting -= dt;
 			const pod::Vector3f to = ( metadata.mounting < 0.4f ? metadata.mountOther : metadata.mountAt ) - at;
 			const pod::Vector3f across = { to.x, 0.0f, to.z };
 			const float distance = limen::vector::norm( across ), fall = physicsBody.velocity.y;
@@ -226,7 +228,7 @@ void limen::PlayerMovementBehavior::tick(limen::Object& self) {
 			physicsBody.velocity.y = distance > 0.15f ? fall : std::clamp( to.y * 12.0f, -4.0f, 4.0f );
 			metadata.walking = false;
 			if ( physicsBody.object ) limen::physics::setVelocity(physicsBody, physicsBody.velocity + ground);
-			else transform.position += physicsBody.velocity * ONE_OVER_SIXTY;
+			else transform.position += physicsBody.velocity * dt;
 			return;
 		}
 	}
@@ -265,7 +267,7 @@ void limen::PlayerMovementBehavior::tick(limen::Object& self) {
 			if ( metadata.climbing || input.jump ) {
 				metadata.walking = false;
 				if ( physicsBody.object ) limen::physics::setVelocity(physicsBody, physicsBody.velocity + ground);
-				else transform.position += physicsBody.velocity * ONE_OVER_SIXTY;
+				else transform.position += physicsBody.velocity * dt;
 				return;
 			}
 		}
@@ -275,14 +277,15 @@ void limen::PlayerMovementBehavior::tick(limen::Object& self) {
 		if ( physicsBody.velocity.y > 0.1f ) physicsBody.velocity = -metadata.ladder * metadata.settings.climb * 0.8f + pod::Vector3f{ 0, 1.5f, 0 };
 	}
 
-	physicsBody.velocity *= { currentFriction, 1.0f, currentFriction };
+	// (its friction is what it keeps of its speed each sixtieth of a second)
+	const float kept = currentFriction < 1.0f ? std::pow( std::max( currentFriction, 0.0f ), dt * 60.0f ) : currentFriction;
+	physicsBody.velocity *= { kept, 1.0f, kept };
 
 	metadata.walking = (input.movement.x != 0 || input.movement.y != 0);
 	metadata.running = input.run;
 
 	if ( metadata.walking && !metadata.noclipped && physicsBody.object ) {
 		float stepHeight = metadata.settings.stepHeight;
-		float lookAhead = 0.15f;
 
 		// its capsule as big as its scale makes it (pod::Collider)
 		const auto scale = impl::getTransform( physicsBody ).scale;
@@ -295,6 +298,9 @@ void limen::PlayerMovementBehavior::tick(limen::Object& self) {
 
 		pod::Vector3f centerPos = transform.position + physicsBody.offsetPosition * scale;
 		float feetY = centerPos.y - (cylHalfHeight + radius);
+		// what it stands on, as its body meets it: a player clip too (a ramp over a stair, Test Chamber 11's), which the rays of what is seen miss,
+		// so a step down to the stair under it drove it into the ramp; not a trigger
+		const uint32_t floors = (uint32_t) physicsBody.collider.mask & ~(uint32_t) pod::Collider::CATEGORY_TRIGGER;
 
 		pod::Vector3f checkDir = target;
 		checkDir.y = 0;
@@ -304,13 +310,15 @@ void limen::PlayerMovementBehavior::tick(limen::Object& self) {
 
 		bool steppedThisFrame = false;
 
-		if ( limen::vector::norm(checkDir) > 0.0f ) {
+		// a step just past its front first, then a little further: a stair's tread may be shallower than the further look, which lands on the one
+		// over it, too high to step to, and held it at each riser (Test Chamber 11's stairs)
+		for ( const float lookAhead : { 0.05f, 0.15f } ) if ( !steppedThisFrame && limen::vector::norm(checkDir) > 0.0f ) {
 			pod::Ray highFwdRay;
 			highFwdRay.origin = centerPos;
 			highFwdRay.origin.y = feetY + stepHeight + 0.1f;
 			highFwdRay.direction = checkDir;
 
-			auto highFwdHit = limen::physics::rayCast( highFwdRay, physicsBody, radius + lookAhead + 0.1f );
+			auto highFwdHit = limen::physics::rayCast( highFwdRay, physicsBody, radius + lookAhead + 0.1f, floors );
 
 			if ( highFwdHit.contact.penetration > (radius + lookAhead) ) {
 				pod::Ray downRay;
@@ -318,7 +326,7 @@ void limen::PlayerMovementBehavior::tick(limen::Object& self) {
 				downRay.origin.y = feetY + stepHeight + 0.1f;
 				downRay.direction = -axes.up;
 
-				auto downHit = limen::physics::rayCast( downRay, physicsBody, stepHeight * 1.5f );
+				auto downHit = limen::physics::rayCast( downRay, physicsBody, stepHeight * 1.5f, floors );
 
 				if ( downHit.contact.penetration <= stepHeight * 1.5f ) {
 					float floorDot = limen::vector::dot(downHit.contact.normal, axes.up);
@@ -365,7 +373,7 @@ void limen::PlayerMovementBehavior::tick(limen::Object& self) {
 				stickRay.direction = -axes.up;
 
 				float castDist = (cylHalfHeight + radius) + stepHeight + 0.1f;
-				auto stickHit = limen::physics::rayCast( stickRay, physicsBody, castDist );
+				auto stickHit = limen::physics::rayCast( stickRay, physicsBody, castDist, floors );
 
 				if ( stickHit.contact.penetration > 0.0f && stickHit.contact.penetration <= castDist ) {
 					float floorDot = limen::vector::dot(stickHit.contact.normal, axes.up);
@@ -384,7 +392,7 @@ void limen::PlayerMovementBehavior::tick(limen::Object& self) {
 								fwdDownRay.direction = -axes.up;
 
 								float fwdCastDist = stepHeight * 1.5f;
-								auto fwdHit = limen::physics::rayCast(fwdDownRay, physicsBody, fwdCastDist);
+								auto fwdHit = limen::physics::rayCast(fwdDownRay, physicsBody, fwdCastDist, floors);
 
 								if ( fwdHit.contact.penetration > 0.0f && fwdHit.contact.penetration <= fwdCastDist ) {
 									float fwdDropDist = feetY - fwdHit.contact.point.y;
@@ -416,7 +424,38 @@ void limen::PlayerMovementBehavior::tick(limen::Object& self) {
 		}
 	}
 
-	if ( metadata.walking ) {
+	// in the air, Portal's way (portal_gamemovement.cpp's AirMove): a fling is not undone by holding against it (along each axis it goes faster than
+	// 3.81 m/s along, of 7.62 across: Source's MIN_FLING_SPEED), and a fall toward an open floor portal below, looking down and not steering, is
+	// steered to its middle (FunnelIntoPortal), its sideways way dropped in the last 0.2 m for a clean fling
+	bool funneled = false;
+	if ( !metadata.floored && !metadata.noclipped && physicsBody.object ) {
+		constexpr float FLING = 7.62f; // (300 units a second)
+		const float across = std::sqrt( physicsBody.velocity.x * physicsBody.velocity.x + physicsBody.velocity.z * physicsBody.velocity.z );
+		if ( across > FLING ) {
+			if ( ( physicsBody.velocity.x > FLING * 0.5f && target.x < 0.0f ) || ( physicsBody.velocity.x < -FLING * 0.5f && target.x > 0.0f ) ) target.x = 0.0f;
+			if ( ( physicsBody.velocity.z > FLING * 0.5f && target.z < 0.0f ) || ( physicsBody.velocity.z < -FLING * 0.5f && target.z > 0.0f ) ) target.z = 0.0f;
+		} else if ( cameraAxes.forward.y <= -0.1f && limen::vector::norm( pod::Vector3f{ input.movement.x, 0.0f, input.movement.y } ) <= 0.15f && physicsBody.velocity.y <= -4.19f && physicsBody.world ) {
+			const auto feet = pod::Vector3f{ transform.position.x, physicsBody.bounds.min.y, transform.position.z };
+			for ( const auto& portal : limen::physics::getPortals( *physicsBody.world ) ) {
+				if ( !portal.partner || portal.partner == portal.id ) continue;
+				if ( limen::quaternion::rotate( portal.orientation, pod::Vector3f{ 0, 0, 1 } ).y < 0.8f ) continue;
+				const auto to = portal.position - feet;
+				if ( to.y < -13.0f || to.y > 0.0f ) continue;
+				// (within half again its width and height, flat)
+				auto right = limen::quaternion::rotate( portal.orientation, pod::Vector3f{ 1, 0, 0 } ), up = limen::quaternion::rotate( portal.orientation, pod::Vector3f{ 0, 1, 0 } );
+				right.y = up.y = 0.0f;
+				if ( limen::vector::norm( right ) < 1.0e-4f || limen::vector::norm( up ) < 1.0e-4f ) continue;
+				right = limen::vector::normalize( right ); up = limen::vector::normalize( up );
+				if ( std::fabs( limen::vector::dot( to, right ) ) > portal.half.x * 1.5f || std::fabs( limen::vector::dot( to, up ) ) > portal.half.y * 1.5f ) continue;
+				if ( to.y > -0.2f ) { physicsBody.velocity.x = physicsBody.velocity.z = 0.0f; target = {}; break; }
+				const pod::Vector3f funnel = { to.x * 6.0f - physicsBody.velocity.x, 0.0f, to.z * 6.0f - physicsBody.velocity.z };
+				if ( limen::vector::norm( funnel ) > 1.0e-4f ) { target = limen::vector::normalize( funnel ); funneled = true; }
+				break;
+			}
+		}
+	}
+
+	if ( metadata.walking || funneled ) {
 		float factor = metadata.floored ? 1.0f : metadata.settings.air;
 		if ( metadata.noclipped ) {
 			physicsBody.velocity += target * currentSpeed * 50.0f * ONE_OVER_SIXTY;
@@ -424,14 +463,14 @@ void limen::PlayerMovementBehavior::tick(limen::Object& self) {
 			physicsBody.velocity += target * std::clamp(
 				currentSpeed * factor - limen::vector::dot(physicsBody.velocity, target),
 				0.0f,
-				currentSpeed * 10.0f * ONE_OVER_SIXTY
+				currentSpeed * 10.0f * dt
 			);
 		}
 
 		auto dot = limen::vector::dot( axes.forward, target );
-		if ( !metadata.settings.strafe && dot < 1.0f ) {
+		if ( !metadata.settings.strafe && metadata.walking && dot < 1.0f ) {
 			auto axis = axes.up;
-			float angle = limen::vector::signedAngle( axes.forward, target, axis ) * ONE_OVER_SIXTY /*limen::physics::time::delta*/ * 4;
+			float angle = limen::vector::signedAngle( axes.forward, target, axis ) * dt * 4;
 
 			if ( physicsBody.object ) limen::physics::applyRotation( physicsBody, axis, angle ); else
 			limen::transform::rotate( transform, axis, angle );
@@ -461,7 +500,7 @@ void limen::PlayerMovementBehavior::tick(limen::Object& self) {
 	}
 
 	if ( physicsBody.object ) limen::physics::setVelocity(physicsBody, physicsBody.velocity + ground);
-	else transform.position += physicsBody.velocity * ONE_OVER_SIXTY;
+	else transform.position += physicsBody.velocity * dt;
 }
 
 void limen::PlayerMovementBehavior::render(limen::Object& self) {}

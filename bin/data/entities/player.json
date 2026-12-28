@@ -23,20 +23,23 @@
 	"metadata": {
 		"health": { "health": 100, "armorMax": 100 }, // (Source's suit holds 100 armour)
 		"inventory": { "takes": true, "items": [ "/items/gravgun.json", "/items/physgun.json", "/items/toolgun.json" ], "held": 0 }, // (an item used is taken; 1-9 take one in hand, G lets it go)
+		// Half-Life 2's and Portal's (in metres, a unit 0.0254): walk 150, move 190, run 320 units a second (hl2_walkspeed, hl2_normspeed,
+		// hl2_sprintspeed; Portal's _NORM_SPEED); in the air up to 30 a second along the way it is pushed (AIR_SPEED_CAP over 190); a jump of
+		// 160 units a second, 21 units high under sv_gravity 600 (GAMEMOVEMENT_JUMP_HEIGHT)
 		"movement": {
-			"walk": 3,
-			"move": 6,
-			"run": 9,
+			"walk": 3.81,
+			"move": 4.83,
+			"run": 8.13,
 			"rotate": 6.0,
-			"air": 0.1,
+			"air": 0.158,
 
 			"crouch": 0.9,
-			"jump": [ 0, 5.5, 0 ],
+			"jump": [ 0, 4.06, 0 ],
 			"step": 0.45,
 			"strafe": true
 		},
 		"physics": {	
-			"gravity": [ 0, -14.0, 0 ],
+			"gravity": [ 0, -15.24, 0 ], // (sv_gravity 600 units a second a second)
 			"inertia": false,
 
 			"type": "capsule",

@@ -178,3 +178,49 @@ TEST(Player_OnWhatMovesItIsCarried, {
 	EXPECT_NEAR( body.transform->position.x - start, platform.transform->position.x, 0.1f );
 	EXPECT_NEAR( limen::physics::groundVelocity( body ).x, 2.0f, 1.0e-4f );
 })
+
+// in the air, as Portal's AirMove: holding against a fling (faster than 7.62 m/s across) leaves it, where a slower way is turned by it; a fall at an
+// open floor portal below, looking down and not steering, is steered to its middle (`test Player_InTheAir`)
+TEST(Player_InTheAirAFlingIsKeptAndAFallIsSteeredIntoAFloorPortal, {
+	limen::physics::World world;
+	world.gravity = {};
+	limen::Object playerObj;
+	playerObj.setUid();
+	auto& input = playerObj.getComponent<limen::PlayerInputBehavior::State>();
+	auto& movement = playerObj.getComponent<limen::PlayerMovementBehavior::State>();
+	movement.floored = false;
+	movement.settings.air = 0.1f;
+	auto& body = ::shaped( world, playerObj, pod::Capsule{ 0.4f, { 0, 0.5f, 0 } }, 80.0f );
+	body.transform->position = { 0, 10.0f, 0 };
+	playerObj.getComponent<pod::Transform<>>().orientation = limen::quaternion::axisAngle( pod::Vector3f{ 0, 1, 0 }, 1.5707963f ); // (facing +x)
+	limen::physics::update( body );
+	// back, against a fling along +x: kept; against a slow way: slowed
+	input.movement = { 0, -1 };
+	for ( const float speed : { 12.0f, 3.0f } ) {
+		body.velocity = { speed, 0, 0 };
+		for ( int i = 0; i < 10; ++i ) limen::PlayerMovementBehavior::tick( playerObj );
+		if ( speed > 7.62f ) { EXPECT_NEAR( body.velocity.x, speed, 1.0e-4f ); }
+		else { EXPECT_TRUE( body.velocity.x < speed - 1.0f ); }
+	}
+	// a floor portal 2 m below, 0.5 m to -x of it, open to another; looking down, falling, no keys: steered toward its middle along -x
+	pod::Portal floor, other;
+	floor.position = { -0.5f, 7.0f, 0 };
+	floor.orientation = limen::quaternion::axisAngle( pod::Vector3f{ 1, 0, 0 }, -1.5707963f ); // (+z up)
+	other.position = { 20.0f, 2.0f, 0 };
+	floor.id = limen::physics::addPortal( world, floor );
+	other.id = limen::physics::addPortal( world, other );
+	floor.partner = other.id; other.partner = floor.id;
+	limen::physics::setPortal( world, floor ); limen::physics::setPortal( world, other );
+	input.movement = {};
+	playerObj.getComponent<pod::Camera>().transform.orientation = limen::quaternion::axisAngle( pod::Vector3f{ 1, 0, 0 }, 1.0f ); // (looking down)
+	body.velocity = { 0, -6.0f, 0 };
+	limen::physics::update( body );
+	limen::PlayerMovementBehavior::tick( playerObj );
+	EXPECT_TRUE( body.velocity.x < -0.1f );
+	EXPECT_NEAR( body.velocity.z, 0.0f, 1.0e-4f );
+	// looking ahead: not
+	playerObj.getComponent<pod::Camera>().transform.orientation = {};
+	body.velocity = { 0, -6.0f, 0 };
+	limen::PlayerMovementBehavior::tick( playerObj );
+	EXPECT_NEAR( body.velocity.x, 0.0f, 1.0e-4f );
+})
