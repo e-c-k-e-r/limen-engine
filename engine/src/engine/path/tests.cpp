@@ -239,6 +239,22 @@ TEST(Path_TwoTrainsShareTheirTracksState, {
 	EXPECT_TRUE( ::near( ::at( t ), { 4, 2.5f, 8 }, 1.0e-4f ) && ::near( ::at( u ), { 4, 2.5f, 8 }, 1.0e-4f ) );
 })
 
+// a train with a speed of its own, placed at a node whose way on is shut (Portal's rail cart: its track disabled until a catcher powers it), goes
+// once the way opens and it is told to
+TEST(Path_ATrainPlacedWhereItsWayIsShutGoesOnceItOpens, {
+	Bench b( 0x50A00008 );
+	::track( b );
+	b.entities[2]->getComponent<limen::PathNodeBehavior::State>().disabled = true; // b
+	auto& t = b.make( "t", train( "t", R"("mode": "track", "first": "a", "speed": 2, "max": 4, "facing": "none")" ), { "PathFollowerBehavior" } );
+	limen::io::tick( *b.state );
+	b.run( 1.0 );
+	EXPECT_TRUE( ::near( ::at( t ), { 0, 0, 0 }, 1.0e-4f ) );
+	b.send( *b.entities[2], "EnablePath" );
+	b.send( t, "StartForward" );
+	b.run( 0.5 );
+	EXPECT_TRUE( ::at( t ).x > 1.0f );
+})
+
 // a lift goes a leg at a time to its TPathNext link's target, repointed to the next on arrival; the link and its position are recorded
 TEST(Path_ALiftsNextLegIsRepointedAndRecorded, {
 	Bench b( 0x50A00005 );

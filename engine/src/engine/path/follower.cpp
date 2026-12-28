@@ -376,11 +376,10 @@ void limen::PathFollowerBehavior::setSpeed( limen::Object& self, float speed ) {
 	const float was = m.run.speed;
 	m.run.unmodified = speed;
 	m.run.speed = speed * ( m.run.dir > 0.0f ? m.run.modifier : 1.0f );
-	if ( was == 0.0f && m.run.speed > 0.0f ) {
-		limen::io::fire( self, "OnStart", {}, self.uid() );
-		// stopped at the end of the line: continue if the way on is open now
-		if ( !::to( self, m ) ) if ( auto* a = ::from( self, m ) ) ::to( self, m, ::onward( *a, ::way( m ) ) );
-	} else if ( was > 0.0f && m.run.speed == 0.0f ) m.run.old = 0.0f; // as Source's Stop at speed 0: a later Resume does nothing
+	// at the end of the line (stopped there, or placed at a node whose way on was shut, a speed of its own kept): on if the way is open now
+	if ( m.run.speed > 0.0f && !::to( self, m ) ) if ( auto* a = ::from( self, m ) ) ::to( self, m, ::onward( *a, ::way( m ) ) );
+	if ( was == 0.0f && m.run.speed > 0.0f ) limen::io::fire( self, "OnStart", {}, self.uid() );
+	else if ( was > 0.0f && m.run.speed == 0.0f ) m.run.old = 0.0f; // as Source's Stop at speed 0: a later Resume does nothing
 	self.wake();
 }
 void limen::PathFollowerBehavior::teleport( limen::Object& self, limen::Object& node ) {
