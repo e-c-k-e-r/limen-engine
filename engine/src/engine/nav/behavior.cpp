@@ -180,8 +180,11 @@ namespace {
 			pod::Vector4f colour = { 0.8f, 0.8f, 0.8f, 1.0f };
 			if ( 0 <= area.place ) { const uint32_t h = limen::algo::fnv1a<uint32_t>( metadata.mesh.places[area.place] ); colour = { 0.3f + ( h & 0xFF ) / 400.0f, 0.3f + ( ( h >> 8 ) & 0xFF ) / 400.0f, 0.3f + ( ( h >> 16 ) & 0xFF ) / 400.0f, 1.0f }; }
 			const float lift = 0.05f;
-			const pod::Vector3f c[4] = { { area.x0, area.y[0] + lift, area.z0 }, { area.x1, area.y[1] + lift, area.z0 }, { area.x1, area.y[3] + lift, area.z1 }, { area.x0, area.y[2] + lift, area.z1 } };
-			for ( int k = 0; k < 4; ++k ) line( c[k], c[( k + 1 ) % 4], colour );
+			if ( area.corners.size() >= 3 ) for ( size_t k = 0, n = area.corners.size(); k < n; ++k ) line( area.corners[k] + pod::Vector3f{ 0, lift, 0 }, area.corners[( k + 1 ) % n] + pod::Vector3f{ 0, lift, 0 }, colour );
+			else {
+				const pod::Vector3f c[4] = { { area.x0, area.y[0] + lift, area.z0 }, { area.x1, area.y[1] + lift, area.z0 }, { area.x1, area.y[3] + lift, area.z1 }, { area.x0, area.y[2] + lift, area.z1 } };
+				for ( int k = 0; k < 4; ++k ) line( c[k], c[( k + 1 ) % 4], colour );
+			}
 			for ( auto& link : area.links ) {
 				if ( link.kind == limen::nav::LADDER ) { line( link.a, link.exit, { 1.0f, 0.2f, 1.0f, 1.0f } ); continue; }
 				line( link.a + pod::Vector3f{ 0, lift, 0 }, link.b + pod::Vector3f{ 0, lift, 0 }, { 0.2f, 0.9f, 0.9f, 1.0f } );

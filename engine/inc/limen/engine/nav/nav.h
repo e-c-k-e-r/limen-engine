@@ -32,8 +32,10 @@ namespace limen {
 			int32_t place = -1; // the index in `Mesh::places`, or -1
 			uint32_t flags = 0;
 			limen::stl::vector<Link> links;
+			// its shape where it is not its box: a convex polygon on a plane (Dark's path cells), its corners in order about it; x0..z1 its box
+			limen::stl::vector<pod::Vector3f> corners;
 
-			// the height of the surface under a point of it (the corners are bilinear)
+			// the height of the surface under a point of it (the corners are bilinear; a polygon's, its plane)
 			float height( float x, float z ) const;
 			bool contains( float x, float z, float margin = 0.0f ) const;
 			pod::Vector3f centre() const;

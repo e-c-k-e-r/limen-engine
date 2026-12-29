@@ -228,3 +228,41 @@ TEST(Nav_BytesThatAreNotAMeshAreRejectedAndLeaveNothing, {
 	EXPECT_FALSE( limen::nav::unpack( bytes.data(), bytes.size(), out, error ) );
 	EXPECT_FALSE( limen::nav::unpack( bytes.data(), 0, out, error ) );
 })
+
+// an area may be a polygon on a plane (Dark's path cells): a point is in it by its edges, at the height of its plane; a way crosses from one
+// to another over their shared edge; its corners are kept when it is packed
+TEST(Nav_AnAreaMayBeAPolygonOnAPlane, {
+	// two triangles of a square 4 m on a side, rising 1 m along x, split along its diagonal from (0, 0) to (4, 4)
+	const auto triangle = [&]( uint32_t key, std::initializer_list<pod::Vector3f> corners ) {
+		limen::nav::Area area; area.key = key; area.corners = corners;
+		area.x0 = area.z0 = 1.0e9f; area.x1 = area.z1 = -1.0e9f;
+		for ( const auto& c : area.corners ) { area.x0 = std::min( area.x0, c.x ); area.z0 = std::min( area.z0, c.z ); area.x1 = std::max( area.x1, c.x ); area.z1 = std::max( area.z1, c.z ); }
+		return area;
+	};
+	limen::nav::Mesh mesh;
+	mesh.add( triangle( 1, { { 0, 0, 0 }, { 4, 1, 0 }, { 4, 1, 4 } } ) ); // (below the diagonal)
+	mesh.add( triangle( 2, { { 0, 0, 0 }, { 0, 0, 4 }, { 4, 1, 4 } } ) ); // (above it, the other way round)
+	mesh.linkAcross( 0, 1, { 0, 0, 0 }, { 4, 1, 4 } );
+	mesh.finish();
+	EXPECT_TRUE( mesh.areas[0].contains( 3, 1 ) );
+	EXPECT_FALSE( mesh.areas[0].contains( 1, 3 ) );
+	EXPECT_TRUE( mesh.areas[1].contains( 1, 3 ) );
+	EXPECT_FALSE( mesh.areas[1].contains( 3, 1 ) );
+	EXPECT_NEAR( mesh.areas[0].height( 2, 1 ), 0.5f, 1.0e-5f );
+	EXPECT_NEAR( mesh.areas[1].height( 2, 3 ), 0.5f, 1.0e-5f );
+	EXPECT_EQ( mesh.locate( { 3, 0.75f, 1 } ), 0 );
+	EXPECT_EQ( mesh.locate( { 1, 0.25f, 3 } ), 1 );
+	const auto path = limen::nav::find( mesh, { 3.5f, 0.9f, 0.5f }, { 0.5f, 0.1f, 3.5f } );
+	EXPECT_TRUE( path.complete );
+	if ( !path.steps.empty() ) EXPECT_NEAR( path.steps.back().at.y, 0.125f, 1.0e-3f );
+	// (nearest to a point outside: on its edge)
+	pod::Vector3f where;
+	EXPECT_EQ( mesh.nearest( { 6, 1, 2 }, 3.0f, &where ), 0 );
+	EXPECT_NEAR( where.x, 4.0f, 1.0e-4f ); EXPECT_NEAR( where.z, 2.0f, 1.0e-4f );
+	limen::nav::Mesh back;
+	limen::stl::string error;
+	const auto bytes = limen::nav::pack( mesh );
+	EXPECT_TRUE( limen::nav::unpack( bytes.data(), bytes.size(), back, error ) );
+	EXPECT_EQ( back.areas.size(), (size_t) 2 );
+	if ( back.areas.size() == 2 ) EXPECT_EQ( back.areas[1].corners.size(), (size_t) 3 );
+})

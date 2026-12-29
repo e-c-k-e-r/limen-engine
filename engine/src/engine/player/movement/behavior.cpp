@@ -18,6 +18,7 @@
 #include <limen/utils/io/inputs.h>
 #include <limen/utils/init/init.h>
 #include <limen/engine/property/entity.h>
+#include <limen/engine/motor/motor.h>
 
 #define ONE_OVER_SIXTY 0.016666f
 
@@ -338,144 +339,19 @@ void limen::PlayerMovementBehavior::tick(limen::Object& self) {
 	metadata.walking = (input.movement.x != 0 || input.movement.y != 0);
 	metadata.running = input.run;
 
-	if ( metadata.walking && !metadata.noclipped && physicsBody.object ) {
-		float stepHeight = metadata.settings.stepHeight;
-
-		// its capsule as big as its scale makes it (pod::Collider)
-		const auto scale = impl::getTransform( physicsBody ).scale;
-		float radius = 0.5f;
-		float cylHalfHeight = 1.0f;
-		if ( physicsBody.collider.type == pod::ShapeType::CAPSULE ) {
-			radius = impl::radiusOf( physicsBody );
-			cylHalfHeight = limen::vector::norm(physicsBody.collider.capsule.up * scale);
-		}
-
-		pod::Vector3f centerPos = transform.position + physicsBody.offsetPosition * scale;
-		float feetY = centerPos.y - (cylHalfHeight + radius);
-		// what it stands on, as its body meets it: a player clip too (a ramp over a stair, Test Chamber 11's), which the rays of what is seen miss,
-		// so a step down to the stair under it drove it into the ramp; not a trigger
-		const uint32_t floors = (uint32_t) physicsBody.collider.mask & ~(uint32_t) pod::Collider::CATEGORY_TRIGGER;
-
-		pod::Vector3f checkDir = target;
-		checkDir.y = 0;
-		if ( limen::vector::norm(checkDir) > 0.0f ) {
-			checkDir = limen::vector::normalize(checkDir);
-		}
-
-		bool steppedThisFrame = false;
-
-		// a step just past its front first, then a little further: a stair's tread may be shallower than the further look, which lands on the one
-		// over it, too high to step to, and held it at each riser (Test Chamber 11's stairs)
-		for ( const float lookAhead : { 0.05f, 0.15f } ) if ( !steppedThisFrame && limen::vector::norm(checkDir) > 0.0f ) {
-			pod::Ray highFwdRay;
-			highFwdRay.origin = centerPos;
-			highFwdRay.origin.y = feetY + stepHeight + 0.1f;
-			highFwdRay.direction = checkDir;
-
-			auto highFwdHit = limen::physics::rayCast( highFwdRay, physicsBody, radius + lookAhead + 0.1f, floors );
-
-			if ( highFwdHit.contact.penetration > (radius + lookAhead) ) {
-				pod::Ray downRay;
-				downRay.origin = centerPos + (checkDir * (radius + lookAhead));
-				downRay.origin.y = feetY + stepHeight + 0.1f;
-				downRay.direction = -axes.up;
-
-				auto downHit = limen::physics::rayCast( downRay, physicsBody, stepHeight * 1.5f, floors );
-
-				if ( downHit.contact.penetration <= stepHeight * 1.5f ) {
-					float floorDot = limen::vector::dot(downHit.contact.normal, axes.up);
-					float stairYDifference = downHit.contact.point.y - feetY;
-
-					// (in a portal's opening, any lip at its foot: Source steps up all under its step height, and an opening a hair over the floor is
-					// one, which a capsule is held at)
-					const float least = physicsBody.portal ? 0.002f : 0.05f;
-					if ( floorDot > limen::physics::settings.groundedThreshold ) {
-						if ( stairYDifference > least && stairYDifference <= stepHeight ) {
-							transform.position.y += stairYDifference;
-
-							if ( this->hasComponent<limen::PlayerCameraBehavior::State>() ) {
-								this->getComponent<limen::PlayerCameraBehavior::State>().stairOffset -= stairYDifference;
-							}
-
-							if ( physicsBody.velocity.y < 0.0f ) physicsBody.velocity.y = 0.0f;
-							metadata.floored = true;
-							physicsBody.activity.grounded = true;
-							steppedThisFrame = true;
-						}
-					}
-				}
-			}
-		}
-
-		// commenting this out makes the camera smooth
-		bool allowedToSnap = wasFloored || (physicsBody.velocity.y > -3.0f && physicsBody.velocity.y < 0.0f);
-
-		if ( !steppedThisFrame && allowedToSnap && !physicsBody.activity.grounded && physicsBody.velocity.y <= 0.1f ) {
-			pod::Vector3f rayOffsets[3] = {
-				pod::Vector3f{0, 0, 0},
-				checkDir * (radius * 0.4f),
-				checkDir * -(radius * 0.4f)
-			};
-
-			bool snappedThisFrame = false;
-
-			for ( int i = 0; i < 3; ++i ) {
-				if ( snappedThisFrame ) break;
-
-				pod::Ray stickRay;
-				stickRay.origin = centerPos + rayOffsets[i];
-				stickRay.direction = -axes.up;
-
-				float castDist = (cylHalfHeight + radius) + stepHeight + 0.1f;
-				auto stickHit = limen::physics::rayCast( stickRay, physicsBody, castDist, floors );
-
-				if ( stickHit.contact.penetration > 0.0f && stickHit.contact.penetration <= castDist ) {
-					float floorDot = limen::vector::dot(stickHit.contact.normal, axes.up);
-					float floorY = stickHit.contact.point.y;
-					float dropDist = feetY - floorY;
-
-					if ( floorDot > limen::physics::settings.groundedThreshold ) {
-
-						if ( dropDist > 0.01f && dropDist <= stepHeight ) {
-							bool shouldSnapDown = true;
-
-							if ( limen::vector::norm(checkDir) > 0.0f ) {
-								pod::Ray fwdDownRay;
-								fwdDownRay.origin = centerPos + (checkDir * (radius + 0.1f));
-								fwdDownRay.origin.y = feetY + stepHeight + 0.1f;
-								fwdDownRay.direction = -axes.up;
-
-								float fwdCastDist = stepHeight * 1.5f;
-								auto fwdHit = limen::physics::rayCast(fwdDownRay, physicsBody, fwdCastDist, floors);
-
-								if ( fwdHit.contact.penetration > 0.0f && fwdHit.contact.penetration <= fwdCastDist ) {
-									float fwdDropDist = feetY - fwdHit.contact.point.y;
-
-									if ( fwdDropDist >= -0.25f && fwdDropDist <= 0.05f ) {
-										shouldSnapDown = false;
-									}
-								}
-							}
-
-							if ( shouldSnapDown ) {
-								float hSpeed = limen::vector::norm(pod::Vector3f{physicsBody.velocity.x, 0.0f, physicsBody.velocity.z});
-								if ( hSpeed < 1.0f ) hSpeed = currentSpeed;
-								physicsBody.velocity.y = -hSpeed * 1.5f;
-
-								if ( limen::vector::norm(target) > 0.0f ) {
-									physicsBody.velocity.x = target.x * currentSpeed;
-									physicsBody.velocity.z = target.z * currentSpeed;
-								}
-
-								metadata.floored = true;
-								physicsBody.activity.grounded = true;
-								snappedThisFrame = true;
-							}
-						}
-					}
-				}
-			}
-		}
+	// up a step in its way, down one under it, by its body's shape (limen::motor), the view eased over the rise or the drop
+	if ( !metadata.noclipped && physicsBody.object ) {
+		limen::motor::Walk walk;
+		pod::Vector3f way = target; way.y = 0.0f;
+		if ( metadata.walking && limen::vector::norm( way ) > 0.0f ) walk.way = limen::vector::normalize( way ) * ( currentSpeed * dt + 0.02f );
+		walk.stood = wasFloored;
+		walk.step = metadata.settings.stepHeight;
+		walk.ground = limen::physics::settings.groundedThreshold;
+		// (what it stands on as its body meets it: a player clip too, a ramp over a stair, Test Chamber 11's; not a trigger)
+		walk.mask = (uint32_t) physicsBody.collider.mask & ~(uint32_t) pod::Collider::CATEGORY_TRIGGER;
+		const auto step = limen::motor::walk( physicsBody, transform, walk );
+		if ( step.rose != 0.0f && this->hasComponent<limen::PlayerCameraBehavior::State>() ) this->getComponent<limen::PlayerCameraBehavior::State>().stairOffset -= step.rose;
+		if ( step.grounded ) metadata.floored = true;
 	}
 
 	// in the air, Portal's way (portal_gamemovement.cpp's AirMove): a fling is not undone by holding against it (along each axis it goes faster than

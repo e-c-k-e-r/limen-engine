@@ -112,14 +112,49 @@ namespace {
 	}
 }
 
+namespace {
+	// a polygon's plane (Newell's normal) and how its corners go round (+1 counter-clockwise from above, -1 clockwise)
+	void planeOf( const limen::stl::vector<pod::Vector3f>& corners, pod::Vector3f& normal, float& turn ) {
+		normal = {};
+		for ( size_t i = 0, n = corners.size(); i < n; ++i ) {
+			const auto& a = corners[i], & b = corners[( i + 1 ) % n];
+			normal.x += ( a.y - b.y ) * ( a.z + b.z ); normal.y += ( a.z - b.z ) * ( a.x + b.x ); normal.z += ( a.x - b.x ) * ( a.y + b.y );
+		}
+		turn = normal.y >= 0.0f ? 1.0f : -1.0f;
+	}
+}
 float limen::nav::Area::height( float x, float z ) const {
+	if ( corners.size() >= 3 ) {
+		pod::Vector3f n; float turn;
+		::planeOf( corners, n, turn );
+		if ( std::abs( n.y ) > 1.0e-6f ) return corners[0].y - ( n.x * ( x - corners[0].x ) + n.z * ( z - corners[0].z ) ) / n.y;
+		float sum = 0.0f; for ( const auto& c : corners ) sum += c.y; return sum / corners.size();
+	}
 	const float u = x1 > x0 ? std::clamp( ( x - x0 ) / ( x1 - x0 ), 0.0f, 1.0f ) : 0.0f, v = z1 > z0 ? std::clamp( ( z - z0 ) / ( z1 - z0 ), 0.0f, 1.0f ) : 0.0f;
 	return y[0] * ( 1 - u ) * ( 1 - v ) + y[1] * u * ( 1 - v ) + y[2] * ( 1 - u ) * v + y[3] * u * v;
 }
 bool limen::nav::Area::contains( float x, float z, float margin ) const {
-	return x >= x0 - margin && x <= x1 + margin && z >= z0 - margin && z <= z1 + margin;
+	if ( !( x >= x0 - margin && x <= x1 + margin && z >= z0 - margin && z <= z1 + margin ) ) return false;
+	if ( corners.size() < 3 ) return true;
+	// (on the inner side of each edge, or within the margin of it)
+	pod::Vector3f n; float turn;
+	::planeOf( corners, n, turn );
+	for ( size_t i = 0, count = corners.size(); i < count; ++i ) {
+		const auto& a = corners[i], & b = corners[( i + 1 ) % count];
+		const pod::Vector3f edge = { b.x - a.x, 0.0f, b.z - a.z }, to = { x - a.x, 0.0f, z - a.z };
+		const float length = std::sqrt( edge.x * edge.x + edge.z * edge.z );
+		if ( length < 1.0e-6f ) continue;
+		if ( -turn * cross2( edge, to ) / length < -margin ) return false;
+	}
+	return true;
 }
 pod::Vector3f limen::nav::Area::centre() const {
+	if ( corners.size() >= 3 ) {
+		pod::Vector3f sum = {};
+		for ( const auto& c : corners ) sum = sum + c;
+		sum = sum / (float) corners.size();
+		return { sum.x, height( sum.x, sum.z ), sum.z };
+	}
 	const float x = ( x0 + x1 ) * 0.5f, z = ( z0 + z1 ) * 0.5f;
 	return { x, height( x, z ), z };
 }
@@ -201,7 +236,18 @@ int32_t limen::nav::Mesh::nearest( const pod::Vector3f& at, float distance, pod:
 	int32_t best = -1; float bestDistance = distance;
 	auto look = [&]( uint32_t i ) {
 		const auto& a = areas[i];
-		const float x = std::clamp( at.x, a.x0, a.x1 ), z = std::clamp( at.z, a.z0, a.z1 );
+		float x = std::clamp( at.x, a.x0, a.x1 ), z = std::clamp( at.z, a.z0, a.z1 );
+		// (a polygon's: the point if it is in it, else the nearest of its edges')
+		if ( a.corners.size() >= 3 && !a.contains( at.x, at.z ) ) {
+			float best = std::numeric_limits<float>::max();
+			for ( size_t k = 0, count = a.corners.size(); k < count; ++k ) {
+				const auto& p = a.corners[k], & q = a.corners[( k + 1 ) % count];
+				const float ex = q.x - p.x, ez = q.z - p.z, ll = ex * ex + ez * ez;
+				const float t = ll > 0.0f ? std::clamp( ( ( at.x - p.x ) * ex + ( at.z - p.z ) * ez ) / ll, 0.0f, 1.0f ) : 0.0f;
+				const float cx = p.x + ex * t, cz = p.z + ez * t, d = ( cx - at.x ) * ( cx - at.x ) + ( cz - at.z ) * ( cz - at.z );
+				if ( d < best ) { best = d; x = cx; z = cz; }
+			}
+		} else if ( a.corners.size() >= 3 ) { x = at.x; z = at.z; }
 		const pod::Vector3f p = { x, a.height( x, z ), z };
 		const float d = lengthOf( p, at );
 		if ( d < bestDistance ) { bestDistance = d; best = (int32_t) i; if ( where ) *where = p; }
@@ -442,7 +488,7 @@ void limen::nav::Builder::finish( Mesh& out, const limen::stl::vector<pod::Vecto
 
 namespace {
 	constexpr uint32_t PACK_MAGIC = 0x564E4655; // "UFNV"
-	constexpr uint32_t PACK_VERSION = 1;
+	constexpr uint32_t PACK_VERSION = 2; // (2: an area's polygon; 1 read too)
 }
 
 limen::stl::vector<uint8_t> limen::nav::pack( const Mesh& mesh ) {
@@ -459,6 +505,8 @@ limen::stl::vector<uint8_t> limen::nav::pack( const Mesh& mesh ) {
 		out.u32( (uint32_t) area.place ); out.u32( area.flags );
 		out.u32( (uint32_t) area.links.size() );
 		for ( auto& link : area.links ) { out.u32( link.to ); for ( const auto* v : { &link.a, &link.b, &link.exit } ) { out.f32( v->x ); out.f32( v->y ); out.f32( v->z ); } out.u8( link.kind ); }
+		out.u32( (uint32_t) area.corners.size() );
+		for ( const auto& c : area.corners ) { out.f32( c.x ); out.f32( c.y ); out.f32( c.z ); }
 	}
 	return bytes;
 }
@@ -468,7 +516,8 @@ bool limen::nav::unpack( const uint8_t* data, size_t size, Mesh& out, limen::stl
 	limen::stl::reader in( data, size );
 	auto fail = [&]( const char* why ) { out = Mesh(); error = why; return false; };
 	if ( in.u32() != PACK_MAGIC ) return fail( "not a packed navigation mesh" );
-	if ( in.u32() != PACK_VERSION ) return fail( "a version of packed navigation mesh that is not read" );
+	const uint32_t version = in.u32();
+	if ( version != PACK_VERSION && version != 1 ) return fail( "a version of packed navigation mesh that is not read" );
 	const uint32_t places = in.u32();
 	if ( places > size ) return fail( "a packed navigation mesh that is cut short" );
 	for ( uint32_t i = 0; i < places && in.ok(); ++i ) {
@@ -489,6 +538,12 @@ bool limen::nav::unpack( const uint8_t* data, size_t size, Mesh& out, limen::stl
 		if ( !in.ok() || links > size ) return fail( "a packed navigation mesh that is cut short" );
 		area.links.resize( links );
 		for ( auto& link : area.links ) { link.to = in.u32(); link.a = vec(); link.b = vec(); link.exit = vec(); link.kind = in.u8(); }
+		if ( version >= 2 ) {
+			const uint32_t corners = in.u32();
+			if ( !in.ok() || corners > size ) return fail( "a packed navigation mesh that is cut short" );
+			area.corners.resize( corners );
+			for ( auto& c : area.corners ) c = vec();
+		}
 		if ( area.place >= (int32_t) out.places.size() ) return fail( "a packed navigation mesh with an area in a place that it does not have" );
 		out.areas.emplace_back( std::move( area ) );
 	}
