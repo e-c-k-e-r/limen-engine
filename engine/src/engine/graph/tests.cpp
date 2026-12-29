@@ -6,6 +6,8 @@
 #include <limen/engine/gi/static.h>
 #include <limen/engine/nav/nav.h>
 #include <limen/engine/animation/animator.h>
+#include <limen/engine/npc/behavior.h>
+#include <limen/utils/math/quaternion.h>
 #include <limen/engine/graph/visibility.h>
 #include <limen/engine/graph/residency.h>
 #include <limen/engine/graph/spawn.h>
@@ -389,6 +391,36 @@ TEST(GraphAnimation_GraphsThatPlayTheSameAnimationEachGoThroughItAtItsOwnTimeAnd
 	for ( int i = 0; i < 15; ++i ) { limen::animator::update( a.root, 1.0f / 60.0f ); limen::animator::update( b.root, 1.0f / 60.0f ); }
 	EXPECT_NEAR( limen::animator::of( a.root )->time, 0.25f, 1.0e-4f );
 	EXPECT_NEAR( limen::animator::of( b.root )->time, 0.25f, 1.0e-4f );
+})
+
+// a clip that moves what plays it (pod::Animation::motion): where it has gone at a time; an NPC that plays it once taken along as it faces
+TEST(GraphPlayers_AClipThatMovesWhatPlaysItTakesItsNpcAlong, {
+	Creature c;
+	auto& animation = c.holder.resources().animations["walk"];
+	animation.name = "walk"; animation.start = 0.0f; animation.end = 2.0f;
+	animation.motion = { { 0, 0, 0, 0 }, { 0, 0, 1, 0 }, { 0, 0, 4, 0 } }; // a metre along its +z in its first second, three in its next
+	auto& model = limen::graph::ownModel( c.root );
+	model.animations.emplace_back( "walk" );
+	pod::Vector4f at = {};
+	EXPECT_TRUE( limen::animator::motionOf( c.root, "walk", 0.5f, at ) ); EXPECT_NEAR( at.z, 0.5f, 1.0e-5f );
+	EXPECT_TRUE( limen::animator::motionOf( c.root, "walk", 1.5f, at ) ); EXPECT_NEAR( at.z, 2.5f, 1.0e-5f );
+	EXPECT_TRUE( limen::animator::motionOf( c.root, "walk", 9.0f, at ) ); EXPECT_NEAR( at.z, 4.0f, 1.0e-5f );
+	EXPECT_FALSE( limen::animator::motionOf( c.root, "zz_none", 0.5f, at ) );
+	// its NPC (the skinned node's entity) turned a quarter about up: the clip's +z is its +x
+	c.animator();
+	auto& m = c.body.getComponent<limen::NpcBehavior::State>();
+	m.move.motor = "none";
+	auto& transform = c.body.getComponent<pod::Transform<>>();
+	transform.orientation = limen::quaternion::axisAngle( pod::Vector3f{ 0, 1, 0 }, 1.5707963f );
+	const double was = limen::time::simulation::current;
+	limen::time::simulation::current = 500.0;
+	EXPECT_TRUE( limen::npc::play( c.body, "walk" ) );
+	limen::time::simulation::current = 501.0; limen::NpcBehavior::locomote( c.body, 1.0f );
+	EXPECT_NEAR( transform.position.x, 1.0f, 1.0e-4f ); EXPECT_NEAR( transform.position.z, 0.0f, 1.0e-4f );
+	limen::time::simulation::current = 503.0; limen::NpcBehavior::locomote( c.body, 2.0f );
+	EXPECT_NEAR( transform.position.x, 4.0f, 1.0e-4f );
+	EXPECT_TRUE( m.run.carried.clip.empty() ); // (done)
+	limen::time::simulation::current = was;
 })
 
 TEST(GraphPlayers_AnAnimationPlaysOnTheNodesOfItsSkinAndLoops, {

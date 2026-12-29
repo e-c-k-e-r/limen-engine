@@ -51,8 +51,8 @@ namespace limen {
 
 		// the scene has a mesh; the first one loaded wins
 		bool LIMEN_API available();
-		// false without a mesh or an area at either end
-		bool LIMEN_API route( const pod::Vector3f& from, const pod::Vector3f& to, limen::nav::Path& path );
+		// false without a mesh or an area at either end; the way kept `radius` m off the ends of the edges it crosses (a body's: 0, the mesh's own)
+		bool LIMEN_API route( const pod::Vector3f& from, const pod::Vector3f& to, limen::nav::Path& path, float radius = 0.0f );
 		// room name of the area under a point, "" for none
 		limen::stl::string LIMEN_API placeAt( const pod::Vector3f& at );
 		// a house's bed or chair, and the yaw to face

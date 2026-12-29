@@ -340,6 +340,24 @@ limen::stl::string ext::valve::itemModel( const limen::stl::string& classname ) 
 	return script ? limen::string::lowercase( limen::string::replace( limen::string::trim( script->get( "playermodel" ) ), "\\", "/" ) ) : limen::stl::string();
 }
 
+limen::stl::unordered_map<limen::stl::string, limen::stl::string> ext::valve::weaponActivities( const limen::stl::string& classname ) {
+	// for each of idle, idle angry, walk, run, attack; none: its holder's own
+	struct Instead { const char* weapon; const char* idle; const char* angry; const char* walk; const char* run; const char* attack; };
+	static const Instead INSTEAD[] = {
+		{ "weapon_pistol", "ACT_IDLE_PISTOL", "ACT_IDLE_ANGRY_PISTOL", "ACT_WALK_PISTOL", "ACT_RUN_PISTOL", "ACT_RANGE_ATTACK_PISTOL" },
+		{ "weapon_smg1", "ACT_IDLE_SMG1", "ACT_IDLE_ANGRY_SMG1", "ACT_WALK_RIFLE", "ACT_RUN_RIFLE", "ACT_RANGE_ATTACK_SMG1" },
+		{ "weapon_ar2", "ACT_IDLE_SMG1", "ACT_IDLE_ANGRY_SMG1", "ACT_WALK_RIFLE", "ACT_RUN_RIFLE", "ACT_RANGE_ATTACK_AR2" },
+		{ "weapon_shotgun", "ACT_IDLE_SMG1", "ACT_IDLE_ANGRY_SHOTGUN", "ACT_WALK_RIFLE", "ACT_RUN_RIFLE", "ACT_RANGE_ATTACK_SHOTGUN" },
+		{ "weapon_stunstick", nullptr, "ACT_IDLE_ANGRY_MELEE", nullptr, nullptr, "ACT_MELEE_ATTACK_SWING" }, // (a club: its holder fights from as near as it swings)
+	};
+	limen::stl::unordered_map<limen::stl::string, limen::stl::string> out;
+	for ( const auto& t : INSTEAD ) {
+		if ( classname != t.weapon ) continue;
+		const std::pair<const char*, const char*> pairs[] = { { "ACT_IDLE", t.idle }, { "ACT_IDLE_ANGRY", t.angry }, { "ACT_WALK", t.walk }, { "ACT_RUN", t.run }, { "ACT_RANGE_ATTACK1", t.attack } };
+		for ( const auto& [ own, instead ] : pairs ) if ( instead ) out[own] = instead;
+	}
+	return out;
+}
 void ext::valve::describeItem( Builder& b, const limen::stl::string& classname ) {
 	b.behavior( "ItemBehavior" );
 	b.set( "item.touch", true );
@@ -367,6 +385,7 @@ void ext::valve::describeItem( Builder& b, const limen::stl::string& classname )
 	const auto* script = ::scriptOf( classname );
 	if ( !script ) LIMEN_MSG_WARNING( "{}: no script (scripts/{}.txt): its numbers are Half-Life 2's own", classname, classname );
 	b.behavior( "WeaponBehavior" );
+	if ( const auto instead = ext::valve::weaponActivities( classname ); !instead.empty() ) b.set( "weapon.activities", instead );
 	const auto printed = script ? ext::valve::localized( script->get( "printname" ) ) : limen::stl::string();
 	b.set( "item.name", printed.empty() ? ::nameOf( classname ) : printed );
 	b.set( "item.kind", classname );

@@ -73,6 +73,9 @@ namespace pod {
 		bool local = false; // an additive one's turns after what is, in each joint's own space (Source's STUDIO_POST: its aim layers)
 		limen::stl::vector<float> weights; // how much of it each joint takes, by node (Source's weight lists: an arms' layer leaves the legs); none: wholly
 		limen::stl::vector<pod::clip::Layer> layers; // what plays along with it
+		// where it moves what plays it, from its start, at even steps over its start to its end: x, y, z in its model's space, w its turn about
+		// its up (radians); none: in place (a cut scene's walk, a scripted sequence's: its holder taken along, the root's own move left out)
+		limen::stl::vector<pod::Vector4f> motion;
 	};
 	//
 	// name and place come from its description: limen::graph::nameOf, localOf, placeOf; its entity from the instance: limen::graph::entityOf

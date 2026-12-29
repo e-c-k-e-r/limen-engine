@@ -137,6 +137,8 @@ namespace limen {
 		bool LIMEN_API followOn( limen::Object& root, int32_t skin, const limen::stl::string& then );
 		// seconds a clip of it lasts, 0 none such
 		float LIMEN_API length( limen::Object& root, const limen::stl::string& clip );
+		// where a clip has moved what plays it `time` seconds in (pod::Animation::motion: x, y, z in its model's space, w its turn); false: it moves none
+		bool LIMEN_API motionOf( limen::Object& root, const limen::stl::string& clip, float time, pod::Vector4f& at );
 		// a parameter its clips' grids are weighed by (Source's pose parameters), posing them so from its next pass; unset: 0
 		void LIMEN_API setParameter( limen::Object& root, const limen::stl::string& name, float value );
 		float LIMEN_API parameter( limen::Object& root, const limen::stl::string& name );

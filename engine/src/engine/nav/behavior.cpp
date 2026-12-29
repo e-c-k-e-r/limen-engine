@@ -15,6 +15,7 @@
 #include <limen/utils/string/base64.h>
 #include <limen/utils/init/init.h>
 #include <limen/engine/property/entity.h>
+#include <limen/engine/io/io.h>
 #include "agent/behavior.h"
 #include "../mover/behavior.h"
 
@@ -80,10 +81,10 @@ namespace {
 		LIMEN_MSG_INFO( "Nav: {}: {} areas, {} links, {} places", metadata.loaded, metadata.mesh.areas.size(), metadata.mesh.links(), metadata.mesh.places.size() );
 		return true;
 	}
-	bool inWorld( const limen::NavBehavior::State& metadata, const pod::Vector3f& from, const pod::Vector3f& to, limen::nav::Path& path ) {
+	bool inWorld( const limen::NavBehavior::State& metadata, const pod::Vector3f& from, const pod::Vector3f& to, limen::nav::Path& path, float radius = 0.0f ) {
 		if ( metadata.mesh.areas.empty() ) return false;
 		const pod::Vector3f origin = originOf( metadata );
-		limen::nav::Query query; query.radius = metadata.settings.radius; query.snap = metadata.settings.snap;
+		limen::nav::Query query; query.radius = radius > 0.0f ? radius : metadata.settings.radius; query.snap = metadata.settings.snap;
 		path = limen::nav::find( metadata.mesh, from - origin, to - origin, query );
 		for ( auto& step : path.steps ) step.at = step.at + origin;
 		return !path.steps.empty();
@@ -108,6 +109,19 @@ namespace {
 	// agent-openable Movers are passed through
 	bool isDoor( const pod::PhysicsBody* body ) {
 		return body && body->object && body->object->hasComponent<limen::MoverBehavior::State>() && body->object->getComponent<limen::MoverBehavior::State>().npcs;
+	}
+	// the doors walkers open, found again every 3 s (not every look)
+	const limen::stl::vector<limen::Entity*>& doors( double now ) {
+		static limen::stl::vector<limen::Entity*> list; static double found = -1.0e9; static void* scene = NULL;
+		void* current = &limen::scene::current();
+		if ( now - found < 3.0 && scene == current ) return list;
+		found = now; scene = current; list.clear();
+		for ( auto* entity : limen::scene::current().getGraph() ) {
+			if ( !entity->hasComponent<limen::MoverBehavior::State>() || !entity->hasComponent<pod::Transform<>>() ) continue;
+			if ( !entity->getComponent<limen::MoverBehavior::State>().npcs ) continue;
+			list.emplace_back( entity );
+		}
+		return list;
 	}
 	bool rayHits( const pod::Vector3f& at, const pod::Vector3f& direction, float distance ) {
 		const auto hit = limen::physics::rayCast( pod::Ray{ at, direction }, limen::physics::getWorld(), NULL, distance, pod::Collider::CATEGORY_STATIC );
@@ -366,9 +380,9 @@ bool limen::NavBehavior::available() {
 	auto* metadata = first();
 	return metadata && !metadata->mesh.areas.empty();
 }
-bool limen::NavBehavior::route( const pod::Vector3f& from, const pod::Vector3f& to, limen::nav::Path& path ) {
+bool limen::NavBehavior::route( const pod::Vector3f& from, const pod::Vector3f& to, limen::nav::Path& path, float radius ) {
 	auto* metadata = first();
-	return metadata && inWorld( *metadata, from, to, path );
+	return metadata && inWorld( *metadata, from, to, path, radius );
 }
 limen::stl::string limen::NavBehavior::placeAt( const pod::Vector3f& at ) {
 	auto* metadata = first();
@@ -430,4 +444,20 @@ bool limen::NavBehavior::floorAt( const pod::Vector3f& at, float above, float be
 	if ( id < 0 ) return false;
 	y = metadata->mesh.areas[id].height( local.x, local.z ) + originOf( *metadata ).y;
 	return true;
+}
+
+void limen::nav::openDoors( limen::Entity& opener, const pod::Vector3f& at, float range, float cooldown, limen::stl::unordered_map<size_t, double>& opened ) {
+	if ( range <= 0.0f || limen::scene::scenes.empty() ) return;
+	const double now = limen::physics::time::current;
+	for ( auto* door : ::doors( now ) ) {
+		const pod::Vector3f d = limen::transform::flatten( door->getComponent<pod::Transform<>>() ).position - at;
+		if ( d.x * d.x + d.z * d.z > range * range || std::abs( d.y ) > 3.0f ) continue;
+		auto& when = opened[door->uid()];
+		if ( when > 0.0 && now - when < cooldown ) continue;
+		when = now;
+		limen::io::Message message;
+		message.input = "Open";
+		message.caller = message.activator = opener.uid();
+		limen::io::input( *door, message );
+	}
 }

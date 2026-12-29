@@ -70,13 +70,18 @@ limen::npc::Relation limen::npc::regard( limen::Object& self, limen::Object& oth
 	const auto kind = other.hasComponent<limen::ActorBehavior::State>() ? other.getComponent<limen::ActorBehavior::State>().kind : limen::stl::string();
 	// its own word: one by name first, then the player, then a faction or a class
 	if ( self.hasComponent<limen::NpcBehavior::State>() ) {
-		const auto& relations = self.getComponent<limen::NpcBehavior::State>().relations;
+		const auto& m = self.getComponent<limen::NpcBehavior::State>();
+		const auto& relations = m.relations;
 		if ( !relations.empty() ) {
 			const bool isPlayer = !limen::scene::scenes.empty() && (limen::Entity*) &limen::scene::current().getPlayer() == (limen::Entity*) &other;
 			const auto name = other.name(), id = limen::io::attached( other ) ? limen::io::idOf( other ) : limen::stl::string();
 			const limen::NpcBehavior::Regard* byName = nullptr, *byPlayer = nullptr, *byFaction = nullptr;
+			auto* io = limen::io::stateOf( self );
 			for ( const auto& r : relations ) {
 				if ( r.who.empty() ) continue;
+				// (one that holds while a quest bit is set, or until it is hurt by them)
+				if ( !r.quest.empty() && ( !io || limen::io::quest( *io, r.quest ) == 0 ) ) continue;
+				if ( r.provoked >= 0.0f && m.run.hurtBy == other.uid() && m.run.hurt >= 0.0 && limen::time::simulation::current - m.run.hurt <= r.provoked ) continue;
 				if ( r.who == name || r.who == id ) byName = &r;
 				else if ( isPlayer && ( r.who == "!player" || r.who == "player" ) ) byPlayer = &r;
 				else if ( ( !theirs.empty() && r.who == theirs ) || ( !kind.empty() && r.who == kind ) ) byFaction = &r;

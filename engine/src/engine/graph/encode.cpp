@@ -44,6 +44,7 @@ namespace {
 		out.channels.reserve( animation.channels.size() );
 		for ( auto& channel : animation.channels ) out.channels.emplace_back( Manifest::Animation::Channel{ channel.path, channel.node, channel.sampler } );
 		out.grid = animation.grid; out.additive = animation.additive; out.local = animation.local; out.weights = animation.weights; out.layers = animation.layers;
+		out.motion = animation.motion;
 		return out;
 	}
 	Manifest::Skin encode( const pod::Skin& skin, limen::stl::vector<uint8_t>& outBuffer, const limen::stl::string& binFilename ) {

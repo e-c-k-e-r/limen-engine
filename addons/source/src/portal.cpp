@@ -172,7 +172,7 @@ bool ext::valve::portal::describeClass( limen::graph::ImportContext& import, con
 		b.set( "topple.clicks", true );
 		b.set( "patrol.idle", limen::stl::string( "ahead" ) );
 		limen::stl::unordered_map<limen::stl::string, limen::NpcBehavior::Line> lines;
-		const auto line = [&]( const char* event, const char* sound, float quiet ) { lines[event] = limen::NpcBehavior::Line{ FMT_FORMAT( "script:NPC_FloorTurret.{}", sound ), quiet }; };
+		const auto line = [&]( const char* event, const char* sound, float quiet ) { limen::NpcBehavior::Line said; said.sounds = { FMT_FORMAT( "script:NPC_FloorTurret.{}", sound ) }; said.quiet = quiet; lines[event] = said; };
 		line( "search", "TalkSearch", 1.75f ); line( "autosearch", "TalkAutosearch", 1.75f ); line( "deploy", "TalkDeploy", 1.75f ); line( "active", "TalkActive", 2.5f );
 		line( "retire", "TalkRetire", 3.5f ); line( "tipped", "TalkTipped", 1.15f ); line( "disabled", "TalkDisabled", 0.0f ); line( "pickup", "TalkPickup", 2.25f );
 		b.set( "npc.lines", lines );

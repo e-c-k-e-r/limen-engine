@@ -1029,6 +1029,7 @@ void limen::physics::setColliderCategory( pod::PhysicsBody& body, const limen::s
 	if ( c == "INTERACTABLE" ) return limen::physics::setColliderCategory( body, pod::Collider::CATEGORY_INTERACTABLE );
 	if ( c == "CHARACTER" ) return limen::physics::setColliderCategory( body, pod::Collider::CATEGORY_CHARACTER );
 	if ( c == "CLIP" ) return limen::physics::setColliderCategory( body, pod::Collider::CATEGORY_CLIP );
+	if ( c == "LOOT" ) return limen::physics::setColliderCategory( body, pod::Collider::CATEGORY_LOOT );
 	if ( c == "GRATE" ) return limen::physics::setColliderCategory( body, pod::Collider::CATEGORY_GRATE );
 	if ( c == "ALL" ) return limen::physics::setColliderCategory( body, pod::Collider::CATEGORY_ALL );
 }

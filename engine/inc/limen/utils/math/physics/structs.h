@@ -343,7 +343,7 @@ namespace pod {
 			CATEGORY_PROJECTILE		= 1 << 5,
 			CATEGORY_INTERACTABLE	= 1 << 6,
 			CATEGORY_RAGDOLL		= 1 << 7,
-			CATEGORY_LOOT			= 1 << 8, // what is searched but in no one's way (a dead body that holds things): no mask collides with it, a ray meets it
+			CATEGORY_LOOT			= 1 << 8, // what is in no one's way but a ray meets (a dead body that holds things, searched; a swarm of bugs, shot): no mask collides with it
 			CATEGORY_CLIP			= 1 << 9, // what only characters meet (Source's player and NPC clip brushes): nothing else, nor a ray, a shot, a portal
 			CATEGORY_GRATE			= 1 << 10, // what is solid to what is solid but lets shots, sight and a portal's shot through (Source's grates: its invisible fills over gaps)
 			CATEGORY_CHARACTER		= CATEGORY_PLAYER | CATEGORY_NPC,

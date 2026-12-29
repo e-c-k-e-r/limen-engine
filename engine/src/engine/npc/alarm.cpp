@@ -30,14 +30,13 @@ namespace {
 		}
 		return best;
 	}
-	// what it says as its alertness changes (Dark's camera: back to 0, to 1 from 0, to 2 or 3 from under), its signal at 3
+	// its signal as its alertness comes to 3
 	void observe( limen::Object& self ) {
 		auto& a = this->getComponent<State>();
 		const auto& m = this->getComponent<Npc>();
 		if ( m.run.alert == a.run.alert ) return;
 		const uint8_t was = a.run.alert, is = m.run.alert;
 		a.run.alert = is;
-		if ( is < a.levels.size() && ( is == 0 || is > was ) ) common::say( self, a.levels[is] );
 		if ( a.signals && is >= 3 && was < 3 ) limen::io::signal( self, true );
 	}
 
@@ -105,7 +104,6 @@ const limen::property::Table& limen::AlarmBehavior::State::properties() {
 		LIMEN_PROPERTY( sounds.lost, "alarm.sounds.lost", "as it stops following one" ),
 		LIMEN_PROPERTY( sounds.angry, "alarm.sounds.angry", "its alarm" ),
 		LIMEN_PROPERTY( sounds.click, "alarm.sounds.click", "its alarm's clicks" ),
-		LIMEN_PROPERTY( levels, "alarm.levels", "what it says as its alertness comes to 0, 1, 2, 3" ),
 		LIMEN_PROPERTY( signals, "alarm.signals", "its alertness come to 3, it signals (TurnOn along its links)" ),
 	} );
 	return table;

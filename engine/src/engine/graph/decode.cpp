@@ -122,6 +122,7 @@ namespace {
 		animation.start = stored.start;
 		animation.end = stored.end;
 		animation.grid = stored.grid; animation.additive = stored.additive; animation.local = stored.local; animation.weights = stored.weights; animation.layers = stored.layers;
+		animation.motion = stored.motion;
 
 		limen::stl::string binPath = "";
 		if ( !stored.buffer.empty() ) {

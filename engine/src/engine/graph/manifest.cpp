@@ -248,6 +248,7 @@ const limen::property::Table& limen::graph::Manifest::Animation::properties() {
 		LIMEN_PROPERTY( local, "local", "an additive one's turns in each joint's own space, after its pose" ),
 		LIMEN_PROPERTY( weights, "weights", "how much of it each joint takes, by node; none: wholly" ),
 		LIMEN_PROPERTY( layers, "layers", "what plays along with it" ),
+		LIMEN_PROPERTY( motion, "motion", "where it moves what plays it, at even steps from its start: x, y, z, its turn; none: in place" ),
 	} );
 	return table;
 }

@@ -57,6 +57,7 @@ namespace limen {
 			limen::stl::string name;
 			int32_t value = 1; // what TurnOn sets it to
 			bool use = false; // a use sets it
+			int32_t initial = -1; // what it is set to as its scene starts (Source's env_global's initial state); less than 0 left
 
 			static const limen::property::Table& properties();
 			void pack( limen::Object&, limen::record::Writer& );

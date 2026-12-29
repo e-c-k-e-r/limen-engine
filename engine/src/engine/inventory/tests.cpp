@@ -6,6 +6,9 @@
 #include <limen/engine/io/io.h>
 #include <limen/engine/damage/damage.h>
 #include <limen/engine/inventory/weapon.h>
+#include <limen/engine/npc/npc.h>
+#include <limen/engine/npc/behavior.h>
+#include <limen/utils/time/time.h>
 #include <limen/engine/object/object.h>
 #include <limen/engine/instantiator/instantiator.h>
 #include <limen/ext/json/json.h>
@@ -324,4 +327,86 @@ TEST(Inventory_AnotherAmmoIsSwitchedToAndItsRoundsGoBack, {
 	EXPECT_TRUE( limen::weapon::switchAmmo( gun ) ); // (back to its own)
 	EXPECT_EQ( limen::weapon::ammoKind( gun ), limen::stl::string( "StdClip" ) );
 	EXPECT_EQ( limen::inventory::count( player, "APClip" ), (uint32_t) 4 );
+})
+
+// an NPC plays what the weapon in its hand has it play in place of its own activities (Source's acttables), its own where it has no clips of
+// those; one whose attack has a `close` takes in hand the weapon that reaches least for one nearer, the one that reaches furthest for one further
+// (System Shock 2's monkeys: a claw within 10 ft, a blast beyond)
+TEST(Inventory_AnNpcPlaysAsItsWeaponHasItAndHoldsTheOneForHowFarItsEnemyIs, {
+	Bench b( 0x1A70000B );
+	auto& npc = b.holder( "npc", R"("takes": false)" );
+	auto& blast = b.make( "blast", R"("item": { "slot": 2 }, "weapon": { "primary": { "kind": "hitscan", "range": 0, "rate": 1 }, "activities": { "attack": "shoot" }, "deploy": 0 })", { "ItemBehavior", "WeaponBehavior" } );
+	auto& claw = b.make( "claw", R"("item": { "slot": 1 }, "weapon": { "primary": { "kind": "melee", "range": 2, "rate": 1 }, "activities": { "attack": "swing" }, "deploy": 0 })", { "ItemBehavior", "WeaponBehavior" } );
+	limen::inventory::give( npc, blast );
+	limen::inventory::give( npc, claw );
+	EXPECT_TRUE( limen::inventory::held( npc ) == &blast );
+	auto& m = npc.getComponent<limen::NpcBehavior::State>();
+	m.activities = { { "attack", { "zz_attack" } }, { "swing", { "zz_swing" } } };
+	// (its blast's "shoot": none of its clips, so its own)
+	EXPECT_EQ( limen::npc::activityOf( npc, "attack" ), limen::stl::string( "attack" ) );
+	EXPECT_EQ( limen::npc::clipFor( npc, "attack" ), limen::stl::string( "zz_attack" ) );
+	limen::inventory::select( npc, limen::inventory::heldIndex( npc ) == 0 ? 1 : 0 );
+	EXPECT_TRUE( limen::inventory::held( npc ) == &claw );
+	EXPECT_EQ( limen::npc::activityOf( npc, "attack" ), limen::stl::string( "swing" ) );
+	EXPECT_EQ( limen::npc::clipFor( npc, "attack" ), limen::stl::string( "zz_swing" ) );
+
+	// its enemy in sight at 2 m: its claw; at 10 m its blast; back within its close and a half: its claw again
+	limen::Object enemy;
+	enemy.setUid();
+	m.move.motor = "path";
+	m.sight.cones.clear();
+	m.run.enemy = enemy.uid();
+	limen::NpcBehavior::Known known; known.uid = enemy.uid(); known.level = 3; known.visible = true; known.seen = 0.0;
+	auto& attack = npc.getComponent<limen::AttackBehavior::State>();
+	attack.close = 3.0f;
+	const auto fight = [&]( float x ) {
+		known.at = { x, 0, 0 };
+		m.run.known = { known };
+		const auto* shoot = limen::npc::taskOf( "attack:shoot" );
+		if ( shoot ) ( *shoot )( npc, limen::npc::Task{ "attack:shoot" }, true, 0.0f );
+		return limen::inventory::held( npc );
+	};
+	limen::inventory::select( npc, 0 );
+	EXPECT_TRUE( fight( 2.0f ) == &claw );
+	EXPECT_TRUE( fight( 10.0f ) == &blast );
+	EXPECT_TRUE( fight( 3.2f ) == &blast ); // (from afar: not yet within it)
+	EXPECT_TRUE( fight( 2.9f ) == &claw );
+	EXPECT_TRUE( fight( 3.2f ) == &claw ); // (near: within its close and a half metre still)
+	limen::npc::trigger( npc, false );
+	m.run.known.clear(); m.run.enemy = 0;
+})
+
+// one that withdraws (attack.withdraw: System Shock 2's swarms) draws back a beat after it strikes, to a place so far from its enemy, then goes in
+// again once it is there or its while is up
+TEST(Inventory_AnNpcThatWithdrawsDrawsBackAfterItStrikes, {
+	Bench b( 0x1A70000C );
+	const double was = limen::time::simulation::current;
+	limen::time::simulation::current = 500.0;
+	auto& npc = b.holder( "npc", R"("takes": false)" );
+	auto& sting = b.make( "sting", R"("item": { "slot": 1 }, "weapon": { "primary": { "kind": "melee", "range": 2, "rate": 1 }, "deploy": 0 })", { "ItemBehavior", "WeaponBehavior" } );
+	limen::inventory::give( npc, sting );
+	limen::Object enemy;
+	enemy.setUid();
+	auto& m = npc.getComponent<limen::NpcBehavior::State>();
+	m.move.motor = "path";
+	m.sight.cones.clear();
+	m.run.enemy = enemy.uid();
+	limen::NpcBehavior::Known known; known.uid = enemy.uid(); known.level = 3; known.visible = true; known.seen = 0.0; known.at = { 0.5f, 0, 0 };
+	m.run.known = { known };
+	auto& attack = npc.getComponent<limen::AttackBehavior::State>();
+	attack.withdraw = 3.0f;
+	const auto* shoot = limen::npc::taskOf( "attack:shoot" );
+	EXPECT_TRUE( shoot != nullptr );
+	if ( !shoot ) return;
+	( *shoot )( npc, limen::npc::Task{ "attack:shoot" }, true, 0.0f );
+	EXPECT_NEAR( attack.run.struck, 500.0, 1.0e-6 ); // (it struck)
+	limen::time::simulation::current = 500.3;
+	( *shoot )( npc, limen::npc::Task{ "attack:shoot" }, false, 0.3f );
+	EXPECT_TRUE( attack.run.struck < 0.0 );
+	EXPECT_GT( attack.run.withdrawn, 500.3 );
+	EXPECT_NEAR( limen::vector::norm( pod::Vector3f{ attack.run.back.x - 0.5f, 0.0f, attack.run.back.z } ), 3.0f, 1.0e-4f );
+	EXPECT_TRUE( limen::npc::going( npc ) == limen::npc::Going::GOING ); // (on its way back)
+	limen::npc::trigger( npc, false );
+	m.run.known.clear(); m.run.enemy = 0;
+	limen::time::simulation::current = was;
 })

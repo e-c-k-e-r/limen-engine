@@ -85,6 +85,7 @@ namespace limen {
 				limen::stl::vector<Sampler> samplers;
 				limen::stl::vector<Channel> channels;
 				pod::clip::Grid grid; bool additive = false, local = false; limen::stl::vector<float> weights; limen::stl::vector<pod::clip::Layer> layers; // as pod::Animation's
+				limen::stl::vector<pod::Vector4f> motion; // as pod::Animation's
 				static const limen::property::Table& properties();
 			};
 			struct LIMEN_API Skin {

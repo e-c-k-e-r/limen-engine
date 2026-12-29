@@ -774,6 +774,7 @@ const limen::property::Table& limen::WeaponBehavior::State::properties() {
 		LIMEN_PROPERTY( reloadStart, "weapon.reloadStart", "one that loads a round at a time: seconds before its first round" ).min( 0 ),
 		LIMEN_PROPERTY( reloadEnd, "weapon.reloadEnd", "one that loads a round at a time: seconds after its last" ).min( 0 ),
 		LIMEN_PROPERTY( deploy, "weapon.deploy", "seconds from being taken in hand until it fires" ).min( 0 ),
+		LIMEN_PROPERTY( activities, "weapon.activities", "what its holder (an NPC) plays in place of its own activities while it holds it, by them" ),
 		LIMEN_PROPERTY( sounds.empty, "weapon.sounds.empty", "its trigger pulled with nothing to fire" ).file(),
 		LIMEN_PROPERTY( sounds.reload, "weapon.sounds.reload", "reloading" ).file(),
 		LIMEN_PROPERTY( sounds.deploy, "weapon.sounds.deploy", "taken in hand" ).file(),

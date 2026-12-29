@@ -1,9 +1,11 @@
 #include <limen/engine/npc/behavior.h>
+#include <limen/engine/animation/animator.h>
 #include <limen/engine/motor/motor.h>
 #include <limen/utils/math/physics.h>
 #include <limen/utils/math/physics/common.h>
 #include <limen/utils/math/physics/narrowphase/ray.h>
 #include <limen/utils/math/transform.h>
+#include <limen/utils/math/quaternion.h>
 #include <limen/utils/time/time.h>
 #include "../nav/behavior.h"
 
@@ -34,9 +36,14 @@ namespace {
 		go.planned = ::now();
 		limen::nav::Path path;
 		if ( limen::NavBehavior::available() ) {
-			if ( !limen::NavBehavior::route( ::placeOf( self ), go.goal, path ) || path.steps.empty() ) return false;
+			// (a body kept its width and a little off the corners it goes by: a game's own cells, Dark's, reach the walls)
+			const auto* body = m.move.motor == "path" ? nullptr : ::simulated( self );
+			// (a flyer's way is the floor's under it; where the floor goes nowhere near, it flies straight there: over a chasm)
+			const bool way = limen::NavBehavior::route( ::placeOf( self ) - pod::Vector3f{ 0, m.move.above + m.move.feet, 0 }, go.goal, path, body ? impl::radiusOf( *body ) + 0.05f : 0.0f ) && !path.steps.empty();
 			// (as near as the navigation goes: near enough where it ends within a step of the goal)
-			if ( !path.complete && ::across( path.steps.back().at - go.goal ) > go.within + m.move.arrive ) return false;
+			const bool near = way && ( path.complete || ::across( path.steps.back().at - go.goal ) <= go.within + m.move.arrive );
+			if ( !near && m.move.above <= 0.0f ) return false;
+			if ( !near ) path = {};
 		}
 		if ( path.steps.empty() || ::across( path.steps.back().at - go.goal ) > 0.05f ) path.steps.emplace_back( limen::nav::Step{ go.goal } );
 		go.path = std::move( path );
@@ -128,13 +135,32 @@ limen::npc::Going limen::npc::going( limen::Object& npc ) { return npc.hasCompon
 void limen::NpcBehavior::locomote( limen::Object& self, float dt ) {
 	auto& m = self.getComponent<State>();
 	auto& go = m.run.move;
-	// (one that goes nowhere, or was never sent anywhere: nothing of it)
-	if ( m.move.motor == "none" || ( go.status == Going::STILL && go.playing.empty() ) ) return;
+	if ( m.frozen ) return; // (held where it is)
 	auto& transform = self.getComponent<pod::Transform<>>();
+	// a clip it plays that moves it (a scene's walk): as far as the clip has moved since the last, in its own way, turned as it turns
+	pod::Vector3f carried = {};
+	if ( auto& clip = m.run.carried; !clip.clip.empty() ) {
+		const float t = (float) ( ::now() - clip.since );
+		pod::Vector4f at = {};
+		auto* root = limen::npc::animatorOf( self );
+		if ( m.run.dead || !root || !limen::animator::motionOf( *root, clip.clip, t, at ) ) clip = {};
+		else {
+			const pod::Vector4f by = at - clip.at;
+			clip.at = at;
+			carried = limen::quaternion::rotate( limen::transform::flatten( transform ).orientation, pod::Vector3f{ by.x, by.y, by.z } );
+			if ( by.w != 0.0f ) transform.orientation = limen::quaternion::multiply( limen::quaternion::axisAngle( pod::Vector3f{ 0, 1, 0 }, by.w ), transform.orientation );
+			if ( t >= clip.length ) clip = {};
+		}
+	}
+	// (one that goes nowhere, or was never sent anywhere: nothing of it)
+	if ( m.move.motor == "none" ) { transform.position += carried; return; }
+	if ( go.status == Going::STILL && go.playing.empty() && m.move.above <= 0.0f && m.run.carried.clip.empty() && carried == pod::Vector3f{} ) return;
 	auto* body = m.move.motor == "path" ? nullptr : ::simulated( self );
 	const auto here = ::placeOf( self );
 	pod::Vector3f wish = {};
 	float speed = 0.0f, left = 0.0f;
+	// the doors in its way, looked for four times a second as it goes (each told again no sooner than the nav agents' 5 s)
+	if ( go.status == Going::GOING && m.move.doors > 0.0f && ::now() - go.doorsLooked >= 0.25 ) { go.doorsLooked = ::now(); limen::nav::openDoors( self, here, m.move.doors, 5.0f, go.opened ); }
 	if ( go.status == Going::GOING ) {
 		// past the steps it has reached; the last one within its `within`
 		while ( go.next < go.path.steps.size() ) {
@@ -171,7 +197,7 @@ void limen::NpcBehavior::locomote( limen::Object& self, float dt ) {
 		v += size > most && size > 0.0f ? change * ( most / size ) : change;
 		body->velocity = v;
 		limen::motor::Walk walk;
-		walk.way = speed > 0.0f ? wish * ( speed * dt + 0.02f ) : pod::Vector3f{};
+		walk.way = ( speed > 0.0f ? wish * ( speed * dt + 0.02f ) : pod::Vector3f{} ) + pod::Vector3f{ carried.x, 0.0f, carried.z };
 		walk.stood = go.stood;
 		walk.step = m.move.step;
 		walk.ground = limen::physics::settings.groundedThreshold;
@@ -183,8 +209,24 @@ void limen::NpcBehavior::locomote( limen::Object& self, float dt ) {
 	} else if ( speed > 0.0f && dt > 0.0f ) {
 		auto at = here + wish * std::min( speed * dt, left );
 		float y = 0.0f;
-		if ( ::floorUnder( self, at, y ) ) at.y = y;
+		// (a flyer flies at its goal on its last leg, rising or sinking to it: Dark's go straight at their target, AI_MoveZOffset is how high
+		// they cruise; else it keeps its height over the floor)
+		if ( m.move.above > 0.0f && go.next + 1 == go.path.steps.size() ) at.y = here.y + std::clamp( go.goal.y - here.y, -speed * dt, speed * dt );
+		else if ( ::floorUnder( self, at - pod::Vector3f{ 0, m.move.above + m.move.feet, 0 }, y ) ) at.y = y + m.move.above + m.move.feet;
 		transform.position += at - here; // (its own place moved as its world one is: one under a parent moves by as much)
+	} else if ( carried != pod::Vector3f{} ) {
+		// (carried by its clip: over the floor as it goes, a flyer as high as it keeps)
+		auto at = here + carried;
+		float y = 0.0f;
+		if ( ::floorUnder( self, at - pod::Vector3f{ 0, m.move.above + m.move.feet, 0 }, y ) ) at.y = y + m.move.above + m.move.feet;
+		transform.position += at - here;
+	} else if ( m.move.above > 0.0f && dt > 0.0f ) {
+		// (a flyer standing keeps its height, rising to it at its walk: one let out of its egg)
+		float y = 0.0f;
+		if ( ::floorUnder( self, here - pod::Vector3f{ 0, m.move.above + m.move.feet, 0 }, y ) || ::floorUnder( self, here, y ) ) {
+			const float off = y + m.move.above + m.move.feet - here.y;
+			transform.position.y += std::clamp( off, -m.move.walk * dt, m.move.walk * dt );
+		}
 	}
 	// turned to where it goes, else to what it aims at (its bones reach only so far off its front)
 	if ( m.move.turn > 0.0f && dt > 0.0f ) {
@@ -193,11 +235,11 @@ void limen::NpcBehavior::locomote( limen::Object& self, float dt ) {
 		else if ( m.run.aiming == limen::npc::Aim::AT ) ::turnToward( self, m, m.run.aimAt - here, most );
 		else if ( m.run.aiming == limen::npc::Aim::ENEMY ) for ( const auto& k : m.run.known ) if ( k.uid == m.run.enemy ) ::turnToward( self, m, ( k.visible ? k.aim : k.at ) - here, most );
 	}
-	// its activity: going or standing, as it changes (what a task plays while it stands is its own)
+	// its activity: going or standing, as it changes, or as what it holds changes it (what a task plays while it stands is its own)
 	const bool wary = ( m.run.enemy || m.run.alert >= 2 ) && !limen::npc::clipFor( self, m.move.wary ).empty();
 	const auto& activity = speed > 0.0f ? ( go.running ? m.move.running : m.move.walking ) : wary ? m.move.wary : m.move.standing;
-	if ( activity != go.playing ) {
-		go.playing = activity;
+	if ( const auto playing = limen::npc::activityOf( self, activity ); playing != go.playing ) {
+		go.playing = playing;
 		if ( const auto* loop = limen::npc::taskOf( "loop" ) ) ( *loop )( self, limen::npc::Task{ "loop", activity }, true, 0.0f );
 	}
 }

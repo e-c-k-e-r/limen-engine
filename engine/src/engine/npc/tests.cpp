@@ -5,6 +5,9 @@
 #include <limen/engine/property/property.h>
 #include <limen/utils/time/time.h>
 #include <limen/utils/math/transform.h>
+#include <limen/utils/math/quaternion.h>
+#include <limen/engine/io/io.h>
+#include <limen/ext/json/json.h>
 #include <limen/utils/tests/tests.h>
 
 namespace {
@@ -149,7 +152,7 @@ TEST(Npc_ItsSettingsAreReadFromAFileAndWrittenBackAsTheyWereRead, {
 
 	// its lines and death are its own; an attack's fire is its attack's
 	limen::NpcBehavior::State said;
-	ext::json::Value lines; ext::json::decode( lines, limen::stl::string( R"({ "npc": { "lines": { "search": { "sound": "script:NPC_FloorTurret.TalkSearch", "quiet": 1.75 } }, "death": { "skin": 1 } } })" ) );
+	ext::json::Value lines; ext::json::decode( lines, limen::stl::string( R"({ "npc": { "lines": { "search": { "sounds": [ "script:NPC_FloorTurret.TalkSearch" ], "quiet": 1.75, "again": [ 2, 3 ] } }, "death": { "skin": 1 } } })" ) );
 	limen::description::read( lines, said );
 	EXPECT_EQ( said.lines.size(), size_t( 1 ) );
 	EXPECT_EQ( said.death.skin, 1 );
@@ -240,4 +243,276 @@ TEST(Npc_ItGoesWhereItIsSentTurnedToItsWayWalkingThenStanding, {
 	EXPECT_EQ( walking, limen::stl::string( "ACT_WALK" ) );
 	EXPECT_EQ( m.run.move.playing, limen::stl::string( "ACT_IDLE" ) );
 	EXPECT_TRUE( limen::npc::moveTo( self, place.position + pod::Vector3f{ 0.1f, 0, 0 } ) == limen::npc::Going::ARRIVED );
+})
+
+// capped (Dark's AI_AlertCap): it comes to know one no better than its `most`, and at 0 heeds none, a hurt either
+TEST(Npc_ItComesToKnowOneNoBetterThanItsMost, {
+	Clock clock( 4000.0 );
+	limen::Object self, other;
+	other.setUid();
+	auto& m = self.getComponent<limen::NpcBehavior::State>();
+	m.memory.moderate = 0.0f; m.memory.reaction = 0.0f; m.memory.alerted = 0.0f;
+	m.memory.most = 2;
+	limen::NpcBehavior::sense( self, other.uid(), 3, { 1, 0, 0 }, true, { 1, 0, 0 } );
+	EXPECT_EQ( m.run.known.size(), size_t( 1 ) );
+	if ( !m.run.known.empty() ) EXPECT_EQ( m.run.known[0].level, 2 );
+	limen::Object docile;
+	auto& d = docile.getComponent<limen::NpcBehavior::State>();
+	d.memory.most = 0;
+	limen::NpcBehavior::sense( docile, other.uid(), 3, { 1, 0, 0 }, true, { 1, 0, 0 } );
+	other.getComponent<limen::ActorBehavior::State>();
+	limen::NpcBehavior::hurt( docile, 5.0f, other.uid() );
+	EXPECT_TRUE( d.run.known.empty() );
+})
+
+// hurt, it flinches over what it does (its flinch's bid over its fight's): once a hurt, again for another
+TEST(Npc_HurtItFlinchesOnceAHurt, {
+	Clock clock( 5000.0 );
+	limen::Object self;
+	self.setUid();
+	auto& m = self.getComponent<limen::NpcBehavior::State>();
+	m.think = m.idle = 0.1f;
+	m.sight.cones.clear();
+	m.activities = { { "flinch", { "zz_flinch" } } };
+	limen::FlinchBehavior::initialize( self );
+	auto& f = self.getComponent<limen::FlinchBehavior::State>();
+	limen::NpcBehavior::tick( self );
+	EXPECT_TRUE( f.run.flinched < 0.0 ); // (not hurt)
+	clock.at( 5000.1 ); limen::NpcBehavior::hurt( self, 5.0f, 0 ); limen::NpcBehavior::tick( self );
+	EXPECT_NEAR( f.run.flinched, 5000.1, 1.0e-6 );
+	clock.at( 5000.2 ); limen::NpcBehavior::tick( self );
+	EXPECT_NEAR( f.run.flinched, 5000.1, 1.0e-6 ); // (the same hurt: once)
+	clock.at( 5000.4 ); limen::NpcBehavior::hurt( self, 5.0f, 0 ); limen::NpcBehavior::tick( self );
+	EXPECT_NEAR( f.run.flinched, 5000.4, 1.0e-6 );
+	limen::FlinchBehavior::destroy( self );
+	EXPECT_TRUE( m.run.bidders.empty() );
+})
+
+// it says what it comes to: the same one not again before its `again` is up; nothing over what it is saying unless it matters more (that cuts
+// it short); its chatter where it stays (its first after a while: not all at once as a map starts); not over an ally talking near it
+TEST(Npc_ItSaysWhatItComesToNotTooOftenAndAHigherLineCutsItShort, {
+	Clock clock( 6000.0 );
+	limen::Object self;
+	self.setUid();
+	auto& m = self.getComponent<limen::NpcBehavior::State>();
+	m.think = m.idle = 0.1f;
+	m.sight.cones.clear();
+	const auto line = []( const char* sound, float quiet, pod::Vector2f again, int32_t priority ) { limen::NpcBehavior::Line l; l.sounds = { sound }; l.quiet = quiet; l.again = again; l.priority = priority; return l; };
+	m.lines = { { "found", line( "zz_found", 1, { 5, 5 }, 0 ) }, { "hurt", line( "zz_hurt", 1, { 0, 0 }, 1 ) }, { "lost", line( "zz_lost", 1, { 0, 0 }, 0 ) }, { "at 0", line( "zz_idle", 0.5f, { 2, 2 }, 0 ) } };
+	limen::npc::line( self, "found" );
+	EXPECT_NEAR( m.run.talked, 6001.0, 1.0e-6 );
+	clock.at( 6000.5 ); limen::npc::line( self, "lost" );
+	EXPECT_NEAR( m.run.talked, 6001.0, 1.0e-6 ); // (saying something as weighty)
+	limen::npc::line( self, "hurt" );
+	EXPECT_NEAR( m.run.talked, 6001.5, 1.0e-6 );
+	EXPECT_EQ( m.run.saying.priority, 1 );
+	clock.at( 6002.0 ); limen::npc::line( self, "found" );
+	EXPECT_NEAR( m.run.talked, 6001.5, 1.0e-6 ); // (not again within its 5 s)
+	clock.at( 6005.1 ); limen::npc::line( self, "found" );
+	EXPECT_NEAR( m.run.talked, 6006.1, 1.0e-6 );
+
+	// its chatter at 0: none at its first think, then every 2 s
+	limen::Object quiet;
+	quiet.setUid();
+	auto& q = quiet.getComponent<limen::NpcBehavior::State>();
+	q.think = q.idle = 0.1f; q.sight.cones.clear();
+	q.lines = { { "at 0", line( "zz_idle", 0.5f, { 2, 2 }, 0 ) } };
+	clock.at( 6010.0 ); limen::NpcBehavior::tick( quiet );
+	EXPECT_TRUE( q.run.talked < 6010.0 );
+	clock.at( 6012.05 ); limen::NpcBehavior::tick( quiet );
+	EXPECT_NEAR( q.run.talked, 6012.55, 1.0e-6 );
+
+	// allies a metre apart: one talking, the other says nothing over it (forced, it does)
+	limen::Object a, b;
+	a.setUid(); b.setUid();
+	for ( auto* e : { &a, &b } ) { e->getComponent<limen::ActorBehavior::State>().faction = "zz_s"; auto& n = e->getComponent<limen::NpcBehavior::State>(); n.lines = { { "found", line( "zz_found", 2, { 0, 0 }, 0 ) } }; n.apart = 10.0f; }
+	b.getComponent<pod::Transform<>>().position = { 1, 0, 0 };
+	a.getComponent<pod::Transform<>>();
+	clock.at( 6020.0 ); limen::npc::line( a, "found" );
+	EXPECT_NEAR( a.getComponent<limen::NpcBehavior::State>().run.talked, 6022.0, 1.0e-6 );
+	limen::npc::line( b, "found" );
+	EXPECT_TRUE( b.getComponent<limen::NpcBehavior::State>().run.talked < 6020.0 );
+	limen::npc::line( b, "found", true );
+	EXPECT_NEAR( b.getComponent<limen::NpcBehavior::State>().run.talked, 6022.0, 1.0e-6 );
+	clock.at( 6030.0 ); limen::npc::line( b, "found" ); // (its quiet over: the list keeps none of them)
+})
+
+// it performs a scene it is told to, its steps in turn over what it does (a property set, a wait, an output); once done, not again where it is
+// once; one whose watch has no player to see waits
+TEST(Npc_ItPerformsAScenesStepsInTurnWhenItIsToldTo, {
+	Clock clock( 7000.0 );
+	limen::Object self;
+	self.setUid();
+	auto& m = self.getComponent<limen::NpcBehavior::State>();
+	m.think = m.idle = 0.1f;
+	m.sight.cones.clear();
+	auto& s = self.getComponent<limen::PerformBehavior::State>();
+	limen::PerformBehavior::Scene scene;
+	scene.name = "zz_signal";
+	limen::PerformBehavior::Step set; set.kind = "set"; set.what = "npc.memory.most"; set.value = "1";
+	limen::PerformBehavior::Step wait; wait.kind = "wait"; wait.number = 0.5f;
+	limen::PerformBehavior::Step die; die.kind = "zz_unknown"; // (a kind it does not know: passed by)
+	scene.steps = { set, wait, die };
+	s.scenes = { scene };
+	limen::PerformBehavior::initialize( self );
+	limen::NpcBehavior::tick( self );
+	EXPECT_TRUE( m.run.bidder.empty() ); // (not told)
+	EXPECT_FALSE( limen::PerformBehavior::perform( self, "zz_nothing" ) );
+	EXPECT_TRUE( limen::PerformBehavior::perform( self, "ZZ_Signal" ) ); // (its name as signals have it, any case)
+	clock.at( 7000.1 ); limen::NpcBehavior::tick( self );
+	EXPECT_EQ( m.run.bidder, limen::stl::string( "perform.scene" ) );
+	EXPECT_EQ( m.memory.most, 1 ); // (its first step at once)
+	EXPECT_EQ( s.run.step, size_t( 1 ) );
+	clock.at( 7000.7 ); limen::NpcBehavior::tick( self );
+	EXPECT_EQ( s.run.scene, -1 ); // (done)
+	EXPECT_FALSE( limen::PerformBehavior::perform( self, "zz_signal" ) ); // (once)
+	limen::PerformBehavior::destroy( self );
+})
+
+// a scene that teleports it to a place (turned as the place is), links it to it and has it forget what it knew; a watch of itself then sees it
+// come within its place's reach, and its scene starts
+TEST(Npc_ItTeleportsLinksAndForgetsInASceneAndItsOwnWatchSeesItCome, {
+	Clock clock( 7100.0 );
+	const size_t key = 0x40B20001;
+	limen::Object spot;
+	spot.setUid();
+	ext::json::Value named;
+	ext::json::decode( named, limen::stl::string( R"({ "io": { "name": "zz_spot" } })" ) );
+	limen::description::describe( spot, named );
+	limen::io::attach( spot, key );
+	auto& there = spot.getComponent<pod::Transform<>>();
+	there.position = { 5, 0, 2 };
+	there.orientation = limen::quaternion::axisAngle( pod::Vector3f{ 0, 1, 0 }, 1.0f );
+	limen::Object self;
+	self.setUid();
+	limen::io::attach( self, key );
+	auto& m = self.getComponent<limen::NpcBehavior::State>();
+	m.think = m.idle = 0.1f;
+	m.sight.cones.clear();
+	m.move.motor = "none";
+	self.getComponent<pod::Transform<>>();
+	m.run.known.emplace_back(); m.run.known.back().uid = 99; m.run.enemy = 99;
+	auto& s = self.getComponent<limen::PerformBehavior::State>();
+	limen::PerformBehavior::Scene go, arrive;
+	go.name = "zz_go";
+	limen::PerformBehavior::Step teleport; teleport.kind = "teleport"; teleport.what = "zz_spot";
+	limen::PerformBehavior::Step link; link.kind = "link"; link.what = "zz_relation"; link.value = "zz_spot";
+	limen::PerformBehavior::Step forget; forget.kind = "forget";
+	go.steps = { teleport, link, forget };
+	arrive.name = "zz_arrive";
+	arrive.watch.radius = 1.0f; arrive.watch.height = 1.0f; arrive.watch.at = "zz_spot"; arrive.watch.self = true;
+	limen::PerformBehavior::Step hush; hush.kind = "set"; hush.what = "npc.silent"; hush.value = "true";
+	arrive.steps = { hush };
+	s.scenes = { go, arrive };
+	limen::PerformBehavior::initialize( self );
+	limen::NpcBehavior::tick( self );
+	EXPECT_TRUE( m.run.bidder.empty() ); // (far from its place, not told)
+	EXPECT_TRUE( limen::PerformBehavior::perform( self, "zz_go" ) );
+	clock.at( 7100.1 ); limen::NpcBehavior::tick( self );
+	const auto& here = self.getComponent<pod::Transform<>>();
+	EXPECT_NEAR( here.position.x, 5.0f, 1.0e-5f ); EXPECT_NEAR( here.position.z, 2.0f, 1.0e-5f );
+	EXPECT_NEAR( here.orientation.y, there.orientation.y, 1.0e-5f );
+	EXPECT_EQ( limen::io::linksOf( self, "zz_relation" ).size(), (size_t) 1 );
+	EXPECT_TRUE( m.run.known.empty() ); EXPECT_EQ( m.run.enemy, (size_t) 0 );
+	EXPECT_FALSE( m.silent );
+	clock.at( 7100.2 ); limen::NpcBehavior::tick( self );
+	clock.at( 7100.3 ); limen::NpcBehavior::tick( self );
+	EXPECT_TRUE( m.silent ); // (its own watch: there)
+	limen::PerformBehavior::destroy( self );
+	limen::io::detach( self ); limen::io::detach( spot ); limen::io::forget( key );
+})
+
+// a cue has the NPC it names perform its scene as it is told to begin: the scene's cue steps fire its outputs; its first steps alone as it is told
+// to move to its place; cancelled, the NPC performs it no longer and the cue says so; once begun wholly, not again
+TEST(Npc_ACueHasTheNpcItNamesPerformItsSceneAndFiresItsOutputs, {
+	Clock clock( 7200.0 );
+	const size_t key = 0x40B20002;
+	limen::stl::vector<limen::stl::string> log;
+	limen::Object self;
+	self.setUid();
+	ext::json::Value named;
+	ext::json::decode( named, limen::stl::string( R"({ "io": { "name": "zz_actor" } })" ) );
+	limen::description::describe( self, named );
+	limen::io::attach( self, key );
+	auto& m = self.getComponent<limen::NpcBehavior::State>();
+	m.think = m.idle = 0.1f;
+	m.sight.cones.clear();
+	m.move.motor = "none";
+	self.getComponent<pod::Transform<>>();
+	self.getComponent<limen::PerformBehavior::State>();
+	limen::PerformBehavior::initialize( self );
+	limen::Object cue;
+	cue.setUid();
+	ext::json::Value cued;
+	ext::json::decode( cued, limen::stl::string( R"({ "io": { "name": "zz_cue", "links": [ { "relation": "OnBeginSequence", "target": "!self", "data": { "input": "Logged", "parameter": "begin" } },
+		{ "relation": "OnEndSequence", "target": "!self", "data": { "input": "Logged", "parameter": "end" } }, { "relation": "OnCancelSequence", "target": "!self", "data": { "input": "Logged", "parameter": "cancel" } } ] },
+		"cue": { "who": "zz_actor", "waiting": { "name": "zz_waiting", "priority": 90, "steps": [ { "kind": "wait", "number": 0.2 } ] },
+		"scene": { "name": "zz_scripted", "priority": 90, "steps": [ { "kind": "wait", "number": 0.2 }, { "kind": "cue", "what": "OnBeginSequence" },
+		{ "kind": "wait", "number": 0.5 }, { "kind": "cue", "what": "OnEndSequence" } ] } } })" ) );
+	limen::description::describe( cue, cued );
+	limen::io::attach( cue, key );
+	limen::CueBehavior::initialize( cue );
+	limen::io::declare( cue, limen::io::Input{ "Logged", limen::io::Kind::STRING, "", [&]( limen::Entity&, const limen::io::Message& msg ) { log.emplace_back( msg.parameter.text ); } } );
+	auto* io = limen::io::stateOf( self );
+	double ioClock = 50.0;
+	io->clock = &ioClock;
+	const auto step = [&]( double t ) { clock.at( t ); ioClock += 0.1; limen::NpcBehavior::tick( self ); limen::io::tick( *io ); };
+	// moved to its place: its waiting alone, then nothing
+	limen::io::Message move; move.input = "MoveToPosition"; limen::io::input( cue, move ); limen::io::tick( *io );
+	EXPECT_EQ( limen::PerformBehavior::cueOf( self ), cue.uid() );
+	for ( double t = 7200.1; t < 7200.6; t += 0.1 ) step( t );
+	EXPECT_TRUE( log.empty() );
+	// begun: its outputs as its steps come to them
+	limen::io::Message begin; begin.input = "BeginSequence"; limen::io::input( cue, begin ); limen::io::tick( *io );
+	for ( double t = 7200.7; t < 7201.0; t += 0.1 ) step( t );
+	EXPECT_TRUE( log == limen::stl::vector<limen::stl::string>( { "begin" } ) );
+	for ( double t = 7201.0; t < 7201.8; t += 0.1 ) step( t );
+	EXPECT_TRUE( log == limen::stl::vector<limen::stl::string>( { "begin", "end" } ) );
+	EXPECT_EQ( limen::PerformBehavior::cueOf( self ), (size_t) 0 );
+	// once: begun again, nothing; another given and cancelled says so
+	EXPECT_FALSE( limen::CueBehavior::begin( cue ) );
+	auto& again = cue.getComponent<limen::CueBehavior::State>();
+	again.again = true;
+	EXPECT_TRUE( limen::CueBehavior::begin( cue ) );
+	step( 7201.9 );
+	limen::io::Message stop; stop.input = "CancelSequence"; limen::io::input( cue, stop ); limen::io::tick( *io );
+	EXPECT_TRUE( log == limen::stl::vector<limen::stl::string>( { "begin", "end", "cancel" } ) );
+	EXPECT_EQ( limen::PerformBehavior::cueOf( self ), (size_t) 0 );
+	// read back from a record mid-way: its cue gives it its scene again at its next think
+	self.getComponent<limen::PerformBehavior::State>().run.resume = cue.uid();
+	step( 7202.5 );
+	EXPECT_EQ( limen::PerformBehavior::cueOf( self ), cue.uid() );
+	EXPECT_EQ( self.getComponent<limen::PerformBehavior::State>().run.resume, (size_t) 0 );
+	limen::PerformBehavior::destroy( self );
+	limen::io::detach( self ); limen::io::detach( cue ); limen::io::forget( key );
+})
+
+// an NPC's word that holds while a quest bit is set (Source's metrocop and gordon_precriminal): over the table while it is set, not once it is
+// cleared, nor for its `provoked` seconds after the one it regards hurt it
+TEST(Npc_AWordThatHoldsWhileAQuestBitIsSetAndUntilItIsHurt, {
+	Clock clock( 7300.0 );
+	const size_t key = 0x40B20003;
+	limen::npc::forget( "zz_a" ); limen::npc::forget( "zz_b" );
+	limen::npc::relate( "zz_a", "zz_b", { limen::npc::HATE, 0 } );
+	limen::Object self, other;
+	self.setUid(); other.setUid();
+	limen::io::attach( self, key );
+	auto* io = limen::io::stateOf( self );
+	self.getComponent<limen::ActorBehavior::State>().faction = "zz_a";
+	other.getComponent<limen::ActorBehavior::State>().faction = "zz_b";
+	limen::NpcBehavior::Regard tolerated; tolerated.who = "zz_b"; tolerated.disposition = "neutral"; tolerated.quest = "zz_precriminal"; tolerated.provoked = 5.0f;
+	auto& m = self.getComponent<limen::NpcBehavior::State>();
+	m.relations = { tolerated };
+	EXPECT_EQ( limen::npc::regard( self, other ).disposition, limen::npc::HATE ); // (its bit clear)
+	limen::io::quest( *io, "zz_precriminal", 1 );
+	EXPECT_EQ( limen::npc::regard( self, other ).disposition, limen::npc::NEUTRAL );
+	m.run.hurt = 7300.0; m.run.hurtBy = other.uid();
+	clock.at( 7302.0 );
+	EXPECT_EQ( limen::npc::regard( self, other ).disposition, limen::npc::HATE ); // (provoked)
+	clock.at( 7306.0 );
+	EXPECT_EQ( limen::npc::regard( self, other ).disposition, limen::npc::NEUTRAL );
+	limen::io::quest( *io, "zz_precriminal", 0 );
+	EXPECT_EQ( limen::npc::regard( self, other ).disposition, limen::npc::HATE );
+	limen::npc::forget( "zz_a" ); limen::npc::forget( "zz_b" );
+	limen::io::detach( self ); limen::io::forget( key );
 })

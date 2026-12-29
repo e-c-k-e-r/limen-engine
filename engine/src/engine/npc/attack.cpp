@@ -1,5 +1,6 @@
 #include "common.h"
 #include <limen/engine/description/description.h>
+#include <limen/utils/math/physics.h>
 #include <limen/engine/io/io.h>
 #include <limen/engine/object/object.h>
 #include <limen/engine/record/record.h>
@@ -30,6 +31,39 @@ namespace {
 		s.run.lost = common::now();
 		if ( m.run.enemy != s.run.found ) { s.run.found = m.run.enemy; common::say( self, s.sounds.alert ); }
 	}
+	// its weapon for how far its enemy is (its `close`): the one that reaches least within it, else the one that reaches furthest (a weapon with no
+	// range, as far as it sees); half a metre more before it changes back, none near while it is thwarted
+	void arm( limen::Object& self, float away ) {
+		auto& s = this->getComponent<State>();
+		if ( s.close <= 0.0f || !self.hasComponent<limen::InventoryBehavior::State>() ) return;
+		const bool near = common::now() < s.run.thwarted ? false : s.run.near ? away < s.close + 0.5f : away < s.close;
+		const auto items = limen::inventory::items( self );
+		int32_t best = -1; float bestReach = 0.0f;
+		for ( int32_t i = 0; i < (int32_t) items.size(); ++i ) {
+			if ( !limen::weapon::is( *items[i] ) ) continue;
+			float range = 0.0f;
+			limen::property::get( *items[i], "weapon.primary.range", range );
+			const float reach = range > 0.0f ? range : 1.0e9f;
+			if ( best < 0 || ( near ? reach < bestReach : reach > bestReach ) ) { best = i; bestReach = reach; }
+		}
+		s.run.near = near;
+		if ( best >= 0 && best != limen::inventory::heldIndex( self ) ) { npc::trigger( self, false ); s.run.firing = false; limen::inventory::select( self, best ); }
+	}
+	// within its leap's reach of its enemy in sight and on the ground: its body thrown on the arc that lands it on it (across at its speed, up as
+	// much as its gravity takes away over the while), then not again for a while
+	void leap( limen::Object& self, const Known& k, float away ) {
+		auto& s = this->getComponent<State>();
+		if ( s.leap.reach <= 0.0f || s.leap.speed <= 0.0f || !k.visible || away > s.leap.reach || common::now() < s.run.leapt || !self.hasComponent<pod::PhysicsBody>() ) return;
+		auto& body = self.getComponent<pod::PhysicsBody>();
+		if ( !body.world || body.inverseMass <= 0.0f || !body.activity.grounded ) return;
+		const pod::Vector3f to = k.at - common::placeOf( self );
+		const pod::Vector3f across = { to.x, 0.0f, to.z };
+		const float length = limen::vector::norm( across );
+		if ( length < 1.0e-3f ) return;
+		const float fall = std::max( 0.0f, -limen::physics::getGravity( body ).y ), time = length / s.leap.speed;
+		limen::physics::setVelocity( body, across * ( s.leap.speed / length ) + pod::Vector3f{ 0, to.y / time + 0.5f * fall * time, 0 } );
+		s.run.leapt = common::now() + s.leap.every.x + ( s.leap.every.y - s.leap.every.x ) * common::uniform();
+	}
 	// its enemy fought where it stands: in sight, or seen within its `lost`
 	bool engaged( limen::Object& self, const Known& k ) {
 		const auto& s = this->getComponent<State>();
@@ -43,9 +77,10 @@ namespace {
 			::observe( self );
 			const auto& m = this->getComponent<Npc>();
 			const auto* k = common::enemyOf( self );
-			return m.on && m.run.ready && k && ::engaged( self, *k ) ? 50.0f : 0.0f;
+			return ( m.on && m.run.ready && k && ::engaged( self, *k ) ) || this->getComponent<State>().run.dying >= 0.0 ? 50.0f : 0.0f;
 		}, []( limen::Object& self ) {
 			const auto& s = this->getComponent<State>();
+			if ( s.run.dying >= 0.0 ) return npc::Schedule{ "end", { common::task( "attack:shoot" ) }, 0 }; // (its end goes on, whatever comes)
 			const uint64_t lost = s.lost > 0.0f || npc::walks( self ) ? 0 : npc::LOST_ENEMY;
 			return npc::Schedule{ "fight", { common::task( "aim", "enemy" ), common::task( "attack:grace" ), common::task( "attack:shoot" ) }, lost | npc::NO_ENEMY | npc::TIPPED | npc::DISABLED };
 		} },
@@ -80,14 +115,39 @@ namespace {
 		npc::defineTask( "attack:shoot", []( limen::Object& self, const Task&, bool first, float ) -> Status {
 			auto& s = this->getComponent<State>();
 			const double at = common::now();
+			// its end begun: as long as its activity lasts, then it dies
+			if ( s.run.dying >= 0.0 ) {
+				if ( at - s.run.dying >= ( s.activities.empty() ? 0.0f : common::lengthOf( self, s.activities.front() ) ) ) npc::kill( self, self.uid() );
+				return npc::RUNNING;
+			}
 			const auto* k = common::enemyOf( self );
 			if ( !k ) { npc::trigger( self, false ); return npc::DONE; }
 			if ( npc::walks( self ) ) {
-				const float away = limen::vector::norm( k->at - common::placeOf( self ) ), reach = common::reachOf( self, s.reach );
+				const float away = limen::vector::norm( k->at - common::placeOf( self ) );
+				// a beat after a strike, where it withdraws: back to a place so far from its enemy, a few seconds at most, then in again
+				if ( s.run.struck >= 0.0 && at - s.run.struck >= 0.2 ) {
+					const float a = common::uniform() * 6.2831853f;
+					s.run.back = k->at + pod::Vector3f{ std::cos( a ), 0.0f, std::sin( a ) } * s.withdraw;
+					s.run.back.y = common::placeOf( self ).y;
+					s.run.withdrawn = at + 3.0 + 2.0 * common::uniform(); // (the swarm's give-up timer, shkaiswa.cpp)
+					s.run.struck = -1.0;
+				}
+				if ( at < s.run.withdrawn ) {
+					npc::trigger( self, false );
+					s.run.firing = false;
+					if ( npc::moveTo( self, s.run.back, true, 0.5f ) == Going::GOING ) return npc::RUNNING;
+					s.run.withdrawn = -1.0;
+				}
+				::arm( self, away );
+				::leap( self, *k, away );
+				const float reach = common::reachOf( self, s.reach );
 				if ( !k->visible || ( reach > 0.0f && away > reach ) ) {
 					npc::trigger( self, false );
 					s.run.firing = false;
-					if ( npc::moveTo( self, k->at, true, k->visible ? reach * 0.7f : 1.0f ) == Going::GOING ) return npc::RUNNING;
+					const auto went = npc::moveTo( self, k->at, true, k->visible ? reach * 0.7f : 1.0f );
+					if ( went == Going::GOING ) return npc::RUNNING;
+					// (no way near with its near weapon: from afar a while, as System Shock 2's frustration has it)
+					if ( s.run.near && k->visible && went != Going::ARRIVED ) { s.run.thwarted = common::now() + 10.0; return npc::RUNNING; }
 					if ( !k->visible ) return npc::DONE; // (nowhere to go: its search's)
 				}
 				// one it likes in its line of fire (its fire holds for it): a step aside, away from that one, until its line is clear
@@ -102,6 +162,14 @@ namespace {
 					if ( length > 1.0e-3f && npc::moveTo( self, here + side * 1.5f, false, 0.3f ) == Going::GOING ) return npc::RUNNING;
 				}
 				npc::halt( self );
+			}
+			// (one whose attack ends it: within its reach, it begins)
+			if ( s.dies ) {
+				const float reach = common::reachOf( self, s.reach );
+				if ( !k->visible || ( reach > 0.0f && limen::vector::norm( k->at - common::placeOf( self ) ) > reach ) ) return npc::RUNNING;
+				s.run.dying = at;
+				if ( !s.activities.empty() ) common::once( self, s.activities.front() );
+				return npc::RUNNING;
 			}
 			if ( s.empty ) {
 				// out of ammo: clicks at random
@@ -118,7 +186,9 @@ namespace {
 			if ( firing && !s.run.firing ) { common::say( self, s.fire.lockedSound ); skin( s.fire.lockedSkin ); common::say( self, s.sounds.active ); npc::line( self, "active" ); }
 			if ( !firing && s.run.firing && s.fire.lock > 0.0f ) skin( 0 );
 			s.run.firing = firing;
-			if ( firing && !s.activities.empty() && at - s.run.shot >= rate - 1.0e-4 ) { common::once( self, s.activities[s.run.shots++ % s.activities.size()] ); s.run.shot = at; }
+			const bool due = firing && at - s.run.shot >= rate - 1.0e-4;
+			if ( due && s.withdraw > 0.0f && npc::walks( self ) ) s.run.struck = at;
+			if ( due && !s.activities.empty() ) { common::once( self, s.activities[s.run.shots++ % s.activities.size()] ); s.run.shot = at; }
 			else if ( firing && s.activities.empty() ) s.run.shot = at;
 			npc::trigger( self, firing, true );
 			if ( burst > 0.0f && in >= lock + burst + rest ) { s.run.burst = at; warn(); }
@@ -155,6 +225,12 @@ const limen::property::Table& limen::AttackBehavior::State::properties() {
 		LIMEN_PROPERTY( grace.other, "attack.grace.other", "seconds before its first shot at another" ).min( 0 ),
 		LIMEN_PROPERTY( grace.far, "attack.grace.far", "seconds more by the square of the share of its sight's range away one is" ).min( 0 ),
 		LIMEN_PROPERTY( reach, "attack.reach", "metres it fights from (no further than its weapon reaches), closing in from further where it walks; 0 as far as it sees" ).min( 0 ),
+		LIMEN_PROPERTY( dies, "attack.dies", "its attack is its end: within its reach it plays its activity once and dies" ),
+		LIMEN_PROPERTY( leap.reach, "attack.leap.reach", "metres within which, on the ground, it leaps at its enemy; 0 it does not" ).min( 0 ),
+		LIMEN_PROPERTY( leap.speed, "attack.leap.speed", "its leap's speed across toward it, m/s (it rises as it must to land there)" ).min( 0 ),
+		LIMEN_PROPERTY( leap.every, "attack.leap.every", "seconds between its leaps, a time between the two" ),
+		LIMEN_PROPERTY( withdraw, "attack.withdraw", "metres from its enemy it draws back to after a strike; 0 it stays" ).min( 0 ),
+		LIMEN_PROPERTY( close, "attack.close", "metres within which it fights with the weapon it carries that reaches least, beyond with the one that reaches furthest; 0 the one in hand" ).min( 0 ),
 		LIMEN_PROPERTY( lost, "attack.lost", "seconds out of its sight it still fights one where it stands" ).min( 0 ),
 		LIMEN_PROPERTY( suppress, "attack.suppress", "seconds it fires where it lost one; 0 none" ).min( 0 ),
 		LIMEN_PROPERTY( fire.burst, "attack.fire.burst", "shots a burst; 0 as long as it may" ),

@@ -178,6 +178,8 @@ namespace limen {
 			bool single = false; // it loads a round at a time (a shotgun's)
 			float reloadStart = 0.0f, reloadEnd = 0.0f; // one that loads a round at a time: seconds before its first round, after its last (its view's `reload start`, `reload end`)
 			float deploy = 0.5f; // seconds from being taken in hand until it fires
+			// what its holder (an NPC) plays in place of its own activities while it holds it, by them (Source's acttables: ACT_IDLE as ACT_IDLE_PISTOL)
+			limen::stl::unordered_map<limen::stl::string, limen::stl::string> activities;
 			struct { limen::stl::string empty, reload, deploy; } sounds; // as its trigger is pulled with nothing to fire; reloading; taken in hand
 			// where its shots leave it and which way while nothing holds it (Fire, Fire2), in its own frame (its world model's muzzle)
 			struct { pod::Vector3f at = {}, way = { 0, 0, 1 }; } barrel;

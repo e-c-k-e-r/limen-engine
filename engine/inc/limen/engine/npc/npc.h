@@ -104,13 +104,18 @@ namespace limen {
 		limen::Object* LIMEN_API allyInTheWay( limen::Object& npc );
 		// where its weapon fires from and the way it faces (its eye turned by its aim), and the muzzle it leaves by (its next, in turn); false: not an NPC
 		bool LIMEN_API muzzle( limen::Object& npc, pod::Transform<>& eye, pod::Vector3f& at );
-		// a clip for an activity (Source's ACT_*: its model's sequences tagged so, at random), else the name as a clip; "" none
+		// the activity it plays for one: what its weapon in hand has it play instead (weapon.activities, Source's acttables) where it has that, else it
+		limen::stl::string LIMEN_API activityOf( limen::Object& npc, const limen::stl::string& activity );
+		// a clip for an activity (its activityOf's: Source's ACT_*, its model's sequences tagged so, at random), else the name as a clip; "" none
 		limen::stl::string LIMEN_API clipFor( limen::Object& npc, const limen::stl::string& activity );
 		// a clip played on it once, or (`loops`) as what it plays when nothing else does; one that is a node of a bigger graph (a Dark creature in its
-		// mission) plays on its skin, back to what it loops after a one-off. False: no such clip
+		// mission) plays on its skin, back to what it loops after a one-off. A one-off that moves what plays it (pod::Animation::motion) takes it
+		// along as it plays. False: no such clip
 		bool LIMEN_API play( limen::Object& npc, const limen::stl::string& clip, bool loops = false );
 		// seconds a clip of it lasts, 0 none
 		float LIMEN_API length( limen::Object& npc, const limen::stl::string& clip );
+		// what its clips play on: itself (a model of its own), else the graph it is a node of; NULL none
+		limen::Object* LIMEN_API animatorOf( limen::Object& npc );
 		// its enemy, NULL none
 		limen::Object* LIMEN_API enemy( limen::Object& npc );
 		// where it goes: a way over the scene's navigation (straight on where there is none), at its walk or its run, until within `within` m of

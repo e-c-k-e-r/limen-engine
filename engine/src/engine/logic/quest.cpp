@@ -36,6 +36,12 @@ void limen::QuestBitBehavior::initialize( limen::Object& self ) {
 	in( "TurnOff", Kind::NONE, "its bit is cleared", []( limen::Entity& e, const limen::io::Message& ) { ::set( e, 0 ); } );
 	in( "SetValue", Kind::INT, "its bit is set to this (0 clears it)", []( limen::Entity& e, const limen::io::Message& msg ) { ::set( e, msg.parameter.integer ); } );
 	in( "Use", Kind::NONE, "a use: its bit is set to its value, where a use does", []( limen::Entity& e, const limen::io::Message& ) { const auto& m = e.getComponent<State>(); if ( m.use ) ::set( e, m.value ); } );
+	in( "Toggle", Kind::NONE, "its bit set to its value where it is clear, else cleared", []( limen::Entity& e, const limen::io::Message& ) {
+		const auto& m = e.getComponent<State>();
+		auto* state = limen::io::stateOf( e );
+		if ( state && !m.name.empty() ) ::set( e, limen::io::quest( *state, m.name ) ? 0 : m.value );
+	} );
+	if ( m.initial >= 0 ) limen::io::atStart( self, []( limen::Entity& e ) { ::set( e, e.getComponent<State>().initial ); } );
 }
 void limen::QuestBitBehavior::tick( limen::Object& self ) {}
 void limen::QuestBitBehavior::render( limen::Object& self ) {}
@@ -48,6 +54,7 @@ const limen::property::Table& limen::QuestBitBehavior::State::properties() {
 		LIMEN_PROPERTY( name, "quest.name", "quest bit name" ),
 		LIMEN_PROPERTY( value, "quest.value", "value TurnOn sets" ),
 		LIMEN_PROPERTY( use, "quest.use", "use sets it" ),
+		LIMEN_PROPERTY( initial, "quest.initial", "what it is set to as its scene starts; less than 0 left as it is" ),
 	} );
 	return table;
 }

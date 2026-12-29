@@ -15,6 +15,9 @@ namespace ext {
 		// Mod's scripts/weapons/), what it does Half-Life 2's code's (its rates, spreads, projectiles; the times its view model's sequences take, as
 		// Source's SequenceDuration) and skill.cfg's (damage, the most ammo held); its body is the caller's
 		void describeItem( limen::description::Builder&, const limen::stl::string& classname );
+		// what an NPC holding a weapon plays in place of its own activities (Half-Life 2's acttables: weapon_pistol.cpp's...), ACT_IDLE as
+		// ACT_IDLE_PISTOL: its weapon.activities; none for others
+		limen::stl::unordered_map<limen::stl::string, limen::stl::string> weaponActivities( const limen::stl::string& classname );
 		// an item_item_crate: a breakable crate holding `ItemCount` items of `ItemClass` (valve-item://<class>.json), spilt as it breaks
 		void describeCrate( limen::description::Builder&, const limen::stl::string& itemClass, uint32_t count );
 		// item_healthcharger and item_suitcharger: a wall charger (sk_healthcharger, sk_suitcharger; a citadel's, flag 8192, sk_suitcharger_citadel)

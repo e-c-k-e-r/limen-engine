@@ -41,6 +41,8 @@ namespace {
 	double now() { return limen::time::simulation::current; }
 	uint32_t seed = 0x9e3779b9u;
 	float uniform() { seed ^= seed << 13; seed ^= seed >> 17; seed ^= seed << 5; return ( seed & 0xffffff ) / (float) 0x1000000; }
+	// when a line may be said again: between its two
+	double againOf( const limen::NpcBehavior::Line& line ) { return line.again.x + ( line.again.y - line.again.x ) * ::uniform(); }
 	pod::Transform<> worldOf( limen::Object& e ) { return limen::transform::flatten( e.getComponent<pod::Transform<>>() ); }
 	limen::Object* find( size_t uid ) { auto* e = uid ? limen::Entity::find( uid ) : nullptr; return e ? &e->as<limen::Object>() : nullptr; }
 	// the root of the graph its model is in: its own (a model of its own: a Source NPC), else the graph it is a node of (a Dark mission's)
@@ -221,11 +223,20 @@ namespace {
 		}
 		if ( alert >= 3 ) m.run.peak = 3;
 		if ( m.run.peak >= 3 ) alert = std::max( alert, m.memory.floor );
+		static const limen::stl::string RISEN[] = { "calm", "alert 1", "alert 2", "alert 3" }, AT[] = { "at 0", "at 1", "at 2", "at 3" };
 		if ( alert != m.run.alert ) {
 			const uint8_t was = m.run.alert;
 			m.run.alert = alert;
 			limen::io::fire( self, "OnAlertness", limen::io::Parameter::of( (int32_t) alert ) );
 			if ( alert == 3 && was < 3 ) limen::io::fire( self, "OnHighAlert" );
+			// what it says as it comes to it (up, or back down to calm), and its chatter there not before its time is up
+			if ( m.on && ( alert > was || alert == 0 ) ) limen::npc::line( self, RISEN[std::min<uint8_t>( alert, 3 )] );
+			m.run.said.erase( AT[std::min<uint8_t>( was, 3 )] );
+		}
+		const auto& chatter = AT[std::min<uint8_t>( alert, 3 )];
+		if ( const auto line = m.lines.find( chatter ); m.on && line != m.lines.end() ) {
+			if ( !m.run.said.count( chatter ) ) m.run.said[chatter] = at + ::againOf( line->second );
+			limen::npc::line( self, chatter );
 		}
 	}
 	// its enemy: of those it hates or fears and has seen, known well enough, the most it cares for, in sight, nearest
@@ -257,6 +268,7 @@ namespace {
 		auto* enemy = ::find( m.run.enemy );
 		if ( m.run.enemy != was ) {
 			m.run.conditions |= npc::NEW_ENEMY;
+			limen::npc::line( self, "found" );
 			limen::io::fire( self, "OnFoundEnemy", {}, m.run.enemy );
 			if ( enemy && ::isPlayer( *enemy ) ) limen::io::fire( self, "OnFoundPlayer", {}, m.run.enemy );
 		}
@@ -264,6 +276,7 @@ namespace {
 		else {
 			m.run.conditions |= npc::LOST_ENEMY;
 			if ( wasSeen && m.run.enemy == was ) {
+				limen::npc::line( self, "lost" );
 				limen::io::fire( self, "OnLostEnemy", {}, m.run.enemy );
 				if ( enemy && ::isPlayer( *enemy ) ) limen::io::fire( self, "OnLostPlayer", {}, m.run.enemy );
 			}
@@ -536,8 +549,23 @@ bool limen::npc::muzzle( limen::Object& self, pod::Transform<>& eye, pod::Vector
 	at = m.muzzles.empty() ? eye.position : ::placeOf( self, m.muzzles[m.run.muzzle++ % m.muzzles.size()] );
 	return true;
 }
+limen::Object* limen::npc::animatorOf( limen::Object& self ) {
+	if ( self.hasComponent<limen::AnimatedBehavior::State>() || limen::graph::instanceOf( std::as_const( self ) ) ) return &self;
+	limen::Object* root = nullptr;
+	return limen::graph::nodeOf( self, &root ) && root ? root : nullptr;
+}
 bool limen::npc::play( limen::Object& self, const limen::stl::string& clip, bool loops ) {
 	if ( clip.empty() ) return false;
+	// (a one-off that moves it: taken along as it plays, limen::NpcBehavior::locomote; another one-off ends it)
+	if ( !loops && self.hasComponent<State>() ) {
+		auto& carried = this->getComponent<State>().run.carried;
+		carried = {};
+		pod::Vector4f at = {};
+		if ( auto* root = limen::npc::animatorOf( self ); root && limen::animator::motionOf( *root, clip, 0.0f, at ) ) {
+			carried.clip = clip; carried.since = ::now(); carried.at = at;
+			carried.length = limen::animator::length( *root, clip );
+		}
+	}
 	if ( self.hasComponent<limen::AnimatedBehavior::State>() ) { if ( loops ) limen::AnimatedBehavior::setDefault( self, clip ); else limen::AnimatedBehavior::play( self, clip ); return true; }
 	if ( limen::graph::instanceOf( std::as_const( self ) ) ) return loops ? limen::animator::play( self, clip, clip ) : limen::animator::play( self, clip );
 	// (a node of a bigger graph: on its skin)
@@ -553,12 +581,25 @@ bool limen::npc::play( limen::Object& self, const limen::stl::string& clip, bool
 }
 float limen::npc::length( limen::Object& self, const limen::stl::string& clip ) {
 	if ( clip.empty() ) return 0.0f;
-	if ( self.hasComponent<limen::AnimatedBehavior::State>() || limen::graph::instanceOf( std::as_const( self ) ) ) return limen::animator::length( self, clip );
-	limen::Object* root = nullptr;
-	return limen::graph::nodeOf( self, &root ) && root ? limen::animator::length( *root, clip ) : 0.0f;
+	auto* root = limen::npc::animatorOf( self );
+	return root ? limen::animator::length( *root, clip ) : 0.0f;
 }
-limen::stl::string limen::npc::clipFor( limen::Object& self, const limen::stl::string& activity ) {
-	if ( activity.empty() ) return "";
+limen::stl::string limen::npc::activityOf( limen::Object& self, const limen::stl::string& activity ) {
+	auto* weapon = ::weaponOf( self );
+	if ( !weapon || !weapon->hasComponent<limen::WeaponBehavior::State>() ) return activity;
+	const auto& instead = weapon->getComponent<limen::WeaponBehavior::State>().activities;
+	const auto found = instead.find( activity );
+	if ( found == instead.end() ) return activity;
+	// (one it has no clips of: its own, as Source's TranslateActivity falls back)
+	if ( self.hasComponent<State>() ) {
+		const auto& activities = this->getComponent<State>().activities;
+		if ( const auto clips = activities.find( found->second ); clips != activities.end() && !clips->second.empty() ) return found->second;
+	}
+	return limen::npc::length( self, found->second ) > 0.0f ? found->second : activity;
+}
+limen::stl::string limen::npc::clipFor( limen::Object& self, const limen::stl::string& wanted ) {
+	if ( wanted.empty() ) return "";
+	const auto activity = limen::npc::activityOf( self, wanted );
 	if ( self.hasComponent<State>() ) {
 		const auto& activities = this->getComponent<State>().activities;
 		if ( const auto found = activities.find( activity ); found != activities.end() && !found->second.empty() ) return found->second[(size_t) ( ::uniform() * found->second.size() ) % found->second.size()];
@@ -572,6 +613,8 @@ void limen::npc::kill( limen::Object& self, size_t killer ) {
 	if ( !self.hasComponent<State>() ) return;
 	auto& m = this->getComponent<State>();
 	if ( !m.run.dead ) {
+		// (what it was saying cut short by its last words)
+		limen::npc::line( self, "die", true );
 		if ( !m.death.sound.empty() ) limen::sound::play( self, m.death.sound );
 		if ( m.death.skin >= 0 && self.hasComponent<limen::AnimatedBehavior::State>() ) limen::AnimatedBehavior::setSkin( self, m.death.skin );
 	}
@@ -581,15 +624,43 @@ void limen::npc::kill( limen::Object& self, size_t killer ) {
 	self.wake();
 }
 
+namespace {
+	// who is talking (said a line, its quiet not yet over), and where: allies keep apart from it
+	struct Talker { size_t uid; double until; pod::Vector3f at; };
+	limen::stl::vector<Talker>& talkers() { static auto* list = new limen::stl::vector<Talker>; return *list; }
+	bool allyTalking( limen::Object& self, float apart, double at ) {
+		auto& list = talkers();
+		const auto here = ::worldOf( self ).position;
+		for ( size_t i = 0; i < list.size(); ) {
+			if ( list[i].until <= at ) { list[i] = list.back(); list.pop_back(); continue; }
+			auto* other = list[i].uid != self.uid() ? ::find( list[i].uid ) : nullptr;
+			if ( other && limen::vector::norm( list[i].at - here ) <= apart && limen::npc::regard( self, *other ).disposition == limen::npc::LIKE ) return true;
+			++i;
+		}
+		return false;
+	}
+}
 void limen::npc::line( limen::Object& self, const limen::stl::string& event, bool force ) {
 	if ( !self.hasComponent<State>() ) return;
 	auto& m = this->getComponent<State>();
 	const auto found = m.lines.find( event );
-	if ( found == m.lines.end() || found->second.sound.empty() ) return;
+	if ( m.silent || found == m.lines.end() || found->second.sounds.empty() ) return;
+	const auto& line = found->second;
 	const double at = ::now();
-	if ( !force && at < m.run.talked ) return;
-	limen::sound::play( self, found->second.sound );
-	m.run.talked = at + found->second.quiet;
+	auto& again = m.run.said[event];
+	if ( !force ) {
+		// (quiet, or saying something that matters as much; not this one so soon; not where an ally is talking; not this time)
+		if ( at < m.run.talked && line.priority <= m.run.saying.priority ) return;
+		if ( at < again ) return;
+		if ( m.apart > 0.0f && ::allyTalking( self, m.apart, at ) ) return;
+		if ( line.chance < 1.0f && ::uniform() >= line.chance ) { again = at + ::againOf( line ); return; }
+	}
+	if ( at < m.run.talked && !m.run.saying.file.empty() ) limen::sound::stop( self, m.run.saying.file );
+	m.run.saying.file = limen::sound::play( self, line.sounds[(size_t) ( ::uniform() * line.sounds.size() ) % line.sounds.size()] );
+	m.run.saying.priority = line.priority;
+	m.run.talked = at + line.quiet;
+	again = at + ::againOf( line );
+	if ( m.apart > 0.0f ) talkers().push_back( Talker{ self.uid(), m.run.talked, ::worldOf( self ).position } );
 }
 bool limen::npc::walks( limen::Object& self ) { return self.hasComponent<State>() && this->getComponent<State>().move.motor != "none"; }
 bool limen::npc::ready( limen::Object& self ) { return self.hasComponent<State>() && this->getComponent<State>().run.ready; }
@@ -624,6 +695,7 @@ bool limen::NpcBehavior::move( limen::Object& self, const limen::stl::string& na
 pod::Vector3f limen::NpcBehavior::facingOf( limen::Object& self ) { return ::facing( self, this->getComponent<State>() ); }
 void limen::NpcBehavior::sense( limen::Object& self, size_t uid, uint8_t level, const pod::Vector3f& at, bool seen, const pod::Vector3f& aim ) {
 	auto& m = this->getComponent<State>();
+	level = std::min( level, m.memory.most );
 	if ( !uid || !level ) return;
 	const double t = ::now();
 	auto* k = ::knownOf( m, uid );
@@ -654,6 +726,7 @@ void limen::NpcBehavior::hurt( limen::Object& self, float amount, size_t attacke
 	if ( m.run.dead || amount <= 0.0f ) return;
 	m.run.hurt = ::now();
 	m.run.hurtBy = attacker;
+	limen::npc::line( self, "hurt" );
 	auto* by = ::find( attacker );
 	if ( m.memory.hurts && by && by != &self && by->hasComponent<limen::ActorBehavior::State>() ) {
 		const auto at = npc::centreOf( *by );
@@ -722,7 +795,7 @@ void limen::NpcBehavior::tick( limen::Object& self ) {
 	if ( m.run.thought < 0.0 || at - m.run.thought >= interval - 1.0e-4 ) {
 		m.run.thought = at;
 		m.run.conditions = 0;
-		if ( m.on ) {
+		if ( m.on && !m.frozen ) {
 			if ( m.run.looked < 0.0 || at - m.run.looked >= m.sight.every - 1.0e-4 ) { m.run.looked = at; ::look( self, m ); }
 			::listen( self, m );
 		}
@@ -772,6 +845,8 @@ static limen::init::Registration NpcCommands( []{
 				static const char* const GOING[] = { "still", "going", "arrived", "no way", "stuck" };
 				const auto& go = m.run.move;
 				out += FMT_FORMAT( "  going {} to ({:.2f}, {:.2f}, {:.2f}) step {}/{}{} playing {}\n", GOING[(int) go.status], go.goal.x, go.goal.y, go.goal.z, go.next, go.path.steps.size(), go.running ? " running" : "", go.playing );
+				if ( go.next < go.path.steps.size() ) out += FMT_FORMAT( "  next step at ({:.2f}, {:.2f}, {:.2f}), {} more\n", go.path.steps[go.next].at.x, go.path.steps[go.next].at.y, go.path.steps[go.next].at.z, go.path.steps.size() - go.next - 1 );
+				if ( ::now() < m.run.talked ) out += FMT_FORMAT( "  saying {} (priority {}) {:.1f} s more\n", m.run.saying.file.empty() ? limen::stl::string( "(nothing played)" ) : m.run.saying.file, m.run.saying.priority, m.run.talked - ::now() );
 			}
 			auto* weapon = ::weaponOf( self );
 			out += FMT_FORMAT( "  in hand: {}; items: {}\n", weapon ? weapon->name() : limen::stl::string( "none" ), self.hasComponent<limen::InventoryBehavior::State>() ? limen::inventory::items( self ).size() : 0 );
@@ -832,8 +907,11 @@ void limen::NpcBehavior::State::unpack( limen::Object& self, limen::record::Read
 const limen::property::Table& limen::NpcBehavior::Line::properties() {
 	using Self = limen::NpcBehavior::Line;
 	static const auto table = limen::property::table<Self>( "line", {
-		LIMEN_PROPERTY( sound, "sound", "what it says, a sound ref" ),
+		LIMEN_PROPERTY( sounds, "sounds", "what it says, sound refs: one at random" ),
 		LIMEN_PROPERTY( quiet, "quiet", "seconds it says no other after" ).min( 0 ),
+		LIMEN_PROPERTY( again, "again", "seconds before it says this one again, between the two (an \"at\" line: so often)" ),
+		LIMEN_PROPERTY( chance, "chance", "the share of the times it comes to it it says it" ).range( 0, 1 ),
+		LIMEN_PROPERTY( priority, "priority", "one higher cuts short what it is saying" ),
 	} );
 	return table;
 }
@@ -855,6 +933,8 @@ const limen::property::Table& limen::NpcBehavior::Regard::properties() {
 		LIMEN_PROPERTY( who, "who", "a name, a faction, or !player" ),
 		LIMEN_PROPERTY( disposition, "disposition", "hate, fear, like or neutral" ),
 		LIMEN_PROPERTY( priority, "priority", "how much it cares, over others it regards so" ),
+		LIMEN_PROPERTY( quest, "quest", "it holds while this quest bit is set (the scene's); none: always" ),
+		LIMEN_PROPERTY( provoked, "provoked", "it holds no longer for so many seconds after that one hurt it; less than 0: hurt or not" ),
 	} );
 	return table;
 }
@@ -889,6 +969,7 @@ const limen::property::Table& limen::NpcBehavior::State::properties() {
 		LIMEN_PROPERTY( memory.free, "npc.memory.free", "seconds it knows where one it lost goes" ).min( 0 ),
 		LIMEN_PROPERTY( memory.forget, "npc.memory.forget", "seconds it keeps one it does not sense" ).min( 0 ),
 		LIMEN_PROPERTY( memory.floor, "npc.memory.floor", "the alertness it never falls below once it has been at 3" ),
+		LIMEN_PROPERTY( memory.most, "npc.memory.most", "the most aware of one it becomes; 0 it heeds none" ),
 		LIMEN_PROPERTY( memory.engage, "npc.memory.engage", "how aware of one it is to make it its enemy" ),
 		LIMEN_PROPERTY( memory.hurts, "npc.memory.hurts", "what hurts it is known to it" ),
 		LIMEN_PROPERTY( relations, "npc.relations", "how it regards some, over the factions' table: { who, disposition, priority }" ),
@@ -914,7 +995,10 @@ const limen::property::Table& limen::NpcBehavior::State::properties() {
 		LIMEN_PROPERTY( upright.turn, "npc.upright.turn", "degrees a second it rights itself while let be; 0 never" ).min( 0 ),
 		LIMEN_PROPERTY( upright.fastest, "npc.upright.fastest", "metres a second over which it does not" ).min( 0 ),
 		LIMEN_PROPERTY( upright.spin, "npc.upright.spin", "degrees a second of its own spin over which it does not" ).min( 0 ),
-		LIMEN_PROPERTY( lines, "npc.lines", "what it says by what it comes to: { sound, quiet }" ),
+		LIMEN_PROPERTY( lines, "npc.lines", "what it says by what it comes to: { sounds, quiet, again, chance, priority }" ),
+		LIMEN_PROPERTY( apart, "npc.apart", "metres within which it says nothing over an ally that is talking; 0 it does" ).min( 0 ),
+		LIMEN_PROPERTY( silent, "npc.silent", "it says none of its lines" ),
+		LIMEN_PROPERTY( frozen, "npc.frozen", "held: it neither senses nor moves, its scenes still performed (a stasis field)" ),
 		LIMEN_PROPERTY( death.skin, "npc.death.skin", "its skin once dead; -1 none" ),
 		LIMEN_PROPERTY( death.sound, "npc.death.sound", "as it dies" ),
 		LIMEN_PROPERTY( beam.image, "npc.beam.image", "its beam's picture; none: no beam" ),
@@ -929,6 +1013,9 @@ const limen::property::Table& limen::NpcBehavior::State::properties() {
 		LIMEN_PROPERTY( move.turn, "npc.move.turn", "degrees a second its body turns to its way or its aim; 0 never" ).min( 0 ),
 		LIMEN_PROPERTY( move.arrive, "npc.move.arrive", "metres within which a step of its way is reached" ).min( 0 ),
 		LIMEN_PROPERTY( move.step, "npc.move.step", "how high a step it takes, metres" ).min( 0 ),
+		LIMEN_PROPERTY( move.doors, "npc.move.doors", "metres within which it opens the doors its walkers open as it goes; 0 none" ).min( 0 ),
+		LIMEN_PROPERTY( move.above, "npc.move.above", "its motor path: metres over the floor its place keeps (a flyer's); 0 on it" ).min( 0 ),
+		LIMEN_PROPERTY( move.feet, "npc.move.feet", "metres its place is over its feet (a model whose origin is its middle)" ).min( 0 ),
 		LIMEN_PROPERTY( move.motor, "npc.move.motor", "body: its body simulated as the player's; path: moved along its way, its feet on the navigation's floor; none: it goes nowhere" ),
 		LIMEN_PROPERTY( move.walking, "npc.move.walking", "the activity it plays walking" ),
 		LIMEN_PROPERTY( move.running, "npc.move.running", "running" ),

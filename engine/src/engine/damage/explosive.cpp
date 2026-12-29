@@ -42,12 +42,18 @@ namespace {
 		const auto category = other->getComponent<pod::PhysicsBody>().collider.category;
 		return category == pod::Collider::CATEGORY_NONE || ( category & pod::Collider::CATEGORY_TRIGGER ) ? nullptr : other;
 	}
-	// something touches it but its owner
+	// one of the same owner's as it (sent off together: a goo egg's spits and its cloud)
+	bool sibling( size_t uid, const State& m ) {
+		if ( !m.run.attacker ) return false;
+		auto* other = limen::Entity::find( uid );
+		return other && other->hasComponent<State>() && other->getComponent<State>().run.attacker == m.run.attacker;
+	}
+	// something touches it but its owner and what its owner sent off with it
 	bool touched( limen::Object& self, const State& m ) {
 		if ( !self.hasComponent<pod::PhysicsBody>() ) return false;
 		const auto& body = self.getComponent<pod::PhysicsBody>();
 		if ( !body.world ) return false;
-		for ( const size_t uid : limen::physics::getTouching( body ) ) if ( uid != m.run.attacker && uid != self.uid() && ::solid( uid ) ) return true;
+		for ( const size_t uid : limen::physics::getTouching( body ) ) if ( uid != m.run.attacker && uid != self.uid() && ::solid( uid ) && !::sibling( uid, m ) ) return true;
 		return false;
 	}
 

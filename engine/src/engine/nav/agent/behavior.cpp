@@ -68,34 +68,11 @@ namespace {
 		}
 		return push * radius;
 	}
-	// agent-openable Movers, refound periodically, not every frame
-	const limen::stl::vector<limen::Object*>& doors( double now ) {
-		static limen::stl::vector<limen::Object*> list; static double found = -1.0e9; static void* scene = NULL;
-		void* current = &limen::scene::current();
-		if ( now - found < 3.0 && scene == current ) return list;
-		found = now; scene = current; list.clear();
-		for ( auto* entity : limen::scene::current().getGraph() ) {
-			if ( !entity->hasComponent<limen::MoverBehavior::State>() || !entity->hasComponent<pod::Transform<>>() ) continue;
-			if ( !entity->getComponent<limen::MoverBehavior::State>().npcs ) continue;
-			list.emplace_back( (limen::Object*) entity );
-		}
-		return list;
-	}
 	void openDoors( limen::Object& self, limen::NavAgentBehavior::State& metadata, const pod::Vector3f& at ) {
 		const double now = limen::physics::time::current;
 		if ( now - metadata.doorsLooked < 0.25 ) return;
 		metadata.doorsLooked = now;
-		for ( auto* door : doors( now ) ) {
-			const pod::Vector3f d = limen::transform::flatten( door->getComponent<pod::Transform<>>() ).position - at;
-			if ( d.x * d.x + d.z * d.z > metadata.settings.doors.range * metadata.settings.doors.range || std::abs( d.y ) > 3.0f ) continue;
-			auto& when = metadata.opened[door->uid()];
-			if ( now - when < metadata.settings.doors.cooldown ) continue;
-			when = now;
-			limen::io::Message message;
-			message.input = "Open";
-			message.caller = message.activator = self.uid();
-			limen::io::input( *door, message );
-		}
+		limen::nav::openDoors( self, at, metadata.settings.doors.range, metadata.settings.doors.cooldown, metadata.opened );
 	}
 	limen::stl::vector<limen::Object*>& instances() {
 		static auto* list = new limen::stl::vector<limen::Object*>;
@@ -282,7 +259,10 @@ namespace {
 			return FMT_FORMAT( "hud {}{}", hud.shown ? "on" : "off", hud.pinned.empty() ? ", the nearest agent" : ", " + hud.pinned );
 		}
 		if ( arguments[0] == "doors" ) {
-			for ( auto* door : doors( -1.0e9 ) ) { const auto at = worldOf( *door ); out << door->uid() << ": " << door->name() << " at " << at.x << " " << at.y << " " << at.z << " place=" << limen::NavBehavior::placeAt( at ) << "\n"; }
+			for ( auto* door : limen::scene::current().getGraph() ) {
+				if ( !door->hasComponent<limen::MoverBehavior::State>() || !door->getComponent<limen::MoverBehavior::State>().npcs ) continue;
+				const auto at = worldOf( *door ); out << door->uid() << ": " << door->name() << " at " << at.x << " " << at.y << " " << at.z << " place=" << limen::NavBehavior::placeAt( at ) << "\n";
+			}
 			return out.str().empty() ? "no doors in the scene" : out.str();
 		}
 		if ( arguments[0] == "plans" || arguments[0] == "reply" ) {

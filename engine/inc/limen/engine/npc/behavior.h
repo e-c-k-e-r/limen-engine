@@ -40,11 +40,14 @@ namespace limen {
 			bool behind = false;
 			static const limen::property::Table& properties();
 		};
-		// how it regards one (a name, a faction, "!player"), over the factions' table
+		// how it regards one (a name, a faction, "!player"), over the factions' table; only while the scene's quest bit `quest` is set (none: always,
+		// Source's env_global: a metrocop tolerates the player while gordon_precriminal is on), and not for `provoked` s after that one hurt it
 		struct LIMEN_API Regard {
 			limen::stl::string who;
 			limen::stl::string disposition = "hate";
 			int32_t priority = 0;
+			limen::stl::string quest;
+			float provoked = -1.0f; // (less than 0: hurt or not)
 			static const limen::property::Table& properties();
 		};
 		// a place on its model (a node by name, and where on it) its eye or a muzzle is
@@ -63,10 +66,17 @@ namespace limen {
 			pod::Vector3f at = {}, aim = {};
 			bool visible = false, through = false;
 		};
-		// a line it says as it comes to something (Portal's turret's: search, deploy, active, retire, tipped...), and how long it is quiet after
+		// what it says as it comes to something (limen::npc::line: the core's "alert 1".."alert 3" as its alertness rises, "calm" as it falls back
+		// to 0, "at 0".."at 3" again and again while it stays there, "found" and "lost" its enemy, "hurt", "die"; its capabilities' "active" as
+		// it opens fire, Portal's turret's search, deploy, retire, tipped...): one of its sounds; it is quiet `quiet` s after it, says this one
+		// again no sooner than `again` s (a random time between the two; "at" lines: so often), `chance` of the times it comes to it; one of a
+		// higher `priority` cuts short what it is saying
 		struct LIMEN_API Line {
-			limen::stl::string sound;
+			limen::stl::vector<limen::stl::string> sounds;
 			float quiet = 1.75f;
+			pod::Vector2f again = { 0, 0 };
+			float chance = 1.0f;
+			int32_t priority = 0;
 			static const limen::property::Table& properties();
 		};
 		enum Changes : uint32_t { ON = 1 };
@@ -98,6 +108,7 @@ namespace limen {
 				pod::Vector3f decay = { 4.0f, 8.0f, 45.0f };
 				float free = 1.75f, forget = 60.0f;
 				uint8_t floor = 0; // its alertness never falls below this once it has been at 3 (Dark's minRelax)
+				uint8_t most = 3; // the most aware of one it becomes (Dark's AI_AlertCap: 0 its docile and posing ones, who heed none)
 				uint8_t engage = 3; // how aware of one it is to make it its enemy
 				bool hurts = true; // what hurts it is known to it at 3 (not Dark's cameras: AI_NoticeDmg)
 			} memory;
@@ -118,6 +129,9 @@ namespace limen {
 			} aim;
 			limen::stl::unordered_map<limen::stl::string, limen::stl::vector<limen::stl::string>> activities; // clips by activity (Source's ACT_*)
 			limen::stl::unordered_map<limen::stl::string, Line> lines; // what it says by what it comes to (limen::npc::line)
+			float apart = 0.0f; // metres within which it says nothing over an ally that is talking (Source's squads speak in turn); 0: it does
+			bool silent = false; // it says none of its lines (System Shock 2's Silent, until a scene lets it)
+			bool frozen = false; // held: it neither senses nor moves, its scenes still performed (System Shock 2's Frozen, a stasis field)
 			struct { int32_t skin = -1; limen::stl::string sound; } death; // as it dies: its skin (-1 none), its sound
 			// a beam from a place on it along its aim to what it meets (Portal's turrets' lasers), while it is on and alive; no picture: none
 			struct { limen::stl::string image; float width = 0.02f, range = 208.0f; pod::Vector4f color = { 1, 1, 1, 1 }; Place from; } beam;
@@ -130,10 +144,12 @@ namespace limen {
 			// how it goes where limen::npc::moveTo sends it: its walk and run (m/s), how fast it gets to them (m/s a second), how fast its body turns
 			// to its way or its aim (degrees a second; 0: it never does), within how far of a step of its way it has reached it, how high a step it
 			// takes; its motor: "body", its body simulated as the player's (limen::motor), "path", moved along its way with its feet on the
-			// navigation's floor (cheaper: what the way does not know of is not in its way), "none", it goes nowhere; the activities it plays going
-			// and standing
+			// navigation's floor (cheaper: what the way does not know of is not in its way), "none", it goes nowhere; the doors it opens as it goes
+			// (within `doors` m: those its walkers open, limen::nav::openDoors); the activities it plays going and standing
 			struct {
-				float walk = 1.5f, run = 4.0f, accel = 10.0f, turn = 0.0f, arrive = 0.4f, step = 0.45f;
+				float walk = 1.5f, run = 4.0f, accel = 10.0f, turn = 0.0f, arrive = 0.4f, step = 0.45f, doors = 1.6f;
+				float above = 0.0f; // its motor "path": the metres over the floor its place keeps (a flyer's: System Shock 2's AI_MoveZOffset); 0 on it
+				float feet = 0.0f; // metres its place is over its feet (a model whose origin is its middle: a Dark creature's); its motor "path" keeps it so
 				limen::stl::string motor = "none"; // (none: it goes nowhere, a turret)
 				limen::stl::string walking = "ACT_WALK", running = "ACT_RUN", standing = "ACT_IDLE", wary = "ACT_IDLE_ANGRY"; // (wary: standing with an enemy, or alert)
 			} move;
@@ -152,6 +168,7 @@ namespace limen {
 				limen::stl::string bidder;
 				float bid = 0.0f;
 				limen::stl::string looping; // what it loops on its skin, a node of a bigger graph's (limen::npc::play)
+				struct { limen::stl::string clip; double since = -1.0; float length = 0.0f; pod::Vector4f at = {}; } carried; // a clip that moves it as it plays (pod::Animation::motion): since when, how far it has gone
 				limen::npc::Schedule schedule;
 				size_t task = 0;
 				double taskSince = -1.0;
@@ -169,6 +186,8 @@ namespace limen {
 				bool tipped = false, held = false;
 				bool ready = true; // able to act (one that opens is not while it is closed: DeployBehavior)
 				double talked = -1.0; // quiet until then
+				struct { limen::stl::string file; int32_t priority = 0; } saying; // the line it is saying (until `talked`): its file, its priority
+				limen::stl::unordered_map<limen::stl::string, double> said; // when each line may be said again
 				bool beaming = false;
 				// where it is going: its way, the step it goes to, how it goes, how it is getting on, the activity it plays for it
 				struct {
@@ -177,6 +196,7 @@ namespace limen {
 					limen::npc::Going status = limen::npc::Going::STILL;
 					double planned = -1.0, checked = -1.0; pod::Vector3f checkedAt = {}; uint8_t stalls = 0;
 					limen::stl::string playing;
+					double doorsLooked = -1.0; limen::stl::unordered_map<size_t, double> opened; // (when each door was told to open)
 				} move;
 			} run;
 
@@ -242,6 +262,17 @@ namespace limen {
 		LIMEN_BEHAVIOR_DEFINE_STATE(
 			struct { float player = 0.5f, other = 0.1f, far = 0.0f; } grace;
 			float reach = 0.0f; // (m) it fights from as far as this, no further than its weapon reaches; 0: as far as it sees
+			// (m) one that carries weapons that reach unalike fights one nearer than this with the one that reaches least (closing in to its reach),
+			// one further with the one that reaches furthest (System Shock 2's monkeys swing within 10 ft, shoot beyond); 0: with the one in hand
+			float close = 0.0f;
+			bool dies = false; // its attack is its end: within its reach it plays its activity once and dies (System Shock 2's protocol droids: its death its blast)
+			// within `reach` m of its enemy and on the ground, its body thrown at it on the arc that lands it there at `speed` m/s across (as
+			// Half-Life 2's headcrabs: its rise what its gravity takes), no sooner than a time between `every`'s two after the last (System
+			// Shock 2's grubs); a reach of 0: it does not
+			struct { float reach = 0.0f, speed = 0.0f; pod::Vector2f every = { 1, 2 }; } leap;
+			// having struck, it draws back to a place so many metres from its enemy before it closes in again, a few seconds at most (System
+			// Shock 2's swarms, Half-Life 2's manhacks); 0: it stays
+			float withdraw = 0.0f;
 			float lost = 0.0f; // seconds out of its sight it still fights one where it stands
 			float suppress = 0.0f; // seconds it fires at where it lost one (0 none)
 			struct { uint32_t burst = 0; float pause = 0.0f, lock = 0.0f, cooldown = 0.0f; limen::stl::string lockSound, lockedSound; int32_t lockSkin = -1, lockedSkin = -1; } fire;
@@ -255,6 +286,10 @@ namespace limen {
 				uint32_t shots = 0;
 				size_t target = 0, found = 0; // the one its grace was for, the one it said it found
 				bool firing = false;
+				bool near = false; double thwarted = -1.0; // it holds its near weapon; until when it fights from afar, finding no way near
+				double dying = -1.0; // when its attack that ends it began; -1 none
+				double leapt = -1.0; // when it may leap again
+				double struck = -1.0, withdrawn = -1.0; pod::Vector3f back = {}; // when it struck (it draws back a beat after); until when it draws back, to where
 			} run;
 			static const limen::property::Table& properties();
 			void pack( limen::Object&, limen::record::Writer& );
@@ -345,9 +380,112 @@ namespace limen {
 			void unpack( limen::Object&, limen::record::Reader& );
 		);
 	}
+	// it performs scenes: a scene's steps as its turn, over what it does as far as its `priority` bids (a fight's 50) (System Shock 2's watches and
+	// signal responses, pseudo-scripts). A scene starts as it is told to (its input Perform, the scene's name: a signal), or as its watch sees the
+	// player (`self`: itself) come within `radius` m across and `height` up or down of its place (`at`, a name; none: its own) while it is at least
+	// `least` and at most `most` aware; then not again for `again` s (less than 0: once). Its steps, in turn: goto (`what` a name; `number` 1
+	// runs), teleport (to `what`, turned as it is), face (`what`), align (turns to face the way `what` faces), play (an activity or clip, as long
+	// as it lasts or `number` s of it, the rest played on), loop (plays `what` over and over: the scene holds there until it is cancelled), say (a sound), wait (`number` s), use (sends
+	// `what` its `value` input; none: Use where it takes it, a button's press, else TurnOn, a trap's), signal (tells `value`'s names, and those
+	// that perform within `number` m, to perform `what`), set (`on`'s property `what`, none its own, to `value`, JSON), link and unlink (`on`,
+	// none itself, gets or loses a link of relation `what` to `value`), forget (what it knows of others), enemy (knows `what` as its enemy),
+	// output (fires its output `what`), cue (fires its cue's output `what`), die. A scene may also be given it (give: a cue's, Source's
+	// scripted_sequence), performed as it bids, its names "!cue" its cue
+	namespace PerformBehavior {
+		struct LIMEN_API Step {
+			limen::stl::string kind, what, value, on;
+			float number = 0.0f;
+			static const limen::property::Table& properties();
+		};
+		struct LIMEN_API Scene {
+			limen::stl::string name;
+			limen::stl::vector<Step> steps;
+			float priority = 70.0f;
+			struct { float radius = 0.0f, height = 0.0f; limen::stl::string at; uint8_t least = 0, most = 3; bool self = false; } watch;
+			float again = -1.0f;
+			static const limen::property::Table& properties();
+		};
+		LIMEN_BEHAVIOR_DEFINE_TYPE();
+		EXT_BEHAVIOR_DEFINE_TRAITS();
+		EXT_BEHAVIOR_DEFINE_FUNCTIONS();
+		LIMEN_BEHAVIOR_DEFINE_STATE(
+			limen::stl::vector<Scene> scenes;
+
+			// runtime state, not properties
+			struct {
+				int32_t scene = -1; // the one it performs, -1 none, -2 the one given it
+				size_t step = 0; double since = -1.0; bool first = true; // its step, since when, not yet begun
+				limen::stl::vector<double> next; // by scene: when it may be performed again (infinite: never)
+				limen::stl::vector<uint8_t> told; // by scene: told to perform it
+				double observed = -1.0;
+				Scene given; size_t cue = 0; bool givenTold = false; // the scene given it, by whom (its cue: limen::CueBehavior), not yet begun
+				size_t resume = 0; // the cue to give it its scene again at its next think (read back from a record)
+			} run;
+			static const limen::property::Table& properties();
+			void pack( limen::Object&, limen::record::Writer& );
+			void unpack( limen::Object&, limen::record::Reader& );
+		);
+		// it is told to perform its scene of this name (none such, or not yet again: false)
+		bool LIMEN_API perform( limen::Object&, const limen::stl::string& name );
+		// those of `names` (I/O targets, commas between), and those that perform within `within` m of it, told to perform `name`
+		void LIMEN_API tell( limen::Object&, const limen::stl::string& name, const limen::stl::string& names, float within = 0.0f );
+		// a scene given it by `cue` (an entity: its outputs fired by the scene's cue steps), performed as it bids in place of any given before
+		void LIMEN_API give( limen::Object&, const Scene& scene, size_t cue );
+		// the scene `cue` gave it no longer performed (0: any given); false: none of its
+		bool LIMEN_API cancel( limen::Object&, size_t cue );
+		// the cue whose scene it performs, 0 none
+		size_t LIMEN_API cueOf( limen::Object& );
+	}
+	// it has an NPC perform its scene (Source's scripted_sequence and aiscripted_schedule): the one it names (`who`: a name, else a kind; the
+	// nearest within `within` m of it, 0 anywhere; one performing another's the last), given its scene (limen::PerformBehavior::give: its names
+	// "!cue" this) as BeginSequence or StartSchedule tells it to, its `waiting` (its way there and its wait) as MoveToPosition does, or from its
+	// start (`waits`). CancelSequence or StopSchedule ends it (OnCancelSequence). Its scenes' cue steps fire its outputs (OnBeginSequence,
+	// OnEndSequence); `again`: begun again after it ends, else once
+	namespace CueBehavior {
+		LIMEN_BEHAVIOR_DEFINE_TYPE();
+		EXT_BEHAVIOR_DEFINE_TRAITS();
+		EXT_BEHAVIOR_DEFINE_FUNCTIONS();
+		LIMEN_BEHAVIOR_DEFINE_STATE(
+			limen::stl::string who;
+			float within = 0.0f;
+			limen::PerformBehavior::Scene scene;
+			limen::PerformBehavior::Scene waiting; // none: its scene's way there alone
+			bool again = false;
+			bool start = false; // begun as its scene starts
+			bool waits = false; // its waiting given as its scene starts
+
+			// runtime state, not properties
+			struct { size_t npc = 0; bool done = false; } run;
+			static const limen::property::Table& properties();
+			void pack( limen::Object&, limen::record::Writer& );
+			void unpack( limen::Object&, limen::record::Reader& );
+		);
+		// its NPC given its scene (all of it, else its waiting); false: none to give it, or done
+		bool LIMEN_API begin( limen::Object&, bool whole = true );
+		// its NPC no longer performs it
+		void LIMEN_API cancel( limen::Object& );
+		// `npc` given its scene again, from its start (all of it where it was begun, else its waiting): an NPC read back from a record mid-way
+		void LIMEN_API resume( limen::Object&, limen::Object& npc );
+	}
+	// hurt, it flinches: it stops where it is and plays its `activity` once (System Shock 2's ReceiveWound), then goes on with what it did; hurt
+	// again as it does, again after
+	namespace FlinchBehavior {
+		LIMEN_BEHAVIOR_DEFINE_TYPE();
+		EXT_BEHAVIOR_DEFINE_TRAITS();
+		EXT_BEHAVIOR_DEFINE_FUNCTIONS();
+		LIMEN_BEHAVIOR_DEFINE_STATE(
+			limen::stl::string activity = "flinch";
+
+			// runtime state, not properties
+			struct { double flinched = -1.0, until = -1.0; } run; // when its flinch started, until when it plays
+			static const limen::property::Table& properties();
+			void pack( limen::Object&, limen::record::Writer& );
+			void unpack( limen::Object&, limen::record::Reader& );
+		);
+	}
 	// it watches what it finds and raises the alarm (cameras): one it heeds (sensed at `follows` or more, or its enemy, within `hold` s) its aim
-	// follows; found within `near` (0: anywhere it sees) its found sound, and where it is `angry` its alarm and its clicks; what it says as its
-	// alertness comes to each level (Dark's camera's lines); at 3 it signals where it `signals` (TurnOn along its links)
+	// follows; found within `near` (0: anywhere it sees) its found sound, and where it is `angry` its alarm and its clicks (what it says as its
+	// alertness changes: its NPC's lines); at 3 it signals where it `signals` (TurnOn along its links)
 	namespace AlarmBehavior {
 		LIMEN_BEHAVIOR_DEFINE_TYPE();
 		EXT_BEHAVIOR_DEFINE_TRAITS();
@@ -358,7 +496,6 @@ namespace limen {
 			float hold = 0.5f;
 			uint8_t follows = 2;
 			struct { limen::stl::string found, lost, angry, click; } sounds;
-			limen::stl::vector<limen::stl::string> levels; // what it says as its alertness comes to 0, 1, 2, 3 (Dark's camera: cambak, camto1..3)
 			bool signals = false;
 
 			// runtime state, not properties

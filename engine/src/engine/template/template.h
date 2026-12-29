@@ -45,6 +45,8 @@ namespace limen {
 			bool on = true;
 			ext::json::Value given; // properties set on each, by name (an energy ball's life)
 			limen::stl::string sound; // as one is sent off
+			float every = 0.0f; // seconds between those it starts with (an emitter's: System Shock 2's goo egg spits four, a tenth of a second apart)
+			limen::stl::vector<limen::stl::string> more; // descriptions let out where it is with each it sends off (at rest: the goo egg's cloud)
 
 			// runtime state, not properties
 			struct {
@@ -53,6 +55,7 @@ namespace limen {
 				// what it sent off that is still out (uids), and which of them it hears go off (a hook: a save's load brings them back without)
 				limen::stl::vector<size_t> out;
 				limen::stl::vector<size_t> heard;
+				size_t owner = 0; // whose what it sends off is (spared its contact): the one that let it out, else itself
 			} run;
 			static const limen::property::Table& properties();
 			void pack( limen::Object&, limen::record::Writer& );

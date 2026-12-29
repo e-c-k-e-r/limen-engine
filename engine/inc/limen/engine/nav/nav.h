@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <functional>
 
+namespace limen { class Entity; }
 namespace limen {
 	namespace nav {
 		enum LinkKind : uint8_t {
@@ -98,6 +99,9 @@ namespace limen {
 			float snap = 3.0f;
 		};
 		Path LIMEN_API find( const Mesh& mesh, const pod::Vector3f& from, const pod::Vector3f& to, const Query& query = Query{} );
+		// the doors its walkers open (Movers with mover.npcs) within `range` m of `at` across (3 up or down) told to Open by `opener`, each no sooner
+		// than `cooldown` s after it last told it (`opened`: when, by door)
+		void LIMEN_API openDoors( limen::Entity& opener, const pod::Vector3f& at, float range, float cooldown, limen::stl::unordered_map<size_t, double>& opened );
 
 		// mesh for a generated world: sample the ground in cells of `cell`, merge walkable ones
 		struct LIMEN_API BuilderSettings { float cell = 0.5f, step = 0.45f, flat = 0.08f; };

@@ -1,3 +1,4 @@
+#include "../damage/behavior.h"
 #include <algorithm>
 #include "template.h"
 #include <limen/engine/description/description.h>
@@ -338,17 +339,33 @@ namespace {
 limen::Object* limen::LauncherBehavior::launch( limen::Object& self ) {
 	auto& m = self.getComponent<State>();
 	if ( m.what.empty() ) return nullptr;
-	const auto* description = limen::description::load( limen::io::resolveURI( m.what, self.getComponent<limen::ObjectBehavior::State>().system.root ) );
-	if ( !description ) return nullptr;
-	auto& scene = self.getRootParent<limen::Object>();
-	auto& made = scene.makeChild( *description, false );
-	limen::description::spawn( made );
 	const auto at = ::worldOf( self );
-	auto& transform = made.getComponent<pod::Transform<>>();
-	transform.position = at.position;
-	transform.orientation = at.orientation;
-	transform.reference = &scene.getComponent<pod::Transform<>>();
-	made.initialize();
+	auto& scene = self.getRootParent<limen::Object>();
+	// one of a description made where it is, turned as it is
+	const auto make = [&]( const limen::stl::string& what ) -> limen::Object* {
+		const auto* description = limen::description::load( limen::io::resolveURI( what, self.getComponent<limen::ObjectBehavior::State>().system.root ) );
+		if ( !description ) return nullptr;
+		auto& made = scene.makeChild( *description, false );
+		limen::description::spawn( made );
+		auto& transform = made.getComponent<pod::Transform<>>();
+		transform.position = at.position;
+		transform.orientation = at.orientation;
+		transform.reference = &scene.getComponent<pod::Transform<>>();
+		made.initialize();
+		return &made;
+	};
+	// (each its owner's, spared its contact: a goo egg's spits leave the egg they come out of; a launcher let out passes its owner on)
+	const size_t owner = m.run.owner ? m.run.owner : self.uid();
+	const auto owned = [&]( limen::Object* made ) {
+		if ( !made ) return;
+		if ( made->hasComponent<limen::ExplosiveBehavior::State>() ) limen::ExplosiveBehavior::own( *made, owner );
+		if ( made->hasComponent<limen::LauncherBehavior::State>() ) made->getComponent<limen::LauncherBehavior::State>().run.owner = owner;
+	};
+	for ( const auto& also : m.more ) owned( make( also ) );
+	auto* sent = make( m.what );
+	if ( !sent ) return nullptr;
+	owned( sent );
+	auto& made = *sent;
 	if ( m.given.is_object() ) for ( const auto& [ name, value ] : m.given.items() ) {
 		const auto why = limen::property::set( made, name, value );
 		if ( !why.empty() ) LIMEN_MSG_WARNING( "{}: what it sends off is not given {}: {}", self.name(), name, why );
@@ -384,13 +401,15 @@ void limen::LauncherBehavior::initialize( limen::Object& self ) {
 		for ( auto& when : m.run.due ) when -= limen::time::current;
 	} } );
 	limen::io::declare( self, limen::io::Input{ "LaunchBall", Kind::NONE, "one sent off now", []( limen::Entity& e, const limen::io::Message& ) { limen::LauncherBehavior::launch( e.as<limen::Object>() ); } } );
+	// (one signals reach, Dark's: as LaunchBall; System Shock 2's egg lets out its grub or swarm as its tripwire turns it on)
+	if ( !self.getComponent<limen::io::Links>().signals.empty() ) limen::io::declare( self, limen::io::Input{ "TurnOn", Kind::NONE, "as LaunchBall", []( limen::Entity& e, const limen::io::Message& ) { limen::LauncherBehavior::launch( e.as<limen::Object>() ); } } );
 	limen::io::declare( self, limen::io::Output{ "OnPostSpawnBall", Kind::NONE, "one was sent off (it the activator)" } );
 }
 void limen::LauncherBehavior::tick( limen::Object& self ) {
 	const uint32_t token = self.wakeToken();
 	auto& m = self.getComponent<State>();
 	const double now = limen::time::current;
-	if ( !m.run.started ) { m.run.started = true; for ( uint32_t i = 0; i < m.count; ++i ) m.run.due.emplace_back( m.on ? now : 0.0 ); }
+	if ( !m.run.started ) { m.run.started = true; for ( uint32_t i = 0; i < m.count; ++i ) m.run.due.emplace_back( ( m.on ? now : 0.0 ) + i * std::max( 0.0f, m.every ) ); }
 	// what it sent off, brought back by a load: heard again (one gone meanwhile: gone, not made again)
 	for ( size_t i = 0; i < m.run.out.size(); ) {
 		auto* ball = limen::Entity::find( m.run.out[i] );
@@ -420,6 +439,8 @@ const limen::property::Table& limen::LauncherBehavior::State::properties() {
 		LIMEN_PROPERTY( on, "launcher.on", "it sends them off" ),
 		LIMEN_PROPERTY( given, "launcher.given", "properties set on each, by name" ),
 		LIMEN_PROPERTY( sound, "launcher.sound", "as one is sent off" ),
+		LIMEN_PROPERTY( every, "launcher.every", "seconds between those it starts with" ).min( 0 ),
+		LIMEN_PROPERTY( more, "launcher.more", "descriptions let out where it is with each it sends off" ).file(),
 	} );
 	return table;
 }

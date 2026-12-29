@@ -664,6 +664,23 @@ float limen::animator::length( limen::Object& root, const limen::stl::string& cl
 	return found != resources.animations.map.end() ? std::max( 0.0f, found->second.end - found->second.start ) : 0.0f;
 }
 
+bool limen::animator::motionOf( limen::Object& root, const limen::stl::string& clip, float time, pod::Vector4f& at ) {
+	auto& resources = limen::graph::ofHolder<limen::graph::Resources>( root );
+	limen::stl::string key = limen::graph::modelOf( root ).key;
+	if ( key != "" ) key += ":";
+	const auto found = resources.animations.map.find( key + clip );
+	if ( found == resources.animations.map.end() || found->second.motion.empty() ) return false;
+	const auto& clipped = found->second;
+	const auto& motion = clipped.motion;
+	const float length = std::max( 0.0f, clipped.end - clipped.start );
+	const float share = motion.size() < 2 || length <= 0.0f ? 1.0f : std::clamp( time / length, 0.0f, 1.0f );
+	const float place = share * (float) ( motion.size() - 1 );
+	const size_t i = std::min( (size_t) place, motion.size() - 1 ), j = std::min( i + 1, motion.size() - 1 );
+	const float t = place - (float) i;
+	at = motion[i] + ( motion[j] - motion[i] ) * t;
+	return true;
+}
+
 void limen::animator::update( limen::Object& root, float delta ) {
 	// update our instances
 	auto& resources = limen::graph::ofHolder<limen::graph::Resources>( root );

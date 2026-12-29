@@ -1,4 +1,5 @@
 #include <limen/ext/valve/npcs.h>
+#include <limen/ext/valve/items.h>
 #include <limen/ext/valve/common.h>
 #include <limen/ext/valve/mdl.h>
 #include <limen/engine/npc/npc.h>
@@ -107,16 +108,6 @@ bool ext::valve::describesNpc( const limen::stl::string& classname ) {
 		|| classname == "npc_metropolice" || classname == "npc_combine_s";
 }
 namespace {
-	// what an NPC plays by what it holds (Half-Life 2's weapons' acttables: weapon_pistol.cpp's, weapon_smg1.cpp's...): its activity for each of
-	// idle, idle angry, walk, run, attack; none: the base one
-	struct Translated { const char* weapon; const char* idle; const char* angry; const char* walk; const char* run; const char* attack; };
-	const Translated TRANSLATED[] = {
-		{ "weapon_pistol", "ACT_IDLE_PISTOL", "ACT_IDLE_ANGRY_PISTOL", "ACT_WALK_PISTOL", "ACT_RUN_PISTOL", "ACT_RANGE_ATTACK_PISTOL" },
-		{ "weapon_smg1", "ACT_IDLE_SMG1", "ACT_IDLE_ANGRY_SMG1", "ACT_WALK_RIFLE", "ACT_RUN_RIFLE", "ACT_RANGE_ATTACK_SMG1" },
-		{ "weapon_ar2", "ACT_IDLE_SMG1", "ACT_IDLE_ANGRY_SMG1", "ACT_WALK_RIFLE", "ACT_RUN_RIFLE", "ACT_RANGE_ATTACK_AR2" },
-		{ "weapon_shotgun", "ACT_IDLE_SMG1", "ACT_IDLE_ANGRY_SHOTGUN", "ACT_WALK_RIFLE", "ACT_RUN_RIFLE", "ACT_RANGE_ATTACK_SHOTGUN" },
-		{ "weapon_stunstick", nullptr, "ACT_IDLE_ANGRY_MELEE", nullptr, nullptr, "ACT_MELEE_ATTACK_SWING" }, // (a club: it fights from as near as it swings)
-	};
 	// a walking soldier of Half-Life 2's (npc_metropolice.cpp, npc_combine_s.cpp over ai_basenpc.cpp): its model, its body (the Human hull, 13 by
 	// 72 units, simulated), its weapon in hand (`additionalequipment`) shown on its right hand, what it plays by that weapon (only those of its
 	// sequences read), it sees 2048 units 130 degrees about it, hears, fights from its weapon's reach closing in, hunts what it lost, looks into what
@@ -126,27 +117,24 @@ namespace {
 		limen::stl::string weapon = limen::string::lowercase( keys.text( "additionalequipment" ) );
 		if ( weapon == "0" || weapon == "none" ) weapon.clear();
 		ext::valve::npcModel( b, model, "eyes", { "anim_attachment_RH" }, "", "", "" );
-		// its activities by its weapon, as its model has them; its clips those alone (a whole animation set read for each kind is slow)
+		// its activities, and those its weapon has it play instead (its acttable: weapon.activities), as its model has them; its clips those alone
+		// (a whole animation set read for each kind is slow)
 		limen::stl::vector<ext::valve::Sequence> sequences;
 		ext::valve::mdlSequences( file, sequences );
-		const auto has = [&]( const limen::stl::string& activity ) { return std::any_of( sequences.begin(), sequences.end(), [&]( const auto& s ) { return s.activity == activity; } ); };
-		const Translated* table = nullptr;
-		for ( const auto& t : ::TRANSLATED ) if ( weapon == t.weapon ) table = &t;
-		const auto pick = [&]( const char* translated, const char* base ) -> limen::stl::string { return translated && has( translated ) ? translated : base; };
-		const limen::stl::string idle = pick( table ? table->idle : nullptr, "ACT_IDLE" ), angry = pick( table ? table->angry : nullptr, "ACT_IDLE_ANGRY" );
-		const limen::stl::string walking = pick( table ? table->walk : nullptr, "ACT_WALK" ), running = pick( table ? table->run : nullptr, "ACT_RUN" );
-		const limen::stl::string attack = pick( table ? table->attack : nullptr, "ACT_RANGE_ATTACK1" );
+		limen::stl::vector<limen::stl::string> wanted = { "ACT_IDLE", "ACT_IDLE_ANGRY", "ACT_WALK", "ACT_RUN", "ACT_RANGE_ATTACK1" };
+		for ( const auto& [ own, instead ] : ext::valve::weaponActivities( weapon ) ) wanted.emplace_back( instead );
 		limen::stl::unordered_map<limen::stl::string, limen::stl::vector<limen::stl::string>> activities;
 		limen::stl::vector<limen::stl::string> clips;
 		limen::stl::string shapes = ext::valve::mdlVariant( model, 0, 0 );
-		for ( const auto& s : sequences ) for ( const auto& wanted : { idle, angry, walking, running, attack } ) if ( s.activity == wanted ) {
+		for ( const auto& s : sequences ) if ( std::find( wanted.begin(), wanted.end(), s.activity ) != wanted.end() && std::find( clips.begin(), clips.end(), s.name ) == clips.end() ) {
 			activities[s.activity].emplace_back( s.name );
 			clips.emplace_back( s.name );
 			shapes += "#" + s.name;
 		}
 		b.set( "npc.activities", activities ).set( "graph.valve.sequences", clips ).set( "graph.key", shapes ).set( "graph.renderer.skinned", true );
 		b.set( "npc.move.motor", limen::stl::string( "body" ) ).set( "npc.move.walk", walk ).set( "npc.move.run", run ).set( "npc.move.turn", 360.0f );
-		b.set( "npc.move.standing", idle ).set( "npc.move.wary", angry ).set( "npc.move.walking", walking ).set( "npc.move.running", running );
+		b.set( "npc.move.standing", limen::stl::string( "ACT_IDLE" ) ).set( "npc.move.wary", limen::stl::string( "ACT_IDLE_ANGRY" ) );
+		b.set( "npc.move.walking", limen::stl::string( "ACT_WALK" ) ).set( "npc.move.running", limen::stl::string( "ACT_RUN" ) );
 		b.set( "physics.type", limen::stl::string( "capsule" ) ).set( "physics.radius", 13.0f * UNITS ).set( "physics.height", ( 72.0f - 26.0f ) * UNITS );
 		b.set( "physics.offset", pod::Vector3f{ 0, 36.0f * UNITS, 0 } ).set( "physics.mass", 80.0f ).set( "physics.inertia", false ).set( "physics.friction", 0.9f );
 		b.set( "physics.category", limen::stl::string( "npc" ) ).set( "physics.mask", limen::stl::string( "npc" ) );
@@ -161,7 +149,7 @@ namespace {
 		b.set( "npc.aim.parameters.yaw", limen::stl::string( "aim_yaw" ) ).set( "npc.aim.parameters.pitch", limen::stl::string( "aim_pitch" ) ).set( "npc.aim.parameters.ways", pod::Vector2f{ -1, 1 } );
 		b.set( "attack.reach", 1024.0f * UNITS ).set( "attack.lost", 1.5f ).set( "attack.grace.player", 0.3f ).set( "attack.grace.other", 0.2f );
 		b.set( "attack.fire.burst", 4u ).set( "attack.fire.pause", 0.8f );
-		if ( has( attack ) ) b.set( "attack.activities", limen::stl::vector<limen::stl::string>{ attack } );
+		b.set( "attack.activities", limen::stl::vector<limen::stl::string>{ "ACT_RANGE_ATTACK1" } );
 		b.set( "search.time", 8.0f ).set( "patrol.idle", limen::stl::string( "post" ) );
 		if ( !weapon.empty() ) {
 			b.behavior( "InventoryBehavior" );
