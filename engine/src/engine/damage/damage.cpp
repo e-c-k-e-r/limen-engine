@@ -3,6 +3,7 @@
 #include <limen/utils/math/physics.h>
 
 #include "../volume/behavior.h"
+#include <limen/engine/npc/behavior.h>
 
 #include <algorithm>
 #include <cmath>
@@ -26,6 +27,8 @@ limen::stl::string limen::damage::nameOf( uint32_t kind ) {
 	return "";
 }
 bool limen::damage::apply( limen::Entity& target, float amount, uint32_t kind, size_t inflictor, size_t attacker ) {
+	// an NPC knows what hurt it, with health or without (a turret that only falls over)
+	if ( amount > 0.0f && target.hasComponent<limen::NpcBehavior::State>() ) limen::NpcBehavior::hurt( target.as<limen::Object>(), amount, attacker );
 	if ( amount == 0.0f || !target.hasComponent<limen::HealthBehavior::State>() ) return false;
 	return limen::HealthBehavior::hurt( target.as<limen::Object>(), amount, kind, inflictor, attacker );
 }

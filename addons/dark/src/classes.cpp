@@ -156,7 +156,9 @@ bool ext::lgs::describeClass( limen::description::Builder& builder, const DarkOb
 	// fires its gun's bursts, closes at 1
 	if ( dark.guard ) {
 		const auto& g = *dark.guard;
-		builder.behavior( "ActorBehavior" ).behavior( "NpcBehavior" ).behavior( g.camera ? "WatcherBehavior" : "SentryBehavior" );
+		builder.behavior( "ActorBehavior" ).behavior( "NpcBehavior" ).behavior( "PatrolBehavior" );
+		if ( g.camera ) builder.behavior( "AlarmBehavior" );
+		else builder.behavior( "AttackBehavior" ).behavior( "SearchBehavior" ).behavior( "DeployBehavior" );
 		builder.set( "actor.faction", ::factionOf( g.team ) ).set( "actor.class", limen::stl::string( g.camera ? "camera" : "turret" ) );
 		limen::stl::vector<limen::NpcBehavior::Cone> cones;
 		for ( const auto& c : g.cones ) { limen::NpcBehavior::Cone cone; cone.angle = c.angle; cone.height = c.height; cone.range = c.range; cone.level = 3; cone.alerts = c.alerts; cone.behind = c.behind; cones.emplace_back( cone ); }
@@ -174,17 +176,18 @@ bool ext::lgs::describeClass( limen::description::Builder& builder, const DarkOb
 			const float half = std::max( 1.0f, 0.5f * std::fabs( g.scanTo - g.scanFrom ) );
 			builder.set( "npc.aim.pitch limits", pod::Vector2f{ -90, 90 } );
 			builder.set( "npc.aim.sweep", pod::Vector2f{ half, 0 } ).set( "npc.aim.sweep rate", pod::Vector2f{ g.scanSpeed / half, 0 } );
-			builder.set( "watcher.follows", (uint8_t) 2 ).set( "watcher.hold", std::max( 0.5f, g.free ) ).set( "watcher.signals", true ).set( "watcher.falls", false );
-			builder.set( "watcher.levels", limen::stl::vector<limen::stl::string>{ "schema:cambak", "schema:camto1", "schema:camto2", "schema:camto3" } );
+			builder.set( "alarm.follows", (uint8_t) 2 ).set( "alarm.hold", std::max( 0.5f, g.free ) ).set( "alarm.signals", true );
+			builder.set( "alarm.levels", limen::stl::vector<limen::stl::string>{ "schema:cambak", "schema:camto1", "schema:camto2", "schema:camto3" } );
+			builder.set( "patrol.idle", limen::stl::string( "sweep" ) );
 		} else {
 			builder.set( "npc.aim.pitch limits", pod::Vector2f{ -g.pitch, g.pitch } ).set( "npc.aim.cone", g.cone ).set( "npc.aim.sweep", pod::Vector2f{ 0, 0 } );
-			builder.set( "sentry.wakes", (uint8_t) 3 ).set( "sentry.calm", (uint8_t) 1 ).set( "sentry.search", 0.0f ).set( "sentry.suppress", 0.0f );
-			builder.set( "sentry.grace.player", 0.0f ).set( "sentry.grace.other", 0.0f );
-			for ( const char* activity : { "sentry.activities.open", "sentry.activities.openIdle", "sentry.activities.close", "sentry.activities.closedIdle" } ) builder.set( activity, limen::stl::string() );
-			builder.set( "sentry.activities.fire", limen::stl::vector<limen::stl::string>{} );
-			if ( !g.slide.empty() ) builder.set( "sentry.slide.node", g.slide ).set( "sentry.slide.open", g.slideOpen ).set( "sentry.slide.speed", g.slideSpeed );
-			builder.set( "sentry.fire.burst", (uint32_t) g.burst ).set( "sentry.fire.pause", g.pause );
-			builder.set( "sentry.sounds.open", limen::stl::string( "schema:turopen" ) ).set( "sentry.sounds.close", limen::stl::string( "schema:turclose" ) );
+			// (it opens at 3 where it pops up, looks about while over 1)
+			builder.set( "deploy.wakes", (uint8_t) 3 ).set( "search.calm", (uint8_t) 1 ).set( "search.time", 0.0f );
+			builder.set( "attack.grace.player", 0.0f ).set( "attack.grace.other", 0.0f );
+			if ( !g.slide.empty() ) builder.set( "deploy.slide.node", g.slide ).set( "deploy.slide.open", g.slideOpen ).set( "deploy.slide.speed", g.slideSpeed );
+			builder.set( "attack.fire.burst", (uint32_t) g.burst ).set( "attack.fire.pause", g.pause );
+			builder.set( "deploy.sounds.open", limen::stl::string( "schema:turopen" ) ).set( "deploy.sounds.close", limen::stl::string( "schema:turclose" ) );
+			builder.set( "patrol.idle", limen::stl::string( "ahead" ) );
 			if ( g.muzzled ) builder.set( "npc.muzzles", limen::stl::vector<limen::NpcBehavior::Place>{ { g.yaw, g.muzzle } } );
 			if ( g.gun ) {
 				builder.behavior( "InventoryBehavior" );

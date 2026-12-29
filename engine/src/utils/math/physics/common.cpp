@@ -186,6 +186,8 @@ bool impl::shouldCollide( const pod::Collider& a, const pod::Collider& b ) {
 }
 bool impl::shouldCollide( const pod::PhysicsBody& a, const pod::PhysicsBody& b ) {
 	if ( a.inverseMass == 0.0f && b.inverseMass == 0.0f ) return false; // this shouldn't ever happen if we're segregating static bodies from dynamic bodies in the broadphase
+	// (one that spares the other's entity: a projectile and what launched it)
+	if ( ( a.spared && b.object && a.spared == b.object->uid() ) || ( b.spared && a.object && b.spared == a.object->uid() ) ) return false;
 	return impl::shouldCollide( a.collider, b.collider );
 }
 

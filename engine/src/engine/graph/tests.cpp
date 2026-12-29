@@ -443,6 +443,21 @@ TEST(GraphPlayers_AnAnimationPlaysOnTheNodesOfItsSkinAndLoops, {
 	limen::animator::playOn( c.root, 0, "clip", false, std::numeric_limits<float>::max() );
 	limen::animator::update( c.root, 0.0f );
 	EXPECT_NEAR( turned(), std::sqrt( 0.5f ), 1.0e-3f );
+	// once, then back to what it loops (an NPC's swing, then its stance)
+	EXPECT_TRUE( limen::animator::playOn( c.root, 0, "back", false, 0.0f, "clip" ) );
+	limen::animator::update( c.root, 1.25f );
+	EXPECT_EQ( animator.players.size(), (size_t) 1 );
+	if ( !animator.players.empty() ) { EXPECT_TRUE( animator.players[0].loop ); EXPECT_EQ( animator.players[0].name, limen::stl::string( "clip" ) ); }
+	limen::animator::update( c.root, 0.5f );
+	EXPECT_NEAR( turned(), std::sin( 0.125f * 3.14159265f ), 1.0e-3f );
+	// a loop told while a one-off plays waits for it (an NPC's walk after its swing); none playing once: nothing to follow
+	EXPECT_FALSE( limen::animator::followOn( c.root, 0, "back" ) );
+	EXPECT_TRUE( limen::animator::playOn( c.root, 0, "back", false, 0.0f, "clip" ) );
+	EXPECT_TRUE( limen::animator::followOn( c.root, 0, "back" ) );
+	limen::animator::update( c.root, 0.5f );
+	if ( !animator.players.empty() ) { EXPECT_FALSE( animator.players[0].loop ); EXPECT_EQ( animator.players[0].name, limen::stl::string( "back" ) ); }
+	limen::animator::update( c.root, 0.75f );
+	if ( !animator.players.empty() ) { EXPECT_TRUE( animator.players[0].loop ); EXPECT_EQ( animator.players[0].name, limen::stl::string( "back" ) ); }
 })
 
 TEST(GraphPose_AJointOfADeepChainIsWhereItsParentsPutIt, {

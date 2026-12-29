@@ -20,6 +20,8 @@ namespace limen {
 			pod::Transform<> given, held; // set on its entity by the editor or a script
 			bool giving = false, holding = false;
 			uint8_t asks = 0; // limen::animator::Ask: what keeps a bone's entity
+			pod::Quaternion<> unturned = { 0, 0, 0, 1 }, turned = { 0, 0, 0, 1 }; // its pose before its turn (`turns`), and after
+			pod::Vector3f unmoved = {}, moved = {}; // and before its move (`moves`), and after
 			limen::stl::vector<size_t> anchored; // entities placed under it by an anchor, by uid: ANCHOR is asked while there are any
 		};
 		limen::stl::vector<Joint> joints;
@@ -42,7 +44,7 @@ namespace limen {
 			float speed = 1 / 0.125f;
 			limen::stl::unordered_map<int32_t, std::pair<pod::Transform<>, pod::Transform<>>> map;
 		} blend;
-		struct Player { limen::stl::string name; int32_t skin = -1; float speed = 1, time = 0; bool loop = true; };
+		struct Player { limen::stl::string name; int32_t skin = -1; float speed = 1, time = 0; bool loop = true; limen::stl::string then; }; // then: what it loops once a one-off ends (keyed)
 		limen::stl::vector<Player> players;
 
 		// rig, ragdoll and startup animation from the description's graph.* keys, set through the root
@@ -61,6 +63,10 @@ namespace limen {
 			static const limen::property::Table& properties();
 		} rigging;
 		pod::Rig rig; // built from `rigging` by name, rebuilt when stale
+		// a node's pose turned by this after its clips each pass, in its parent's space (an aim: Source's pose parameters, Dark's rotating joints);
+		// and moved by this (Dark's sliding joints: a turret popping up)
+		limen::stl::unordered_map<int32_t, pod::Quaternion<>> turns;
+		limen::stl::unordered_map<int32_t, pod::Vector3f> moves;
 		bool ragdolled = false; // joints follow their bodies
 	};
 
@@ -123,7 +129,9 @@ namespace limen {
 		// else to rest); false when nothing plays once
 		bool LIMEN_API follow( limen::Object& root, const limen::stl::string& then, bool hold = true );
 		// a clip on one skin, in place of what plays there: from `time` (seconds, past its end its end), once held at its end or looping; false when it has no such clip
-		bool LIMEN_API playOn( limen::Object& root, int32_t skin, const limen::stl::string& clip, bool loop = false, float time = 0 );
+		bool LIMEN_API playOn( limen::Object& root, int32_t skin, const limen::stl::string& clip, bool loop = false, float time = 0, const limen::stl::string& then = "" );
+		// what a skin's clip played once goes on to looping once it ends, in place of what it was told; false when none plays there once (or it is done)
+		bool LIMEN_API followOn( limen::Object& root, int32_t skin, const limen::stl::string& then );
 		// seconds a clip of it lasts, 0 none such
 		float LIMEN_API length( limen::Object& root, const limen::stl::string& clip );
 		// a joint held at its entity's transform returns to the animation

@@ -15,6 +15,7 @@
 
 #include <limen/engine/ext.h>
 
+#include <algorithm>
 #include <mutex>
 
 namespace {
@@ -186,6 +187,16 @@ namespace {
 			auto& animation = it->second;
 			::readClip( root, player.name, animation );
 			player.time += delta * player.speed;
+			// (a one-off done: what it loops after it, from its start)
+			if ( !player.loop && !player.then.empty() && player.time >= animation.end ) {
+				if ( auto next = resources.animations.map.find( player.then ); next != resources.animations.map.end() ) {
+					player.name = player.then; player.then.clear(); player.loop = true; player.time = 0.0f;
+					::readClip( root, player.name, next->second );
+					::sample( animator, next->second, 0.0f );
+					for ( auto& skinned : animator.skinned ) if ( skinned.skin == player.skin ) skinned.sent = 0;
+					continue;
+				}
+			}
 			if ( animation.end > 0.0f ) player.time = player.loop ? std::fmod( player.time, animation.end ) : std::min( player.time, animation.end );
 			::sample( animator, animation, player.time );
 			for ( auto& skinned : animator.skinned ) if ( skinned.skin == player.skin ) skinned.sent = 0;
@@ -470,7 +481,7 @@ bool limen::animator::follow( limen::Object& root, const limen::stl::string& the
 	animator->hold = hold && animator->then.empty();
 	return true;
 }
-bool limen::animator::playOn( limen::Object& root, int32_t skin, const limen::stl::string& clip, bool loop, float time ) {
+bool limen::animator::playOn( limen::Object& root, int32_t skin, const limen::stl::string& clip, bool loop, float time, const limen::stl::string& then ) {
 	auto& resources = limen::graph::ofHolder<limen::graph::Resources>( root );
 	auto* animator = limen::animator::of( root );
 	if ( !animator || skin < 0 ) return false;
@@ -482,8 +493,29 @@ bool limen::animator::playOn( limen::Object& root, int32_t skin, const limen::st
 	::readClip( root, name, found->second );
 	auto& players = animator->players;
 	players.erase( std::remove_if( players.begin(), players.end(), [&]( const auto& player ) { return player.skin == skin; } ), players.end() );
-	players.emplace_back( limen::Animator::Player{ .name = name, .skin = skin, .speed = 1, .time = std::max( 0.0f, time ), .loop = loop } );
+	const auto after = then.empty() || loop ? limen::stl::string() : key + then;
+	if ( !after.empty() ) if ( auto next = resources.animations.map.find( after ); next != resources.animations.map.end() ) ::readClip( root, after, next->second );
+	players.emplace_back( limen::Animator::Player{ .name = name, .skin = skin, .speed = 1, .time = std::max( 0.0f, time ), .loop = loop, .then = after } );
 	return true;
+}
+bool limen::animator::followOn( limen::Object& root, int32_t skin, const limen::stl::string& then ) {
+	auto& resources = limen::graph::ofHolder<limen::graph::Resources>( root );
+	auto* animator = limen::animator::of( root );
+	if ( !animator || skin < 0 ) return false;
+	limen::stl::string key = limen::graph::modelOf( root ).key;
+	if ( key != "" ) key += ":";
+	const auto after = key + then;
+	auto next = resources.animations.map.find( after );
+	if ( next == resources.animations.map.end() ) return false;
+	for ( auto& player : animator->players ) {
+		if ( player.skin != skin ) continue;
+		const auto playing = resources.animations.map.find( player.name );
+		if ( player.loop || playing == resources.animations.map.end() || player.time >= playing->second.end ) return false;
+		::readClip( root, after, next->second );
+		player.then = after;
+		return true;
+	}
+	return false;
 }
 float limen::animator::length( limen::Object& root, const limen::stl::string& clip ) {
 	auto& resources = limen::graph::ofHolder<limen::graph::Resources>( root );
@@ -561,6 +593,23 @@ UPDATE:
 	if ( animator ) { LIMEN_PROFILE_ZONE("graph: players");
 		::updatePlayers( root, *animator, delta );
 	}
+	if ( animator ) for ( const auto& [ node, turn ] : animator->turns ) {
+		// what the clips gave it this pass, else what it had before it was turned last
+		auto* joint = limen::animator::jointOf( animator, node );
+		if ( !joint ) continue;
+		const auto& pose = joint->pose.orientation;
+		if ( pose.x != joint->turned.x || pose.y != joint->turned.y || pose.z != joint->turned.z || pose.w != joint->turned.w ) joint->unturned = pose;
+		joint->pose.orientation = limen::quaternion::multiply( turn, joint->unturned );
+		joint->turned = joint->pose.orientation;
+	}
+	if ( animator ) for ( const auto& [ node, move ] : animator->moves ) {
+		auto* joint = limen::animator::jointOf( animator, node );
+		if ( !joint ) continue;
+		const auto& at = joint->pose.position;
+		if ( at.x != joint->moved.x || at.y != joint->moved.y || at.z != joint->moved.z ) joint->unmoved = at;
+		joint->pose.position = joint->unmoved + move;
+		joint->moved = joint->pose.position;
+	}
 	{ LIMEN_PROFILE_ZONE("graph: rig");
 		const bool holding = ::takeHolds( root, animator );
 		limen::animator::solveRig( root, delta );
@@ -588,11 +637,13 @@ namespace {
 		const auto object = limen::graph::objectOf( instance.entityOf( skinnedNode ) );
 		if ( !object ) return;
 		// a pose does not move, unless a sequence or a blend moves it (players and the rig say so themselves); a new object (a respawn's) is given it
-		if ( skin.posed && skinned.sent == object && animator.sequence.empty() && animator.blend.a < 0 && !animator.rig.active ) return;
+		// (one of its joints turned or moved: Animator::turns, moves)
+		const bool adjusted = ( !animator.turns.empty() || !animator.moves.empty() ) && std::any_of( skin.joints.begin(), skin.joints.end(), [&]( int32_t node ) { return animator.turns.count( node ) || animator.moves.count( node ); } );
+		if ( skin.posed && skinned.sent == object && animator.sequence.empty() && animator.blend.a < 0 && !animator.rig.active && !adjusted ) return;
 		const pod::Matrix4f inverseTransform = limen::matrix::inverse( limen::animator::world( &animator, skinnedNode ) );
 		STATIC_THREAD_LOCAL(limen::stl::vector<pod::Matrix4f>, joints);
 		joints.resize( skin.joints.size() );
-		const bool posed = skin.posed || animator.rig.active || animator.blend.a >= 0 || !animator.sequence.empty() || !animator.players.empty();
+		const bool posed = skin.posed || animator.rig.active || animator.blend.a >= 0 || !animator.sequence.empty() || !animator.players.empty() || adjusted;
 		for ( size_t i = 0; i < skin.joints.size(); ++i ) {
 			auto nodeID = skin.joints[i];
 			auto* entity = instance.entityOf( nodeID );

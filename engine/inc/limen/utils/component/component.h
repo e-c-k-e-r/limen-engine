@@ -35,7 +35,7 @@ namespace limen {
 		void componentsChanged() { std::atomic_ref<uint32_t>( m_revision ).fetch_add( 1, std::memory_order_release ); wake(); }
 		// what happened to this entity since its behaviors last looked, a token that wakes them
 	public:
-		static constexpr size_t sleepChannels = 7;
+		static constexpr size_t sleepChannels = 8;
 		struct WakeToken;
 		class LIMEN_API WakeQueue {
 		public:
@@ -49,7 +49,7 @@ namespace limen {
 		};
 		struct WakeToken {
 			std::atomic<uint32_t> value{ 0 };
-			uint32_t sleptAt[sleepChannels] = { (uint32_t) -1, (uint32_t) -1, (uint32_t) -1, (uint32_t) -1, (uint32_t) -1, (uint32_t) -1, (uint32_t) -1 };
+			uint32_t sleptAt[sleepChannels] = { (uint32_t) -1, (uint32_t) -1, (uint32_t) -1, (uint32_t) -1, (uint32_t) -1, (uint32_t) -1, (uint32_t) -1, (uint32_t) -1 };
 			// scheduler state: a parked entity is skipped until wake() queues it in `parkedIn`, `slot` is its place
 			mutable std::atomic<WakeQueue*> parkedIn{ NULL };
 			mutable uint32_t slot = (uint32_t) -1;

@@ -2,6 +2,7 @@
 #include <limen/engine/description/description.h>
 #include <limen/engine/inventory/weapon.h>
 #include <limen/engine/portal/behavior.h>
+#include <limen/engine/npc/npc.h>
 
 #include <limen/engine/io/io.h>
 #include <limen/engine/graph/graph.h>
@@ -271,8 +272,8 @@ namespace {
 		limen::PortalBehavior::place( *portal, aimed.at, aimed.orientation, flight, self.uid() );
 		return true;
 	}
-	// its projectile made ahead of the eye, flying as it was sent and as its holder moves, its owner's; a thrown one turns
-	bool launch( limen::Object& self, limen::Object& holder, const pod::Transform<>& eye, const Fire& fire ) {
+	// its projectile made ahead of the eye (an NPC's: at its muzzle, `from`), flying as it was sent and as its holder moves, its owner's; a thrown one turns
+	bool launch( limen::Object& self, limen::Object& holder, const pod::Transform<>& eye, const Fire& fire, const pod::Vector3f* from = nullptr ) {
 		if ( fire.projectile.empty() ) return false;
 		auto& scene = holder.getRootParent<limen::Object>();
 		const auto* description = limen::description::load( limen::io::resolveURI( fire.projectile, self.getComponent<limen::ObjectBehavior::State>().system.root ) );
@@ -281,7 +282,7 @@ namespace {
 		limen::description::spawn( thing ); // (in flight, a save makes it again)
 		const auto axes = limen::transform::axes( eye );
 		auto& transform = thing.getComponent<pod::Transform<>>();
-		transform.position = eye.position + axes.forward * 0.6f - axes.up * 0.1f;
+		transform.position = from ? *from : eye.position + axes.forward * 0.6f - axes.up * 0.1f;
 		transform.orientation = limen::quaternion::multiply( eye.orientation, transform.orientation ); // (turned as the eye, its model as its description turns it: a Dark one faces +x)
 		const pod::Vector3f carried = holder.hasComponent<pod::PhysicsBody>() ? holder.getComponent<pod::PhysicsBody>().velocity : pod::Vector3f{};
 		const pod::Vector3f velocity = axes.forward * fire.speed + ( fire.kind == Kind::THROWN ? carried : pod::Vector3f{} );
@@ -294,6 +295,7 @@ namespace {
 		}
 		if ( thing.hasComponent<pod::PhysicsBody>() ) {
 			auto& body = thing.getComponent<pod::PhysicsBody>();
+			body.spared = holder.uid(); // (it never meets who launched it: from a turret's muzzle inside its own box)
 			if ( body.world ) { limen::physics::setVelocity( body, velocity ); body.angularVelocity = spin; }
 		}
 		limen::ExplosiveBehavior::own( thing, holder.uid() );
@@ -325,11 +327,14 @@ namespace {
 		m.run.last = (uint8_t) ( which + 1 );
 		const bool held = &holder != &self;
 		if ( held ) ::kick( holder, m, which );
-		const auto eye = held ? ::eyeOf( holder ) : ::barrelOf( self, m );
-		// its muzzle: its view's, where the eye sees it, else before the eye
+		auto eye = held ? ::eyeOf( holder ) : ::barrelOf( self, m );
+		// its muzzle: an NPC's (its aim's way, out of its muzzles in turn), its view's where the eye sees it, else before the eye
 		pod::Vector3f muzzle = eye.position; float scale = 1.0f;
-		const bool viewed = held && limen::inventory::muzzle( self, muzzle, &scale );
-		if ( held && !viewed ) muzzle = ::muzzleOf( eye );
+		const bool aimed = held && limen::npc::muzzle( holder, eye, muzzle );
+		const bool viewed = held && !aimed && limen::inventory::muzzle( self, muzzle, &scale );
+		if ( held && !viewed && !aimed ) muzzle = ::muzzleOf( eye );
+		// heard by NPCs: a shot as far as Source's gunfire (1500 units), and whose it is
+		if ( fire.kind == Kind::HITSCAN || fire.kind == Kind::PROJECTILE ) limen::npc::noise( muzzle, 38.1f, limen::npc::COMBAT, holder.uid(), 0.5f );
 		// its flash there, over its view; its light: Source's, 256 units about, warm, for a twentieth of a second
 		if ( !fire.muzzle.images.empty() && fire.muzzle.size > 0.0f ) {
 			limen::effect::Sprite flash;
@@ -350,7 +355,7 @@ namespace {
 				::strike( self, holder, eye.position, ::spread( eye, fire.spread ), fire, ::damageOf( m, which ), ::hurtsOf( m, which ), streaked, muzzle );
 			} break;
 			case Kind::MELEE: struck = ::strike( self, holder, eye.position, limen::transform::axes( eye ).forward, fire, fire.damage, fire.hurts ); break;
-			case Kind::PROJECTILE: case Kind::THROWN: ::launch( self, holder, eye, fire ); break;
+			case Kind::PROJECTILE: case Kind::THROWN: ::launch( self, holder, eye, fire, aimed ? &muzzle : nullptr ); break;
 			case Kind::PORTAL: if ( !::place( self, holder, eye, fire, which, muzzle ) && !fire.hitWorld.empty() ) limen::inventory::sound( self, holder, fire.hitWorld ); break;
 			default: break;
 		}

@@ -19,5 +19,8 @@ namespace ext {
 		void npcModel( limen::description::Builder&, const limen::stl::string& model, const limen::stl::string& eye, const limen::stl::vector<limen::stl::string>& muzzles,
 			const limen::stl::string& yaw, const limen::stl::string& pitch, const limen::stl::string& gun, int32_t skins = 1, const limen::stl::vector<limen::stl::string>& named = {},
 			const limen::stl::string& rest = "" );
+		// a turret's opening and closing (DeployBehavior): its activities by their prefix (<act>_OPEN, _OPEN_IDLE, _CLOSE, _CLOSED_IDLE), its sounds
+		// its script's (<script>.Deploy, .Retire)
+		void turretOpens( limen::description::Builder&, const limen::stl::string& act, const limen::stl::string& script );
 	}
 }

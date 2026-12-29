@@ -41,6 +41,10 @@ namespace {
 	}
 }
 
+void ext::valve::turretOpens( Builder& b, const limen::stl::string& act, const limen::stl::string& script ) {
+	b.set( "deploy.activities.open", act + "_OPEN" ).set( "deploy.activities.openIdle", act + "_OPEN_IDLE" ).set( "deploy.activities.close", act + "_CLOSE" ).set( "deploy.activities.closedIdle", act + "_CLOSED_IDLE" );
+	b.set( "deploy.sounds.open", script + ".Deploy" ).set( "deploy.sounds.close", script + ".Retire" );
+}
 void ext::valve::npcModel( Builder& b, const limen::stl::string& model, const limen::stl::string& eye, const limen::stl::vector<limen::stl::string>& muzzles,
 	const limen::stl::string& yaw, const limen::stl::string& pitch, const limen::stl::string& gun, int32_t skins, const limen::stl::vector<limen::stl::string>& named,
 	const limen::stl::string& rest ) {
@@ -138,7 +142,8 @@ bool ext::valve::describeNpc( limen::graph::ImportContext& import, const pod::No
 	if ( classname == "npc_turret_floor" ) {
 		const bool citizen = flags & 512;
 		ext::valve::npcModel( b, citizen ? "models/combine_turrets/citizen_turret.mdl" : "models/combine_turrets/floor_turret.mdl", "eyes", { "eyes" }, "Leftright", "Gun", "npc_turret_floor", citizen ? 5 : 1 );
-		b.behavior( "SentryBehavior" );
+		b.behavior( "AttackBehavior" ).behavior( "SearchBehavior" ).behavior( "DeployBehavior" ).behavior( "ToppleBehavior" ).behavior( "PatrolBehavior" );
+		b.set( "npc.aim.spares", false ); // (a turret fires through its own: no friend check of its own in Source)
 		b.set( "physics.type", "bounding box" ).set( "physics.mass", 30.0f ).set( "physics.model mass", true ).set( "physics.category", "dynamic" );
 		keys.bodied = true;
 		b.set( "actor.faction", limen::stl::string( citizen ? "player_ally" : "combine" ) ).set( "actor.class", classname );
@@ -150,23 +155,22 @@ bool ext::valve::describeNpc( limen::graph::ImportContext& import, const pod::No
 		b.set( "npc.aim.sweep", pod::Vector2f{ 60, 15 } ).set( "npc.aim.sweep rate", pod::Vector2f{ 2, 1 } );
 		b.set( "npc.upset", 60.0f );
 		b.set( "npc.upright.turn", 25.0f ).set( "npc.upright.fastest", 300.0f * UNITS ).set( "npc.upright.spin", 90.0f );
-		b.set( "sentry.search", ( flags & 128 ) ? 2.0f : 5.0f );
-		b.set( "sentry.tipped.fires", !citizen );
-		if ( flags & 256 ) b.set( "sentry.empty", true );
-		b.set( "sentry.sounds.alert", limen::stl::string( "script:NPC_FloorTurret.Alert" ) );
-		b.set( "sentry.sounds.open", limen::stl::string( "script:NPC_FloorTurret.Deploy" ) );
-		b.set( "sentry.sounds.close", limen::stl::string( "script:NPC_FloorTurret.Retire" ) );
-		b.set( "sentry.sounds.ping", limen::stl::string( "script:NPC_FloorTurret.Ping" ) );
-		b.set( "sentry.sounds.alarm", limen::stl::string( "script:NPC_FloorTurret.Alarm" ) );
-		b.set( "sentry.sounds.die", limen::stl::string( "script:NPC_FloorTurret.Die" ) );
-		b.set( "sentry.sounds.dry", limen::stl::string( "script:NPC_FloorTurret.DryFire" ) );
+		b.set( "npc.death.sound", limen::stl::string( "script:NPC_FloorTurret.Die" ) );
+		b.set( "attack.suppress", 2.0f ).set( "attack.activities", limen::stl::vector<limen::stl::string>{ "ACT_FLOOR_TURRET_FIRE" } );
+		if ( flags & 256 ) b.set( "attack.empty", true );
+		b.set( "attack.sounds.alert", limen::stl::string( "script:NPC_FloorTurret.Alert" ) ).set( "attack.sounds.dry", limen::stl::string( "script:NPC_FloorTurret.DryFire" ) );
+		b.set( "search.time", ( flags & 128 ) ? 2.0f : 5.0f ).set( "search.ping", 1.0f ).set( "search.sounds.ping", limen::stl::string( "script:NPC_FloorTurret.Ping" ) );
+		ext::valve::turretOpens( b, "ACT_FLOOR_TURRET", "script:NPC_FloorTurret" );
+		b.set( "topple.fires", !citizen ).set( "topple.sounds.alarm", limen::stl::string( "script:NPC_FloorTurret.Alarm" ) );
+		b.set( "patrol.idle", limen::stl::string( "ahead" ) );
 		return true;
 	}
 	// Half-Life 2's ceiling turret (npc_turret_ceiling.cpp): a 180 degree cone down out of the ceiling, 1500 units; 10 AR2 rounds a second; 1000
 	// health (a tenth taken while closed); flags 64 starts off, 128 never closes, 256 out of ammo
 	if ( classname == "npc_turret_ceiling" ) {
 		ext::valve::npcModel( b, "models/combine_turrets/ceiling_turret.mdl", "eyes", { "eyes" }, "LeftRight", "UpDown", "npc_turret_ceiling" );
-		b.behavior( "SentryBehavior" ).behavior( "HealthBehavior" );
+		b.behavior( "AttackBehavior" ).behavior( "SearchBehavior" ).behavior( "DeployBehavior" ).behavior( "PatrolBehavior" ).behavior( "HealthBehavior" );
+		b.set( "npc.aim.spares", false ); // (a turret fires through its own: no friend check of its own in Source)
 		b.set( "physics.type", "bounding box" ).set( "physics.mass", 0.0f ).set( "physics.category", "static" );
 		keys.bodied = true;
 		b.set( "actor.faction", limen::stl::string( "combine" ) ).set( "actor.class", classname );
@@ -176,18 +180,13 @@ bool ext::valve::describeNpc( limen::graph::ImportContext& import, const pod::No
 		b.set( "npc.sight.portals", false );
 		b.set( "npc.aim.speed", 240.0f ).set( "npc.aim.yaw limits", pod::Vector2f{ -180, 180 } ).set( "npc.aim.pitch limits", pod::Vector2f{ -90, 90 } );
 		b.set( "npc.aim.sweep", pod::Vector2f{ 45, 15 } ).set( "npc.aim.sweep rate", pod::Vector2f{ 2, 1 } );
-		b.set( "sentry.search", ( flags & 128 ) ? 1.0e9f : 5.0f );
-		if ( flags & 256 ) b.set( "sentry.empty", true );
-		b.set( "sentry.activities.open", limen::stl::string( "ACT_CEILING_TURRET_OPEN" ) );
-		b.set( "sentry.activities.openIdle", limen::stl::string( "ACT_CEILING_TURRET_OPEN_IDLE" ) );
-		b.set( "sentry.activities.close", limen::stl::string( "ACT_CEILING_TURRET_CLOSE" ) );
-		b.set( "sentry.activities.closedIdle", limen::stl::string( "ACT_CEILING_TURRET_CLOSED_IDLE" ) );
-		b.set( "sentry.activities.fire", limen::stl::vector<limen::stl::string>{ "ACT_CEILING_TURRET_FIRE" } );
-		b.set( "sentry.sounds.alert", limen::stl::string( "script:NPC_CeilingTurret.Alert" ) );
-		b.set( "sentry.sounds.open", limen::stl::string( "script:NPC_CeilingTurret.Deploy" ) );
-		b.set( "sentry.sounds.close", limen::stl::string( "script:NPC_CeilingTurret.Retire" ) );
-		b.set( "sentry.sounds.ping", limen::stl::string( "script:NPC_CeilingTurret.Ping" ) );
-		b.set( "sentry.sounds.die", limen::stl::string( "script:NPC_CeilingTurret.Die" ) );
+		b.set( "npc.death.sound", limen::stl::string( "script:NPC_CeilingTurret.Die" ) );
+		b.set( "attack.suppress", 2.0f ).set( "attack.activities", limen::stl::vector<limen::stl::string>{ "ACT_CEILING_TURRET_FIRE" } );
+		if ( flags & 256 ) b.set( "attack.empty", true );
+		b.set( "attack.sounds.alert", limen::stl::string( "script:NPC_CeilingTurret.Alert" ) );
+		b.set( "search.time", ( flags & 128 ) ? 1.0e9f : 5.0f ).set( "search.ping", 1.0f ).set( "search.sounds.ping", limen::stl::string( "script:NPC_CeilingTurret.Ping" ) );
+		ext::valve::turretOpens( b, "ACT_CEILING_TURRET", "script:NPC_CeilingTurret" );
+		b.set( "patrol.idle", limen::stl::string( "ahead" ) );
 		return true;
 	}
 	(void) import; (void) node; (void) bounds;
