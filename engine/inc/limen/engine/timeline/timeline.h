@@ -14,15 +14,17 @@
 namespace limen { namespace record { class Writer; class Reader; } }
 
 // timelines: what happens when, from a start, to named actors (a scene's script: Source's choreographed scenes). An actor says a line (its sound, its
-// caption shown while it lasts), a numbered trigger is fired; its timeline entity tells as it starts, as each trigger comes, and as it ends
+// caption shown while it lasts), plays a clip once, walks or runs to a target, turns to face one; a numbered trigger is fired; its timeline entity
+// tells as it starts, as each trigger comes, and as it ends. Names "!target1".."!target8" are its entity's `targets`
 namespace limen {
 	namespace timeline {
 		struct LIMEN_API Event {
-			enum Kind : uint8_t { SAY, FIRE };
+			enum Kind : uint8_t { SAY, FIRE, PLAY, MOVE, FACE };
 			Kind kind = SAY;
 			float start = 0.0f, end = -1.0f; // seconds from its start; -1: an instant
 			limen::stl::string actor; // who: a target of the I/O's (none: its timeline's entity)
-			limen::stl::string what; // a line's sound (a sound ref), a trigger's number
+			limen::stl::string what; // a line's sound (a sound ref), a trigger's number, a clip (or activity) played, a target gone to or faced
+			float number = 0.0f; // a move's: 1 runs
 			limen::stl::string caption; // a line's words, shown while it lasts ("": none)
 		};
 		struct LIMEN_API Timeline {
@@ -42,6 +44,7 @@ namespace limen {
 		EXT_BEHAVIOR_DEFINE_FUNCTIONS();
 		LIMEN_BEHAVIOR_DEFINE_STATE(
 			limen::stl::string file; // its timeline, by name (limen::timeline::load)
+			limen::stl::vector<limen::stl::string> targets; // what its names !target1..!target8 are
 
 			// runtime state, not properties: what is loaded, whether it plays, from when (the I/O clock), what is next
 			struct {

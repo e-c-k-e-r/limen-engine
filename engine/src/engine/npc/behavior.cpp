@@ -315,6 +315,10 @@ namespace {
 		// (kept about its forward, the goal with it)
 		while ( m.run.turned.x > 180.0f ) { m.run.turned.x -= 360.0f; m.run.goal.x -= 360.0f; }
 		while ( m.run.turned.x <= -180.0f ) { m.run.turned.x += 360.0f; m.run.goal.x += 360.0f; }
+		if ( !a.parameters.yaw.empty() || !a.parameters.pitch.empty() ) if ( auto* root = ::rootOf( self ) ) {
+			if ( !a.parameters.yaw.empty() ) limen::animator::setParameter( *root, a.parameters.yaw, ( m.run.turned.x - a.rest.x ) * a.parameters.ways.x );
+			if ( !a.parameters.pitch.empty() ) limen::animator::setParameter( *root, a.parameters.pitch, ( m.run.turned.y - a.rest.y ) * a.parameters.ways.y );
+		}
 		if ( !::bones( self, m ) ) return;
 		auto* root = ::rootOf( self );
 		auto* animator = root ? limen::animator::of( *root ) : nullptr;
@@ -892,6 +896,9 @@ const limen::property::Table& limen::NpcBehavior::State::properties() {
 		LIMEN_PROPERTY( muzzles, "npc.muzzles", "where its shots leave by, in turn: { node, offset }" ),
 		LIMEN_PROPERTY( aim.yaw, "npc.aim.yaw", "its node turned about its model's up to aim" ),
 		LIMEN_PROPERTY( aim.pitch, "npc.aim.pitch", "its node turned about its model's right to aim" ),
+		LIMEN_PROPERTY( aim.parameters.yaw, "npc.aim.parameters.yaw", "its animator's parameter set to its yaw off its rest, degrees" ),
+		LIMEN_PROPERTY( aim.parameters.pitch, "npc.aim.parameters.pitch", "and to its pitch" ),
+		LIMEN_PROPERTY( aim.parameters.ways, "npc.aim.parameters.ways", "each times this" ),
 		LIMEN_PROPERTY( aim.speed, "npc.aim.speed", "degrees a second its aim turns; 0 at once" ).min( 0 ),
 		LIMEN_PROPERTY( aim.follow, "npc.aim.follow", "else the share of the way left it turns each second" ).min( 0 ),
 		LIMEN_PROPERTY( aim.yawLimits, "npc.aim.yaw limits", "its least and most yaw off its rest, degrees" ),

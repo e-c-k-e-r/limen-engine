@@ -157,6 +157,8 @@ namespace {
 		b.set( "npc.sight.cones", limen::stl::vector<limen::NpcBehavior::Cone>{ ::cone( 130.0f, 2048.0f ) } );
 		b.set( "npc.hearing.reach", 1.0f );
 		b.set( "npc.aim.yaw limits", pod::Vector2f{ -45, 45 } ).set( "npc.aim.pitch limits", pod::Vector2f{ -60, 60 } ).set( "npc.aim.cone", 15.0f );
+		// (its aim bends its body by the pose parameters its sequences' aim layers are weighed by: Source's yaw turns left)
+		b.set( "npc.aim.parameters.yaw", limen::stl::string( "aim_yaw" ) ).set( "npc.aim.parameters.pitch", limen::stl::string( "aim_pitch" ) ).set( "npc.aim.parameters.ways", pod::Vector2f{ -1, 1 } );
 		b.set( "attack.reach", 1024.0f * UNITS ).set( "attack.lost", 1.5f ).set( "attack.grace.player", 0.3f ).set( "attack.grace.other", 0.2f );
 		b.set( "attack.fire.burst", 4u ).set( "attack.fire.pause", 0.8f );
 		if ( has( attack ) ) b.set( "attack.activities", limen::stl::vector<limen::stl::string>{ attack } );

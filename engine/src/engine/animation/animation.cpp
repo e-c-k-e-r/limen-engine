@@ -164,6 +164,142 @@ namespace {
 		}
 	}
 
+	// a clip's channels at a time, how much of each joint it gives `weight`, added into `out` (a grid's cells weighed together)
+	struct Pose {
+		limen::stl::vector<pod::Transform<>> at; // sums, then the weighed pose
+		limen::stl::vector<pod::Vector3f> weights; // given to each joint's position, orientation, scale; 0 none
+		void reset( size_t joints ) {
+			at.assign( joints, pod::Transform<>{} );
+			for ( auto& t : at ) { t.orientation = { 0, 0, 0, 0 }; t.scale = {}; }
+			weights.assign( joints, pod::Vector3f{} );
+		}
+	};
+	constexpr int DEEPEST = 4; // layers of layers
+	Pose& scratch( int depth ) {
+	#if LIMEN_ENV_DREAMCAST
+		static Pose poses[DEEPEST + 1];
+	#else
+		static thread_local Pose poses[DEEPEST + 1];
+	#endif
+		return poses[std::clamp( depth, 0, DEEPEST )];
+	}
+	void sampleInto( limen::Animator& animator, pod::Animation& animation, float time, float weight, Pose& out ) {
+		for ( auto& channel : animation.channels ) {
+			auto* joint = limen::animator::jointOf( &animator, channel.node );
+			if ( !joint || channel.sampler >= animation.samplers.size() ) continue;
+			auto& sampler = animation.samplers[channel.sampler];
+			const size_t count = std::min( sampler.inputs.size(), sampler.outputs.size() );
+			if ( count == 0 || sampler.interpolator != "LINEAR" ) continue;
+			size_t hi = count > 1 ? std::clamp<size_t>( std::upper_bound( sampler.inputs.begin(), sampler.inputs.begin() + count, time ) - sampler.inputs.begin(), 1, count - 1 ) : 0;
+			const size_t lo = hi > 0 ? hi - 1 : 0;
+			const float span = sampler.inputs[hi] - sampler.inputs[lo];
+			const float a = span > 0.0f ? std::clamp( ( time - sampler.inputs[lo] ) / span, 0.0f, 1.0f ) : 0.0f;
+			const size_t i = (size_t) ( joint - animator.joints.data() );
+			auto& sum = out.at[i];
+			if ( channel.path == "translation" ) { sum.position += pod::Vector3f( limen::vector::mix( sampler.outputs[lo], sampler.outputs[hi], a ) ) * weight; out.weights[i].x += weight; }
+			else if ( channel.path == "rotation" ) {
+				auto q = limen::quaternion::normalize( limen::quaternion::slerp( sampler.outputs[lo], sampler.outputs[hi], a ) );
+				if ( sum.orientation.x * q.x + sum.orientation.y * q.y + sum.orientation.z * q.z + sum.orientation.w * q.w < 0.0f ) q = { -q.x, -q.y, -q.z, -q.w }; // (the same way round as the rest)
+				sum.orientation = { sum.orientation.x + q.x * weight, sum.orientation.y + q.y * weight, sum.orientation.z + q.z * weight, sum.orientation.w + q.w * weight };
+				out.weights[i].y += weight;
+			}
+			else if ( channel.path == "scale" ) { sum.scale += pod::Vector3f( limen::vector::mix( sampler.outputs[lo], sampler.outputs[hi], a ) ) * weight; out.weights[i].z += weight; }
+		}
+	}
+	// a clip's pose at a share of its length: its channels, or its grid's cells weighed by its animator's parameters (the four about them)
+	void poseOf( limen::Object& root, limen::Animator& animator, const limen::stl::string& prefix, pod::Animation& clip, float share, Pose& out ) {
+		auto& resources = limen::graph::ofHolder<limen::graph::Resources>( root );
+		out.reset( animator.joints.size() );
+		const auto at = [&]( pod::Animation& a ) { return a.start + share * std::max( 0.0f, a.end - a.start ); };
+		const auto& grid = clip.grid;
+		if ( grid.cells.empty() ) ::sampleInto( animator, clip, at( clip ), 1.0f, out );
+		else {
+			// along each parameter: the cells either side of its value, and how far between
+			uint32_t low[2] = { 0, 0 }, high[2] = { 0, 0 };
+			float between[2] = { 0, 0 };
+			const uint32_t counts[2] = { std::max<uint32_t>( 1, grid.columns ), std::max<uint32_t>( 1, grid.rows ) };
+			for ( int k = 0; k < 2; ++k ) {
+				if ( counts[k] < 2 || (size_t) k >= grid.parameters.size() ) continue;
+				const float from = grid.from[k], to = grid.to[k];
+				const auto found = animator.parameters.find( grid.parameters[k] );
+				const float value = found != animator.parameters.end() ? found->second : 0.0f;
+				const float s = to != from ? std::clamp( ( value - from ) / ( to - from ), 0.0f, 1.0f ) * float( counts[k] - 1 ) : 0.0f;
+				low[k] = std::min( (uint32_t) s, counts[k] - 1 ); high[k] = std::min( low[k] + 1, counts[k] - 1 ); between[k] = s - (float) low[k];
+			}
+			const uint32_t columns[2] = { low[0], high[0] }, rows[2] = { low[1], high[1] };
+			for ( int r = 0; r < 2; ++r ) for ( int c = 0; c < 2; ++c ) {
+				const float weight = ( c ? between[0] : 1.0f - between[0] ) * ( r ? between[1] : 1.0f - between[1] );
+				const size_t cell = (size_t) columns[c] + (size_t) rows[r] * counts[0];
+				if ( weight <= 1.0e-4f || cell >= grid.cells.size() ) continue;
+				const auto name = prefix + grid.cells[cell];
+				auto found = resources.animations.map.find( name );
+				if ( found == resources.animations.map.end() ) continue;
+				::readClip( root, name, found->second );
+				::sampleInto( animator, found->second, at( found->second ), weight, out );
+			}
+		}
+		for ( size_t i = 0; i < out.at.size(); ++i ) {
+			const auto& w = out.weights[i];
+			if ( w.x > 0.0f ) out.at[i].position = out.at[i].position / w.x;
+			if ( w.y > 0.0f ) out.at[i].orientation = limen::quaternion::normalize( out.at[i].orientation );
+			if ( w.z > 0.0f ) out.at[i].scale = out.at[i].scale / w.z;
+		}
+	}
+	// a pose laid on its joints' by `weight`: mixed toward, or (additive: Source's delta sequences) moved by and turned by, before what each has (in
+	// its parent's space) or after it (`local`, in its own: Source's STUDIO_POST)
+	void compose( limen::Animator& animator, const Pose& pose, float whole, bool additive, bool local, const limen::stl::vector<float>& weights ) {
+		for ( size_t i = 0; i < animator.joints.size() && i < pose.at.size(); ++i ) {
+			auto& joint = animator.joints[i].pose;
+			const auto& given = pose.at[i];
+			const auto& w = pose.weights[i];
+			const int32_t node = animator.joints[i].node;
+			const float weight = whole * ( 0 <= node && (size_t) node < weights.size() ? weights[node] : 1.0f );
+			if ( weight <= 0.0f ) continue;
+			if ( w.x > 0.0f ) joint.position = additive ? joint.position + given.position * weight : limen::vector::mix( joint.position, given.position, weight );
+			if ( w.y > 0.0f ) {
+				if ( !additive ) joint.orientation = limen::quaternion::normalize( limen::quaternion::slerp( joint.orientation, given.orientation, weight ) );
+				else {
+					const auto turn = limen::quaternion::slerp( pod::Quaternion<>{ 0, 0, 0, 1 }, given.orientation, weight );
+					joint.orientation = limen::quaternion::normalize( local ? limen::quaternion::multiply( joint.orientation, turn ) : limen::quaternion::multiply( turn, joint.orientation ) );
+				}
+			}
+			if ( w.z > 0.0f && !additive ) joint.scale = limen::vector::mix( joint.scale, given.scale, weight );
+		}
+	}
+	// how much of a layer plays at a share of its clip's length: in from `start` to `peak`, out from `tail` to `end`, along a spline where eased
+	// (Source's autolayer weights); none of them: wholly
+	float layerWeight( const pod::clip::Layer& layer, float share ) {
+		if ( layer.start == layer.end ) return 1.0f;
+		if ( share < layer.start || share >= layer.end ) return 0.0f;
+		float s = 1.0f;
+		if ( share < layer.peak && layer.start != layer.peak ) s = ( share - layer.start ) / ( layer.peak - layer.start );
+		else if ( share > layer.tail && layer.end != layer.tail ) s = ( layer.end - share ) / ( layer.end - layer.tail );
+		if ( layer.eased ) s = s * s * ( 3.0f - 2.0f * s );
+		return std::clamp( s, 0.0f, 1.0f );
+	}
+	// a clip laid on its joints at a share of its length by `weight`, then what plays along with it: a plain clip wholly is sampled straight on
+	void applyClip( limen::Object& root, limen::Animator& animator, const limen::stl::string& prefix, pod::Animation& clip, float share, float weight, int depth ) {
+		if ( depth > DEEPEST ) return;
+		if ( clip.grid.cells.empty() && !clip.additive && weight >= 1.0f && clip.weights.empty() ) ::sample( animator, clip, clip.start + share * std::max( 0.0f, clip.end - clip.start ) );
+		else {
+			auto& pose = ::scratch( depth );
+			::poseOf( root, animator, prefix, clip, share, pose );
+			::compose( animator, pose, weight, clip.additive, clip.local, clip.weights );
+		}
+		if ( clip.layers.empty() ) return;
+		auto& resources = limen::graph::ofHolder<limen::graph::Resources>( root );
+		for ( const auto& layer : clip.layers ) {
+			const float w = ::layerWeight( layer, share ) * weight;
+			if ( w <= 1.0e-4f ) continue;
+			const auto name = prefix + layer.clip;
+			auto found = resources.animations.map.find( name );
+			if ( found == resources.animations.map.end() ) continue;
+			::readClip( root, name, found->second );
+			::applyClip( root, animator, prefix, found->second, share, w, depth + 1 );
+		}
+	}
+	limen::stl::string prefixOf( limen::Object& root ) { const auto& key = limen::graph::modelOf( root ).key; return key.empty() ? key : key + ":"; }
+
 	// each player at its own time; a frozen skin's waits
 	void updatePlayers( limen::Object& root, limen::Animator& animator, float delta ) {
 		if ( animator.players.empty() ) return;
@@ -380,24 +516,27 @@ void limen::animator::override( limen::Object& root ) {
 		// load animation data
 		// if ( animation.channels.empty() || animation.samplers.empty() ) ::loadAnimation( root, name );
 		::readClip( root, name, animation );
-
-		for ( auto& channel : animation.channels ) {
-			if ( !limen::animator::jointOf( animator, channel.node ) ) continue;
-			auto& override = animator->blend.map[channel.node];
-			auto& sampler = animation.samplers[channel.sampler];
-			if ( sampler.interpolator != "LINEAR" ) continue;
-			for ( size_t i = 0; i + 1 < sampler.inputs.size() && i + 1 < sampler.outputs.size(); ++i ) { // not `size() - 1`: an empty sampler wraps it to SIZE_MAX and runs off the buffer
-				if ( !(animation.start >= sampler.inputs[i] && animation.start <= sampler.inputs[i+1]) ) continue;
-				if ( channel.path == "translation" ) {
-					override.second.position = sampler.outputs[i];
-				} else if ( channel.path == "rotation" ) {
-					override.second.orientation = limen::quaternion::normalize( sampler.outputs[i] );
-				} else if ( channel.path == "scale" ) {
-					override.second.scale = sampler.outputs[i];
-				}
+		// (its first pose: its channels', or its grid's as its parameters weigh it)
+		if ( !animation.additive ) {
+			auto& pose = ::scratch( 0 );
+			::poseOf( root, *animator, ::prefixOf( root ), animation, 0.0f, pose );
+			for ( size_t i = 0; i < animator->joints.size(); ++i ) {
+				auto& override = animator->blend.map[animator->joints[i].node];
+				if ( pose.weights[i].x > 0.0f ) override.second.position = pose.at[i].position;
+				if ( pose.weights[i].y > 0.0f ) override.second.orientation = pose.at[i].orientation;
+				if ( pose.weights[i].z > 0.0f ) override.second.scale = pose.at[i].scale;
 			}
 		}
 	}
+}
+void limen::animator::setParameter( limen::Object& root, const limen::stl::string& name, float value ) {
+	if ( auto* animator = limen::animator::of( root ) ) animator->parameters[name] = value;
+}
+float limen::animator::parameter( limen::Object& root, const limen::stl::string& name ) {
+	const auto* animator = limen::animator::of( root );
+	if ( !animator ) return 0.0f;
+	const auto found = animator->parameters.find( name );
+	return found != animator->parameters.end() ? found->second : 0.0f;
 }
 
 void limen::animator::animate( limen::Object& root, const limen::stl::string& _name, float speed, bool immediate ) {
@@ -569,7 +708,18 @@ void limen::animator::update( limen::Object& root, float delta ) {
 		}
 
 		::readClip( root, name, *animation );
-		::sample( *animator, *animation, time );
+		{
+			// it, what plays along with it, then what plays over all of it
+			const float length = animation->end - animation->start, share = length > 0.0f ? std::clamp( ( time - animation->start ) / length, 0.0f, 1.0f ) : 0.0f;
+			const auto prefix = ::prefixOf( root );
+			::applyClip( root, *animator, prefix, *animation, share, 1.0f, 0 );
+			for ( const auto& always : animator->rigging.animations.layers ) {
+				auto found = resources.animations.map.find( prefix + always );
+				if ( found == resources.animations.map.end() ) continue;
+				::readClip( root, found->first, found->second );
+				::applyClip( root, *animator, prefix, found->second, share, 1.0f, 1 );
+			}
+		}
 		goto UPDATE;
 	}
 OVERRIDE:

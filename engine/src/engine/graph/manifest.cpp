@@ -243,6 +243,35 @@ const limen::property::Table& limen::graph::Manifest::Animation::properties() {
 		LIMEN_PROPERTY( buffer, "buffer", "file" ),
 		LIMEN_PROPERTY( samplers, "samplers", "samplers" ),
 		LIMEN_PROPERTY( channels, "channels", "channels" ),
+		LIMEN_PROPERTY( grid, "grid", "its pose from a grid of clips its parameters weigh" ),
+		LIMEN_PROPERTY( additive, "additive", "its pose is added onto what plays under it" ),
+		LIMEN_PROPERTY( local, "local", "an additive one's turns in each joint's own space, after its pose" ),
+		LIMEN_PROPERTY( weights, "weights", "how much of it each joint takes, by node; none: wholly" ),
+		LIMEN_PROPERTY( layers, "layers", "what plays along with it" ),
+	} );
+	return table;
+}
+const limen::property::Table& pod::clip::Grid::properties() {
+	using Self = pod::clip::Grid;
+	static const auto table = limen::property::table<Self>( "clip grid", {
+		LIMEN_PROPERTY( parameters, "parameters", "the animator's parameters that weigh it, one or two" ),
+		LIMEN_PROPERTY( from, "from", "each parameter's value at its first cell" ),
+		LIMEN_PROPERTY( to, "to", "and at its last" ),
+		LIMEN_PROPERTY( columns, "columns", "cells along the first parameter" ),
+		LIMEN_PROPERTY( rows, "rows", "along the second" ),
+		LIMEN_PROPERTY( cells, "cells", "clips, row by row" ),
+	} );
+	return table;
+}
+const limen::property::Table& pod::clip::Layer::properties() {
+	using Self = pod::clip::Layer;
+	static const auto table = limen::property::table<Self>( "clip layer", {
+		LIMEN_PROPERTY( clip, "clip", "the clip played along" ),
+		LIMEN_PROPERTY( start, "start", "share of its length it is weighed in from" ),
+		LIMEN_PROPERTY( peak, "peak", "wholly from" ),
+		LIMEN_PROPERTY( tail, "tail", "weighed out from" ),
+		LIMEN_PROPERTY( end, "end", "gone by; all 0: wholly throughout" ),
+		LIMEN_PROPERTY( eased, "eased", "weighed along a spline" ),
 	} );
 	return table;
 }

@@ -979,6 +979,10 @@ namespace impl {
 		// where the animation plants a chain, type 3 on the ground, 2 in the world: the cycle where influence starts, peaks, tails, ends; past 1 is the next cycle
 		struct IkRule { limen::stl::string chain; int32_t type = 0; float start = 0, peak = 0, tail = 0, end = 0; };
 		limen::stl::vector<IkRule> rules;
+		bool additive = false, local = false; // a delta's (STUDIO_DELTA): what it adds; turned after (STUDIO_POST)
+		limen::stl::vector<float> weights; // how much of it each bone of the model takes (its sequence's weight list); none: wholly
+		pod::clip::Grid grid; // its blends over pose parameters, each a clip of its own, in place of its frames
+		limen::stl::vector<pod::clip::Layer> layers; // what plays along with it (its autolayers)
 	};
 
 	struct AnimBone {
@@ -1065,10 +1069,13 @@ namespace impl {
 		return true;
 	}
 
-	// pose of the file's bones at an animation frame in Source's axes and units, false if not decodable
+	// pose of the file's bones at an animation frame in Source's axes and units, false if not decodable. A delta's (STUDIO_DELTA, 0x4) is what it
+	// adds: none of a bone's own, nothing for a bone it leaves alone (Source's CalcAnimation)
 	bool animPose( const AnimFile& file, int32_t animdesc, int frame, limen::stl::vector<pod::Vector3f>& positions, limen::stl::vector<pod::Quaternion<>>& orientations ) {
 		const int64_t desc = file.animdescIndex + (int64_t) animdesc * 100;
 		const int32_t frames = animAt<int32_t>( file.mdl, desc + 16 ), sectionIndex = animAt<int32_t>( file.mdl, desc + 80 ), sectionFrames = animAt<int32_t>( file.mdl, desc + 84 );
+		const int32_t descFlags = animAt<int32_t>( file.mdl, desc + 12 );
+		const bool delta = ( descFlags & 0x0004 ) != 0;
 		int32_t block = animAt<int32_t>( file.mdl, desc + 52 ), index = animAt<int32_t>( file.mdl, desc + 56 );
 		if ( sectionIndex != 0 && sectionFrames != 0 ) {
 			int32_t section;
@@ -1078,10 +1085,10 @@ namespace impl {
 			index = animAt<int32_t>( file.mdl, desc + sectionIndex + (int64_t) section * 8 + 4 );
 		}
 		for ( size_t i = 0; i < file.bones.size(); ++i ) {
-			positions[i] = file.bones[i].pos;
-			orientations[i] = { file.bones[i].quat.x, file.bones[i].quat.y, file.bones[i].quat.z, file.bones[i].quat.w };
+			positions[i] = delta ? pod::Vector3f{} : file.bones[i].pos;
+			orientations[i] = delta ? pod::Quaternion<>{ 0, 0, 0, 1 } : pod::Quaternion<>{ file.bones[i].quat.x, file.bones[i].quat.y, file.bones[i].quat.z, file.bones[i].quat.w };
 		}
-		if ( block < 0 ) return true;
+		if ( block < 0 || ( descFlags & 0x0020 ) ) return true; // (STUDIO_ALLZEROS: nothing of its own)
 		const limen::stl::vector<uint8_t>* data = &file.mdl;
 		int64_t at = desc + index;
 		if ( block != 0 ) {
@@ -1092,8 +1099,10 @@ namespace impl {
 		for ( int guard = 0; guard < 1024; ++guard ) {
 			const uint8_t boneID = animAt<uint8_t>( *data, at ), flags = animAt<uint8_t>( *data, at + 1 );
 			const int16_t next = animAt<int16_t>( *data, at + 2 );
+			if ( boneID == 255 ) break; // (no bone's: a delta that adds nothing)
 			if ( boneID >= file.bones.size() ) return false;
 			const auto& bone = file.bones[boneID];
+			const bool relative = ( flags & 0x10 ) != 0; // (STUDIO_ANIM_DELTA: none of the bone's own under it)
 			int64_t d = at + 4;
 			if ( flags & 0x02 ) { // a quaternion in 48 bits
 				const uint16_t x = animAt<uint16_t>( *data, d ), y = animAt<uint16_t>( *data, d + 2 ), z = animAt<uint16_t>( *data, d + 4 );
@@ -1110,7 +1119,7 @@ namespace impl {
 				orientations[boneID] = q;
 				d += 8;
 			} else if ( flags & 0x08 ) {
-				pod::Vector3f angles = bone.rot;
+				pod::Vector3f angles = relative ? pod::Vector3f{} : bone.rot;
 				for ( int j = 0; j < 3; ++j ) {
 					const int16_t offset = animAt<int16_t>( *data, d + 2 * j );
 					if ( offset > 0 ) angles[j] += animTrack( *data, d + offset, frame, bone.rotscale[j] );
@@ -1121,7 +1130,7 @@ namespace impl {
 			if ( flags & 0x01 ) { // three half floats
 				positions[boneID] = { halfToFloat( animAt<uint16_t>( *data, d ) ), halfToFloat( animAt<uint16_t>( *data, d + 2 ) ), halfToFloat( animAt<uint16_t>( *data, d + 4 ) ) };
 			} else if ( flags & 0x04 ) { // offsets from the bone's own
-				pod::Vector3f position = bone.pos;
+				pod::Vector3f position = relative ? pod::Vector3f{} : bone.pos;
 				for ( int j = 0; j < 3; ++j ) {
 					const int16_t offset = animAt<int16_t>( *data, d + 2 * j );
 					if ( offset > 0 ) position[j] += animTrack( *data, d + offset, frame, bone.posscale[j] );
@@ -1175,7 +1184,7 @@ namespace impl {
 	}
 
 	// sequences of a model and its includes, `all` or by name, appended to `out`; the first of a name wins
-	void readAnimations( const limen::stl::string& filename, const limen::stl::vector<impl::MdlBone>& model, float scale, bool all, const limen::stl::vector<limen::stl::string>& wanted, limen::stl::vector<impl::MdlAnimation>& out ) {
+	void readAnimations( const limen::stl::string& filename, const limen::stl::vector<impl::MdlBone>& model, float scale, bool all, const limen::stl::vector<limen::stl::string>& wanted, limen::stl::vector<impl::MdlAnimation>& out, limen::stl::vector<limen::stl::string>& always ) {
 		limen::stl::vector<uint8_t> main;
 		if ( !limen::io::readAsBuffer( main, filename ) ) return;
 		const size_t scheme = filename.find( "://" );
@@ -1189,52 +1198,68 @@ namespace impl {
 			if ( !path.empty() ) files.emplace_back( root + limen::string::lowercase( path ) );
 		}
 
-		std::unordered_set<limen::stl::string> wantedLower, found;
+		std::unordered_set<limen::stl::string> wantedLower, found, cellsMade;
 		for ( auto& w : wanted ) wantedLower.insert( limen::string::lowercase( w ) );
-		for ( auto& path : files ) {
+		for ( size_t f = 0; f < files.size(); ++f ) {
+			const auto& path = files[f];
 			AnimFile file;
 			if ( !openAnimFile( file, path, model ) ) { LIMEN_MSG_DEBUG_IN( Asset, "No sequences read from: {}", path ); continue; }
 			size_t before = out.size();
 			limen::stl::vector<pod::Vector3f> positions( file.bones.size() );
 			limen::stl::vector<pod::Quaternion<>> orientations( file.bones.size() );
-			for ( int32_t s = 0; s < file.sequences; ++s ) {
-				const int64_t seq = file.sequenceIndex + (int64_t) s * 212;
-				const limen::stl::string label = animString( file.mdl, seq + animAt<int32_t>( file.mdl, seq + 4 ) );
-				const limen::stl::string lower = limen::string::lowercase( label );
-				if ( label.empty() || found.count( lower ) || ( !all && !wantedLower.count( lower ) ) ) continue;
-				const int32_t animdesc = animdescOf( file, s );
-				if ( animdesc < 0 ) continue;
+			const auto seqAt = [&]( int32_t s ) { return file.sequenceIndex + (int64_t) s * 212; };
+			const auto labelOf = [&]( int32_t s ) { return animString( file.mdl, seqAt( s ) + animAt<int32_t>( file.mdl, seqAt( s ) + 4 ) ); };
+			// its pose parameters' names (Source's: aim_yaw, move_yaw), what its grids are weighed by
+			limen::stl::vector<limen::stl::string> poses;
+			for ( int32_t k = 0, count = animAt<int32_t>( file.mdl, 300 ), index = animAt<int32_t>( file.mdl, 304 ); k < count && k < 64; ++k ) poses.emplace_back( animString( file.mdl, index + (int64_t) k * 20 + animAt<int32_t>( file.mdl, index + (int64_t) k * 20 ) ) );
+			// those read: asked for (or all), what plays along with them (their autolayers, so on), and what plays over all (autoplay) once any is
+			limen::stl::vector<uint8_t> take( file.sequences, 0 );
+			limen::stl::vector<int32_t> pending;
+			for ( int32_t s = 0; s < file.sequences; ++s ) if ( all || wantedLower.count( limen::string::lowercase( labelOf( s ) ) ) ) { take[s] = 1; pending.emplace_back( s ); }
+			if ( !pending.empty() ) for ( int32_t s = 0; s < file.sequences; ++s ) if ( !take[s] && ( animAt<int32_t>( file.mdl, seqAt( s ) + 12 ) & 0x0008 ) ) { take[s] = 1; pending.emplace_back( s ); }
+			while ( !pending.empty() ) {
+				const int32_t s = pending.back(); pending.pop_back();
+				const int32_t layers = animAt<int32_t>( file.mdl, seqAt( s ) + 148 ), layerIndex = animAt<int32_t>( file.mdl, seqAt( s ) + 152 );
+				for ( int32_t l = 0; l < layers && l < 32; ++l ) {
+					const int16_t other = animAt<int16_t>( file.mdl, seqAt( s ) + layerIndex + (int64_t) l * 24 );
+					if ( 0 <= other && other < file.sequences && !take[other] ) { take[other] = 1; pending.emplace_back( other ); }
+				}
+			}
+			// where its animation plants its feet: IK rules in the model or the animation block, mstudioikrule_t, 152 bytes
+			const auto rulesOf = [&]( int32_t animdesc, impl::MdlAnimation& animation ) {
+				const int64_t desc = file.animdescIndex + (int64_t) animdesc * 100;
+				const int32_t count = animAt<int32_t>( file.mdl, desc + 60 ), inModel = animAt<int32_t>( file.mdl, desc + 64 ), inBlock = animAt<int32_t>( file.mdl, desc + 68 ), block = animAt<int32_t>( file.mdl, desc + 52 );
+				const int32_t chains = animAt<int32_t>( file.mdl, 284 ), chainIndex = animAt<int32_t>( file.mdl, 288 );
+				const limen::stl::vector<uint8_t>* data = NULL;
+				int64_t at = -1;
+				if ( count > 0 && count <= 32 && inModel ) { data = &file.mdl; at = desc + inModel; }
+				else if ( count > 0 && count <= 32 && inBlock ) {
+					if ( block == 0 ) { data = &file.mdl; at = desc + inBlock; }
+					else if ( block > 0 && block < file.blocks && !file.ani.empty() ) { data = &file.ani; at = animAt<int32_t>( file.mdl, file.blockIndex + (int64_t) block * 8 ) + inBlock; }
+				}
+				for ( int32_t r = 0; data && r < count; ++r ) {
+					const int64_t rule = at + (int64_t) r * 152;
+					const int32_t type = animAt<int32_t>( *data, rule + 4 ), chain = animAt<int32_t>( *data, rule + 8 );
+					if ( ( type != 2 && type != 3 ) || chain < 0 || chain >= chains ) continue;
+					const int64_t chainAt = chainIndex + (int64_t) chain * 16;
+					auto& out = animation.rules.emplace_back();
+					out.chain = animString( file.mdl, chainAt + animAt<int32_t>( file.mdl, chainAt ) );
+					out.type = type;
+					out.start = animAt<float>( *data, rule + 76 ); out.peak = animAt<float>( *data, rule + 80 ); out.tail = animAt<float>( *data, rule + 84 ); out.end = animAt<float>( *data, rule + 88 );
+				}
+			};
+			// an animation read into a clip of a name: per-bone local frames in engine axes; false: not decodable
+			const auto decode = [&]( int32_t animdesc, const limen::stl::string& name, impl::MdlAnimation& animation ) {
 				const int64_t desc = file.animdescIndex + (int64_t) animdesc * 100;
 				const int32_t frames = animAt<int32_t>( file.mdl, desc + 16 ), descFlags = animAt<int32_t>( file.mdl, desc + 12 );
-
-				impl::MdlAnimation animation;
-				animation.name = label;
+				if ( frames <= 0 || frames > 4096 || ( descFlags & 0x0040 ) ) return false; // (STUDIO_FRAMEANIM: another encoding, not read)
+				animation.name = name;
 				animation.fps = animAt<float>( file.mdl, desc + 8 );
 				if ( !( animation.fps > 0.0f ) ) animation.fps = 30.0f;
 				animation.loop = ( descFlags & 0x0001 ) != 0;
+				animation.additive = ( descFlags & 0x0004 ) != 0;
 				animation.frames = frames;
-				// IK rules in the model or the animation block: mstudioikrule_t, 152 bytes
-				{
-					const int32_t count = animAt<int32_t>( file.mdl, desc + 60 ), inModel = animAt<int32_t>( file.mdl, desc + 64 ), inBlock = animAt<int32_t>( file.mdl, desc + 68 ), block = animAt<int32_t>( file.mdl, desc + 52 );
-					const int32_t chains = animAt<int32_t>( file.mdl, 284 ), chainIndex = animAt<int32_t>( file.mdl, 288 );
-					const limen::stl::vector<uint8_t>* data = NULL;
-					int64_t at = -1;
-					if ( count > 0 && count <= 32 && inModel ) { data = &file.mdl; at = desc + inModel; }
-					else if ( count > 0 && count <= 32 && inBlock ) {
-						if ( block == 0 ) { data = &file.mdl; at = desc + inBlock; }
-						else if ( block > 0 && block < file.blocks && !file.ani.empty() ) { data = &file.ani; at = animAt<int32_t>( file.mdl, file.blockIndex + (int64_t) block * 8 ) + inBlock; }
-					}
-					for ( int32_t r = 0; data && r < count; ++r ) {
-						const int64_t rule = at + (int64_t) r * 152;
-						const int32_t type = animAt<int32_t>( *data, rule + 4 ), chain = animAt<int32_t>( *data, rule + 8 );
-						if ( ( type != 2 && type != 3 ) || chain < 0 || chain >= chains ) continue;
-						const int64_t chainAt = chainIndex + (int64_t) chain * 16;
-						auto& out = animation.rules.emplace_back();
-						out.chain = animString( file.mdl, chainAt + animAt<int32_t>( file.mdl, chainAt ) );
-						out.type = type;
-						out.start = animAt<float>( *data, rule + 76 ); out.peak = animAt<float>( *data, rule + 80 ); out.tail = animAt<float>( *data, rule + 84 ); out.end = animAt<float>( *data, rule + 88 );
-					}
-				}
+				rulesOf( animdesc, animation );
 				limen::stl::vector<int32_t> track( file.bones.size(), -1 );
 				for ( size_t b = 0; b < file.bones.size(); ++b ) {
 					if ( file.mainBone[b] < 0 ) continue;
@@ -1243,16 +1268,97 @@ namespace impl {
 				}
 				animation.positions.assign( animation.nodes.size(), limen::stl::vector<pod::Vector3f>( frames ) );
 				animation.orientations.assign( animation.nodes.size(), limen::stl::vector<pod::Quaternion<>>( frames ) );
-				bool good = true;
-				for ( int32_t f = 0; f < frames && good; ++f ) {
-					good = animPose( file, animdesc, f, positions, orientations );
-					for ( size_t b = 0; b < file.bones.size() && good; ++b ) {
+				for ( int32_t at = 0; at < frames; ++at ) {
+					if ( !animPose( file, animdesc, at, positions, orientations ) ) return false;
+					for ( size_t b = 0; b < file.bones.size(); ++b ) {
 						if ( track[b] < 0 ) continue;
-						animation.positions[track[b]][f] = impl::convertPos( positions[b], scale );
-						animation.orientations[track[b]][f] = limen::quaternion::normalize( pod::Quaternion<>{ orientations[b].y, -orientations[b].z, -orientations[b].x, orientations[b].w } );
+						animation.positions[track[b]][at] = impl::convertPos( positions[b], scale );
+						animation.orientations[track[b]][at] = limen::quaternion::normalize( pod::Quaternion<>{ orientations[b].y, -orientations[b].z, -orientations[b].x, orientations[b].w } );
 					}
 				}
-				if ( !good ) { LIMEN_MSG_DEBUG_IN( Asset, "Could not decode the animation: {}", label ); continue; }
+				return true;
+			};
+			// a grid's cell: its animation's clip, once for all the grids that share it ("@" and its name)
+			const auto cellOf = [&]( int32_t animdesc ) -> limen::stl::string {
+				if ( animdesc < 0 || animdesc >= file.animdescs ) return "";
+				const int64_t desc = file.animdescIndex + (int64_t) animdesc * 100;
+				auto name = "@" + animString( file.mdl, desc + animAt<int32_t>( file.mdl, desc + 4 ) );
+				if ( f > 0 ) name += FMT_FORMAT( "#{}", f ); // (an included model's apart from the model's own)
+				if ( cellsMade.count( name ) ) return name;
+				impl::MdlAnimation animation;
+				if ( !decode( animdesc, name, animation ) ) return "";
+				cellsMade.insert( name );
+				out.emplace_back( std::move( animation ) );
+				return name;
+			};
+			for ( int32_t s = 0; s < file.sequences; ++s ) {
+				if ( !take[s] ) continue;
+				const int64_t seq = seqAt( s );
+				const limen::stl::string label = labelOf( s );
+				const limen::stl::string lower = limen::string::lowercase( label );
+				if ( label.empty() || found.count( lower ) ) continue;
+				const int32_t flags = animAt<int32_t>( file.mdl, seq + 12 );
+				const int32_t blendIndex = animAt<int32_t>( file.mdl, seq + 60 );
+				const int32_t groups[2] = { std::max( 1, animAt<int32_t>( file.mdl, seq + 68 ) ), std::max( 1, animAt<int32_t>( file.mdl, seq + 72 ) ) };
+				impl::MdlAnimation animation;
+				if ( groups[0] * groups[1] == 1 || groups[0] * groups[1] > 64 ) {
+					if ( !decode( animAt<int16_t>( file.mdl, seq + blendIndex ), label, animation ) ) { LIMEN_MSG_DEBUG_IN( Asset, "Could not decode the animation: {}", label ); continue; }
+				} else {
+					// a grid of its blends over its pose parameters, its length its middle one's (where they are 0)
+					auto& grid = animation.grid;
+					grid.columns = (uint32_t) groups[0]; grid.rows = (uint32_t) groups[1];
+					for ( int k = 0; k < 2; ++k ) {
+						const int32_t parameter = animAt<int32_t>( file.mdl, seq + 76 + 4 * k );
+						if ( groups[k] > 1 && 0 <= parameter && parameter < (int32_t) poses.size() ) grid.parameters.emplace_back( poses[parameter] );
+						else if ( groups[k] > 1 ) grid.parameters.emplace_back( "" );
+						grid.from[k] = animAt<float>( file.mdl, seq + 84 + 4 * k ); grid.to[k] = animAt<float>( file.mdl, seq + 92 + 4 * k );
+					}
+					bool good = true;
+					for ( int32_t c = 0; c < groups[0] * groups[1] && good; ++c ) {
+						const auto cell = cellOf( animAt<int16_t>( file.mdl, seq + blendIndex + 2 * c ) );
+						good = !cell.empty();
+						grid.cells.emplace_back( cell );
+					}
+					if ( !good ) { LIMEN_MSG_DEBUG_IN( Asset, "Could not decode the blends of: {}", label ); continue; }
+					const int32_t middle = animdescOf( file, s );
+					const int64_t desc = file.animdescIndex + (int64_t) std::max( 0, middle >= 0 ? middle : (int32_t) animAt<int16_t>( file.mdl, seq + blendIndex ) ) * 100;
+					animation.name = label;
+					rulesOf( (int32_t) ( ( desc - file.animdescIndex ) / 100 ), animation ); // (its feet planted as its middle's)
+					animation.fps = animAt<float>( file.mdl, desc + 8 );
+					if ( !( animation.fps > 0.0f ) ) animation.fps = 30.0f;
+					animation.frames = animAt<int32_t>( file.mdl, desc + 16 );
+					animation.loop = ( flags & 0x0001 ) != 0;
+				}
+				animation.additive = ( flags & 0x0004 ) != 0;
+				animation.local = animation.additive && ( flags & 0x0010 ) != 0;
+				// how much of it each bone takes: its weight list, a float a bone of its file (kept only where one is not whole)
+				{
+					const int32_t list = animAt<int32_t>( file.mdl, seq + 156 );
+					limen::stl::vector<float> weights( model.size(), 1.0f );
+					bool any = false;
+					for ( size_t b = 0; list > 0 && b < file.bones.size(); ++b ) {
+						const float w = animAt<float>( file.mdl, seq + list + (int64_t) b * 4 );
+						if ( file.mainBone[b] < 0 || !std::isfinite( w ) || w == 1.0f ) continue;
+						weights[file.mainBone[b]] = std::clamp( w, 0.0f, 1.0f );
+						any = true;
+					}
+					if ( any ) animation.weights = std::move( weights );
+				}
+				// what plays along with it: mstudioautolayer_t, 24 bytes (a layer weighed by a pose parameter, STUDIO_AL_POSE, wholly)
+				const int32_t layers = animAt<int32_t>( file.mdl, seq + 148 ), layerIndex = animAt<int32_t>( file.mdl, seq + 152 );
+				for ( int32_t l = 0; l < layers && l < 32; ++l ) {
+					const int64_t at = seq + layerIndex + (int64_t) l * 24;
+					const int16_t other = animAt<int16_t>( file.mdl, at );
+					if ( other < 0 || other >= file.sequences ) continue;
+					pod::clip::Layer layer;
+					layer.clip = labelOf( other );
+					const int32_t layerFlags = animAt<int32_t>( file.mdl, at + 4 );
+					const float ramp[4] = { animAt<float>( file.mdl, at + 8 ), animAt<float>( file.mdl, at + 12 ), animAt<float>( file.mdl, at + 16 ), animAt<float>( file.mdl, at + 20 ) };
+					if ( !( layerFlags & 0x4000 ) && std::isfinite( ramp[0] ) && std::isfinite( ramp[1] ) && std::isfinite( ramp[2] ) && std::isfinite( ramp[3] ) ) { layer.start = ramp[0]; layer.peak = ramp[1]; layer.tail = ramp[2]; layer.end = ramp[3]; }
+					layer.eased = ( layerFlags & 0x0040 ) != 0; // (STUDIO_AL_SPLINE)
+					animation.layers.emplace_back( std::move( layer ) );
+				}
+				if ( flags & 0x0008 ) always.emplace_back( label ); // (STUDIO_AUTOPLAY)
 				found.insert( lower );
 				out.emplace_back( std::move( animation ) );
 			}
@@ -1514,12 +1620,15 @@ void ext::valve::readMdl( limen::graph::ImportContext& import, const limen::stl:
 		if ( !rigging.ragdoll.animation.empty() ) wanted.emplace_back( rigging.ragdoll.animation );
 		if ( all || !wanted.empty() ) {
 			limen::stl::vector<impl::MdlAnimation> animations;
-			impl::readAnimations( filename, bones, scale, all, wanted, animations );
+			limen::stl::vector<limen::stl::string> always;
+			impl::readAnimations( filename, bones, scale, all, wanted, animations, always );
+			if ( !always.empty() ) limen::graph::builderOf( import ).set( "graph.animations.layers", always );
 			limen::stl::unordered_map<limen::stl::string, limen::stl::vector<pod::rig::Rule>> rules;
 			for ( auto& source : animations ) {
 				auto& name = model.animations.emplace_back( key + source.name );
 				auto& animation = resources.animations[name];
 				animation.name = source.name;
+				animation.grid = source.grid; animation.additive = source.additive; animation.local = source.local; animation.weights = source.weights; animation.layers = source.layers;
 				// where a foot is on the ground, for rig foot locks: by animation, chain, cycle
 				for ( auto& rule : source.rules ) {
 					auto& entry = rules[source.name].emplace_back();

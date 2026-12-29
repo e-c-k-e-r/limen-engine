@@ -9,6 +9,7 @@ const limen::property::Table& limen::Animator::Rigging::properties() {
 	static const auto table = limen::property::table<Self>( "rigging", {
 		LIMEN_PROPERTY( animations.animation, "graph.animations.animation", "animation played" ).effects( ANIMATE ),
 		LIMEN_PROPERTY( animations.speed, "graph.animations.speed", "playback speed" ).effects( ANIMATE ),
+		LIMEN_PROPERTY( animations.layers, "graph.animations.layers", "clips over whatever plays, always" ),
 		LIMEN_PROPERTY( ik, "graph.ik", "IK chains: name, joints, pole, sole, limits" ),
 		LIMEN_PROPERTY( springs, "graph.springs", "spring bones: bone, axes, length, gravity, yaw, pitch, along, limits, base, colliders" ),
 		LIMEN_PROPERTY( springChains, "graph.springChains", "spring chains: name, bones, stiffness, drag, gravity, radius, colliders" ),

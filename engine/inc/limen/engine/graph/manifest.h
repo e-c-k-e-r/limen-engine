@@ -5,6 +5,7 @@
 #include <limen/utils/memory/vector.h>
 #include <limen/utils/memory/map.h>
 #include <limen/engine/property/property.h>
+#include <limen/engine/animation/clip.h>
 #include <limen/engine/description/description.h>
 #include <limen/utils/renderer/backend.h>
 
@@ -83,6 +84,7 @@ namespace limen {
 				limen::stl::string buffer;
 				limen::stl::vector<Sampler> samplers;
 				limen::stl::vector<Channel> channels;
+				pod::clip::Grid grid; bool additive = false, local = false; limen::stl::vector<float> weights; limen::stl::vector<pod::clip::Layer> layers; // as pod::Animation's
 				static const limen::property::Table& properties();
 			};
 			struct LIMEN_API Skin {

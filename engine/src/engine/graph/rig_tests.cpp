@@ -1045,6 +1045,69 @@ TEST(GraphRig_AClipPlayedAndHeldStaysAtItsEnd, {
 	EXPECT_NEAR( limb.distance( limb.place( 3 ), wrist ), 0.0f, 1.0e-4f );
 })
 
+namespace {
+	// a clip of the limb's that holds joints turned (each by its turn), a quarter second long
+	pod::Animation& turning( Limb& limb, const limen::stl::string& name, const limen::stl::vector<std::pair<int32_t, Quat>>& turns ) {
+		auto& animation = limb.resources().animations[name];
+		animation.name = name; animation.start = 0.0f; animation.end = 0.25f;
+		for ( const auto& [ node, turn ] : turns ) {
+			auto& sampler = animation.samplers.emplace_back();
+			sampler.interpolator = "LINEAR"; sampler.inputs = { 0.0f, 0.25f };
+			sampler.outputs = { pod::Vector4f{ turn.x, turn.y, turn.z, turn.w }, pod::Vector4f{ turn.x, turn.y, turn.z, turn.w } };
+			auto& channel = animation.channels.emplace_back();
+			channel.path = "rotation"; channel.node = node; channel.sampler = (uint32_t) animation.samplers.size() - 1;
+		}
+		limen::graph::ownModel( limb.root ).animations.emplace_back( name );
+		return animation;
+	}
+	float apart( const Quat& a, const Quat& b ) { return 1.0f - std::fabs( a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w ); }
+}
+
+// a grid's pose is its cells' weighed by its animator's parameter (Source's blended sequences): between two, halfway; at either end, that one
+TEST(GraphRig_AGridsCellsAreWeighedByItsParameter, {
+	Limb limb;
+	const Vec z = { 0, 0, 1 };
+	::turning( limb, "left", { { 2, limen::quaternion::axisAngle( z, -0.5f ) } } );
+	::turning( limb, "right", { { 2, limen::quaternion::axisAngle( z, 0.5f ) } } );
+	auto& grid = ::turning( limb, "aim", {} );
+	grid.grid.parameters = { "aim" }; grid.grid.from = { -1, 0 }; grid.grid.to = { 1, 0 }; grid.grid.columns = 2; grid.grid.cells = { "left", "right" };
+	EXPECT_TRUE( limen::animator::play( limb.root, "aim", "aim" ) );
+	for ( const float aim : { -1.0f, 0.0f, 1.0f, 0.5f } ) {
+		limen::animator::setParameter( limb.root, "aim", aim );
+		limen::animator::update( limb.root, 1.0f / 60.0f );
+		EXPECT_LT( ::apart( limb.pose( 2 ).orientation, limen::quaternion::axisAngle( z, 0.5f * aim ) ), 1.0e-5f );
+	}
+	EXPECT_NEAR( limen::animator::parameter( limb.root, "aim" ), 0.5f, 1.0e-6f );
+})
+
+// an additive layer turns a joint by its turn as well as what plays under it: before it (in its parent's space), or after it (`local`, Source's
+// STUDIO_POST); a layer leaves a joint its weights leave
+TEST(GraphRig_AnAdditiveLayerTurnsAJointBeforeOrAfterWhatPlaysUnderIt, {
+	Limb limb;
+	const Quat base = limen::quaternion::axisAngle( Vec{ 0, 0, 1 }, 0.5f ), delta = limen::quaternion::axisAngle( Vec{ 1, 0, 0 }, 0.3f );
+	auto& under = ::turning( limb, "under", { { 2, base }, { 3, base } } );
+	auto& over = ::turning( limb, "over", { { 2, delta }, { 3, delta } } );
+	over.additive = true;
+	under.layers.emplace_back().clip = "over";
+	EXPECT_TRUE( limen::animator::play( limb.root, "under", "under" ) );
+	limen::animator::update( limb.root, 1.0f / 60.0f );
+	EXPECT_LT( ::apart( limb.pose( 2 ).orientation, limen::quaternion::multiply( delta, base ) ), 1.0e-5f );
+	over.local = true;
+	limen::animator::update( limb.root, 1.0f / 60.0f );
+	EXPECT_LT( ::apart( limb.pose( 2 ).orientation, limen::quaternion::multiply( base, delta ) ), 1.0e-5f );
+	// (the wrist left out of it)
+	over.weights.assign( 4, 1.0f ); over.weights[3] = 0.0f;
+	limen::animator::update( limb.root, 1.0f / 60.0f );
+	EXPECT_LT( ::apart( limb.pose( 2 ).orientation, limen::quaternion::multiply( base, delta ) ), 1.0e-5f );
+	EXPECT_LT( ::apart( limb.pose( 3 ).orientation, base ), 1.0e-5f );
+	// (weighed in after half of its clip's length: none of it before)
+	over.weights.clear();
+	under.layers[0].start = 0.5f; under.layers[0].peak = 0.75f; under.layers[0].tail = 1.0f; under.layers[0].end = 1.0f;
+	EXPECT_TRUE( limen::animator::play( limb.root, "under", "under" ) );
+	limen::animator::update( limb.root, 1.0f / 60.0f );
+	EXPECT_LT( ::apart( limb.pose( 2 ).orientation, base ), 1.0e-5f );
+})
+
 // a paused simulation gives the rig no time: feet and springs hold, not drop back to the animation
 TEST(GraphRig_NoTimeHoldsTheFeetAndTheSprings, {
 	Leg leg;

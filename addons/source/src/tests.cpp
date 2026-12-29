@@ -288,13 +288,19 @@ TEST(Mdl_ASequenceInTheModelItselfIsReadToo, {
 	EXPECT_TRUE( found );
 })
 
+// a sequence asked for is an animation of its graph, with what plays over all its model plays (its autoplay sequences)
 TEST(Mdl_ASequenceOfTheModelIsAnAnimationOfItsGraph, {
 	if ( !available() || !limen::vfs::exists( "valve://models/humans/male_shared.ani" ) ) return;
 	Model model( "idle_subtle" );
 	auto& import = model.import;
-	EXPECT_TRUE( import.model->animations.size() == 1 );
-	if ( import.model->animations.size() != 1 ) return;
-	auto& animation = model.resources().animations[import.model->animations[0]];
+	// (it, and what plays over all its model plays: its autoplay sequences, graph.animations.layers)
+	const auto& names = import.model->animations;
+	const auto named = std::find_if( names.begin(), names.end(), [&]( const auto& name ) { return model.resources().animations[name].name == "idle_subtle"; } );
+	EXPECT_TRUE( named != names.end() );
+	if ( named == names.end() ) return;
+	const auto always = model.rigging()["animations"]["layers"];
+	if ( ext::json::isArray( always ) ) for ( size_t i = 0; i < always.size(); ++i ) EXPECT_TRUE( std::any_of( names.begin(), names.end(), [&]( const auto& name ) { return model.resources().animations[name].name == always[i].as<limen::stl::string>( "" ); } ) );
+	auto& animation = model.resources().animations[*named];
 	EXPECT_TRUE( animation.name == "idle_subtle" );
 	EXPECT_TRUE( animation.channels.size() == 112 );
 	EXPECT_NEAR( animation.end, 279.0f / 30.0f, 1.0e-3f ); // 280 frames

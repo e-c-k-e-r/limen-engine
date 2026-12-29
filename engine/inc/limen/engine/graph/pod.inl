@@ -1,5 +1,6 @@
 
 #include <limen/utils/renderer/material.h>
+#include <limen/engine/animation/clip.h>
 
 namespace pod {
 	struct LIMEN_API Light {
@@ -66,6 +67,12 @@ namespace pod {
 		limen::stl::vector<Channel> channels;
 		float start = std::numeric_limits<float>::max();
 		float end = std::numeric_limits<float>::min();
+
+		pod::clip::Grid grid; // its pose from a grid of clips instead of its channels
+		bool additive = false; // what it poses is added onto what plays under it (Source's delta sequences): moved by, turned by before what is
+		bool local = false; // an additive one's turns after what is, in each joint's own space (Source's STUDIO_POST: its aim layers)
+		limen::stl::vector<float> weights; // how much of it each joint takes, by node (Source's weight lists: an arms' layer leaves the legs); none: wholly
+		limen::stl::vector<pod::clip::Layer> layers; // what plays along with it
 	};
 	//
 	// name and place come from its description: limen::graph::nameOf, localOf, placeOf; its entity from the instance: limen::graph::entityOf

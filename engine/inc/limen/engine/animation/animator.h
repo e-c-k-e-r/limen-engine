@@ -49,7 +49,8 @@ namespace limen {
 
 		// rig, ragdoll and startup animation from the description's graph.* keys, set through the root
 		struct LIMEN_API Rigging {
-			struct { limen::stl::string animation = ""; float speed = 1.0f; } animations;
+			// what it plays from the start; clips over whatever plays, always (Source's autoplay sequences: its head and spine turned by parameters)
+			struct { limen::stl::string animation = ""; float speed = 1.0f; limen::stl::vector<limen::stl::string> layers; } animations;
 			limen::stl::vector<pod::rig::Chain> ik;
 			limen::stl::vector<pod::rig::Spring> springs;
 			limen::stl::vector<pod::rig::Group> springChains;
@@ -66,6 +67,8 @@ namespace limen {
 		// a node's pose turned by this after its clips each pass, in its parent's space (an aim: Source's pose parameters, Dark's rotating joints);
 		// and moved by this (Dark's sliding joints: a turret popping up)
 		limen::stl::unordered_map<int32_t, pod::Quaternion<>> turns;
+		// what its clips' grids are weighed by, by name (Source's pose parameters: aim_yaw, aim_pitch, move_yaw), see limen::animator::setParameter
+		limen::stl::unordered_map<limen::stl::string, float> parameters;
 		limen::stl::unordered_map<int32_t, pod::Vector3f> moves;
 		bool ragdolled = false; // joints follow their bodies
 	};
@@ -134,6 +137,9 @@ namespace limen {
 		bool LIMEN_API followOn( limen::Object& root, int32_t skin, const limen::stl::string& then );
 		// seconds a clip of it lasts, 0 none such
 		float LIMEN_API length( limen::Object& root, const limen::stl::string& clip );
+		// a parameter its clips' grids are weighed by (Source's pose parameters), posing them so from its next pass; unset: 0
+		void LIMEN_API setParameter( limen::Object& root, const limen::stl::string& name, float value );
+		float LIMEN_API parameter( limen::Object& root, const limen::stl::string& name );
 		// a joint held at its entity's transform returns to the animation
 		bool LIMEN_API letGo( limen::Object& entity );
 		// whether a joint's entity holds its bone where it was put

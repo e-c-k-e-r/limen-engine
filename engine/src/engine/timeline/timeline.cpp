@@ -1,6 +1,10 @@
 #include <limen/engine/timeline/timeline.h>
 #include <limen/engine/description/description.h>
 #include <limen/engine/io/io.h>
+#include <limen/engine/npc/npc.h>
+#include <limen/engine/npc/behavior.h>
+#include <limen/engine/animation/animated.h>
+#include <limen/utils/string/ext.h>
 #include <limen/engine/gui/gui.h>
 #include <limen/engine/sound/sound.h>
 #include <limen/engine/record/record.h>
@@ -31,13 +35,46 @@ namespace {
 	// where it is in its timeline (a pause holds it)
 	double at( limen::Object& self, const State& m ) { return ( m.run.paused ? m.run.paused_at : ::now( self ) ) - m.run.started; }
 
+	// one by its name: an I/O target, its !targetN its entity's; none: NULL
+	limen::Entity* named( limen::Object& self, limen::stl::string name ) {
+		if ( name.size() >= 8 && limen::string::lowercase( name.substr( 0, 7 ) ) == "!target" ) {
+			const int n = std::atoi( name.c_str() + 7 );
+			const auto& targets = self.getComponent<State>().targets;
+			if ( n < 1 || n > (int) targets.size() || targets[n - 1].empty() ) return nullptr;
+			name = targets[n - 1];
+		}
+		auto* state = limen::io::stateOf( self );
+		if ( name.empty() || !state ) return nullptr;
+		const auto found = limen::io::targets( *state, name, &self );
+		return found.empty() ? nullptr : found.front();
+	}
+	// an actor's part: a clip played once; a walk or run to a target, a turn to face one (an NPC's: a scene of it given it, over what it does)
+	void act( limen::Object& self, const limen::timeline::Event& event ) {
+		auto* actor = ::named( self, event.actor );
+		if ( !actor ) return;
+		auto& one = actor->as<limen::Object>();
+		if ( event.kind == limen::timeline::Event::PLAY ) {
+			if ( one.hasComponent<limen::NpcBehavior::State>() ) limen::npc::play( one, limen::npc::clipFor( one, event.what ) );
+			else if ( one.hasComponent<limen::AnimatedBehavior::State>() ) limen::AnimatedBehavior::play( one, event.what );
+			return;
+		}
+		auto* to = ::named( self, event.what );
+		if ( !to || !one.hasComponent<limen::PerformBehavior::State>() ) return;
+		const bool player = !limen::scene::scenes.empty() && to == &limen::scene::current().getPlayer();
+		const auto target = player ? limen::stl::string( "!player" ) : limen::io::idOf( *to );
+		if ( target.empty() ) return;
+		limen::PerformBehavior::Scene scene;
+		scene.name = "timeline"; scene.priority = 90.0f;
+		limen::PerformBehavior::Step step;
+		step.kind = event.kind == limen::timeline::Event::MOVE ? "goto" : "face";
+		step.what = target; step.number = event.number;
+		scene.steps = { step };
+		limen::PerformBehavior::give( one, scene, self.uid() );
+	}
 	// a line: its sound on its actor (heard everywhere where its sound says none), its caption while it lasts
 	void say( limen::Object& self, const limen::timeline::Event& event ) {
 		limen::Entity* actor = &self;
-		if ( !event.actor.empty() ) if ( auto* state = limen::io::stateOf( self ) ) {
-			const auto found = limen::io::targets( *state, event.actor, &self );
-			if ( !found.empty() ) actor = found.front();
-		}
+		if ( !event.actor.empty() ) if ( auto* found = ::named( self, event.actor ) ) actor = found;
 		if ( !event.what.empty() ) {
 			limen::sound::Resolved resolved;
 			const bool known = limen::sound::resolve( event.what, actor, resolved );
@@ -61,7 +98,8 @@ namespace {
 		while ( run.next < events.size() && events[run.next].start <= time ) {
 			const auto event = events[run.next++];
 			if ( event.kind == limen::timeline::Event::SAY ) ::say( self, event );
-			else limen::io::fire( self, "OnTrigger" + event.what, {}, self.uid() );
+			else if ( event.kind == limen::timeline::Event::FIRE ) limen::io::fire( self, "OnTrigger" + event.what, {}, self.uid() );
+			else ::act( self, event );
 			if ( !run.playing ) return; // (what it fired cancelled it)
 		}
 		if ( run.next >= events.size() && time >= run.timeline->length ) {
@@ -158,6 +196,7 @@ const limen::property::Table& limen::TimelineBehavior::State::properties() {
 	using Self = limen::TimelineBehavior::State;
 	static const auto table = limen::property::table<Self>( "timeline", {
 		LIMEN_PROPERTY( file, "timeline.file", "its timeline, by name (an importer's: Source's scenes/*.vcd)" ),
+		LIMEN_PROPERTY( targets, "timeline.targets", "what its names !target1..!target8 are" ),
 	} );
 	return table;
 }

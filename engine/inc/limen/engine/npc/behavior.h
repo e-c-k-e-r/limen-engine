@@ -106,6 +106,8 @@ namespace limen {
 			limen::stl::vector<Place> muzzles; // where its shots leave by, in turn (none: its eye)
 			struct {
 				limen::stl::string yaw, pitch; // its nodes turned about its model's up and right
+				// its animator's parameters set to its turn off its rest (degrees), times `ways` (Source's aim_yaw, aim_pitch: its yaw the other way)
+				struct { limen::stl::string yaw, pitch; pod::Vector2f ways = { 1, 1 }; } parameters;
 				float speed = 120.0f; // degrees a second (0: at once)
 				float follow = 0.0f; // else: the share of the way left it turns each second (a rocket turret's ease)
 				pod::Vector2f yawLimits = { -60, 60 }, pitchLimits = { -15, 15 }; // its turns off its rest, degrees
