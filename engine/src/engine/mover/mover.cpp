@@ -206,10 +206,10 @@ void limen::MoverBehavior::toward( limen::Object& self, float goal, size_t activ
 	}
 	if ( goal == at ) return;
 	const bool opening = goal > at;
-	// from shut, a swing away turns away from the opener
-	if ( opening && was == Phase::SHUT && m.mode == Mode::ROTATE && m.swing == Swing::AWAY && activator ) {
+	// from shut, a swing away turns away from who last used or touched it (Source's m_hActivator: its inputs name none, DoorGoUp's sign 1 then)
+	if ( opening && was == Phase::SHUT && m.mode == Mode::ROTATE && m.swing == Swing::AWAY && run.activator ) {
 		auto* body = ::bodyOf( self );
-		auto* by = limen::Entity::find( activator );
+		auto* by = limen::Entity::find( run.activator );
 		if ( body && by && by->hasComponent<pod::Transform<>>() ) {
 			const auto& transform = this->getComponent<pod::Transform<>>();
 			const auto hinge = limen::transform::flatten( transform );
@@ -311,18 +311,19 @@ void limen::MoverBehavior::initialize( limen::Object& self ) {
 
 	const auto in = [&]( const char* name, Kind kind, const char* description, limen::io::Handler handler ) { limen::io::declare( self, limen::io::Input{ name, kind, description, handler } ); };
 	const auto meta = []( limen::Entity& e ) -> State& { return e.getComponent<State>(); };
+	// a use names its user; the other inputs name no one (who it last swung away from stays: Source's InputOpen leaves m_hActivator)
 	const auto by = []( const limen::io::Message& msg ) { return msg.activator ? msg.activator : msg.caller; };
-	in( "Open", Kind::NONE, "opens it (not while locked)", [=]( limen::Entity& e, const limen::io::Message& msg ) { if ( !meta( e ).locked ) toward( e.as<limen::Object>(), 1.0f, by( msg ) ); } );
+	in( "Open", Kind::NONE, "opens it (not while locked)", [=]( limen::Entity& e, const limen::io::Message& msg ) { if ( !meta( e ).locked ) toward( e.as<limen::Object>(), 1.0f ); } );
 	in( "Close", Kind::NONE, "shuts it", [=]( limen::Entity& e, const limen::io::Message& msg ) {
 		auto& m = meta( e );
 		// its own wait's return; stale after another move
 		if ( msg.caller == e.uid() && msg.parameter.kind == Kind::INT ) { if ( (uint32_t) msg.parameter.integer == m.run.generation && m.run.state == Phase::OPEN ) toward( e.as<limen::Object>(), 0.0f, m.run.activator ); return; }
-		toward( e.as<limen::Object>(), 0.0f, by( msg ) );
+		toward( e.as<limen::Object>(), 0.0f );
 	} );
-	const auto toggle = [=]( limen::Entity& e, const limen::io::Message& msg ) {
+	const auto toggle = [=]( limen::Entity& e, const limen::io::Message& ) {
 		auto& m = meta( e );
 		if ( m.locked ) return;
-		toward( e.as<limen::Object>(), m.run.state == Phase::SHUT || m.run.state == Phase::CLOSING ? 1.0f : 0.0f, by( msg ) );
+		toward( e.as<limen::Object>(), m.run.state == Phase::SHUT || m.run.state == Phase::CLOSING ? 1.0f : 0.0f );
 	};
 	in( "Toggle", Kind::NONE, "opens it if it is shut or shutting, else shuts it", toggle );
 	in( "Use", Kind::NONE, "a use: as Toggle where a use opens it (locked: OnLockedUse); what it is linked to is told the way it goes", [=]( limen::Entity& e, const limen::io::Message& msg ) {
@@ -338,7 +339,7 @@ void limen::MoverBehavior::initialize( limen::Object& self ) {
 	} );
 	in( "Lock", Kind::NONE, "Open, Toggle and a use do nothing", [=]( limen::Entity& e, const limen::io::Message& ) { auto& m = meta( e ); m.locked = true; } );
 	in( "Unlock", Kind::NONE, "undoes Lock", [=]( limen::Entity& e, const limen::io::Message& ) { auto& m = meta( e ); if ( m.locked ) ::once( e.as<limen::Object>(), m.sounds.unlocked ); m.locked = false; } );
-	in( "SetPosition", Kind::FLOAT, "goes to a place and stays: 0 shut, 1 open", [=]( limen::Entity& e, const limen::io::Message& msg ) { toward( e.as<limen::Object>(), msg.parameter.number, by( msg ) ); } );
+	in( "SetPosition", Kind::FLOAT, "goes to a place and stays: 0 shut, 1 open", [=]( limen::Entity& e, const limen::io::Message& msg ) { toward( e.as<limen::Object>(), msg.parameter.number ); } );
 	in( "SetPositionImmediately", Kind::FLOAT, "is at a place at once: 0 shut, 1 open", [=]( limen::Entity& e, const limen::io::Message& msg ) { place( e.as<limen::Object>(), msg.parameter.number ); } );
 	in( "SetSpeed", Kind::FLOAT, "how fast it slides (times its units) or turns (degrees a second)", [=]( limen::Entity& e, const limen::io::Message& msg ) {
 		auto& m = meta( e );
@@ -347,8 +348,8 @@ void limen::MoverBehavior::initialize( limen::Object& self ) {
 	} );
 	// dark's link signals
 	if ( limen::description::sets( self, "io.signals" ) ) {
-		in( "TurnOn", Kind::NONE, "opens it (locked too: a switch's)", [=]( limen::Entity& e, const limen::io::Message& msg ) { toward( e.as<limen::Object>(), 1.0f, by( msg ) ); } );
-		in( "TurnOff", Kind::NONE, "shuts it", [=]( limen::Entity& e, const limen::io::Message& msg ) { toward( e.as<limen::Object>(), 0.0f, by( msg ) ); } );
+		in( "TurnOn", Kind::NONE, "opens it (locked too: a switch's)", [=]( limen::Entity& e, const limen::io::Message& ) { toward( e.as<limen::Object>(), 1.0f ); } );
+		in( "TurnOff", Kind::NONE, "shuts it", [=]( limen::Entity& e, const limen::io::Message& ) { toward( e.as<limen::Object>(), 0.0f ); } );
 	}
 	for ( const auto& [ name, kind, description ] : std::initializer_list<std::tuple<const char*, Kind, const char*>>{
 		{ "OnOpen", Kind::NONE, "it starts to open" }, { "OnFullyOpen", Kind::NONE, "it is open" },

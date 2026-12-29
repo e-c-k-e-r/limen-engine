@@ -199,6 +199,15 @@ TEST(Mover_TurnsAboutItsAxisAndSwingsAwayFromWhatOpensIt, {
 	EXPECT_FLOAT_EQ( limen::MoverBehavior::swingAway( { 0, 1, 0 }, { 0, 0, 0 }, { 1, 0, 0 }, { 1, 0, -2 } ), -1.0f );
 	EXPECT_FLOAT_EQ( limen::MoverBehavior::swingAway( { 0, 1, 0 }, { 0, 0, 0 }, { 1, 0, 0 }, { 1, 0, 2 } ), 1.0f );
 	EXPECT_FLOAT_EQ( limen::MoverBehavior::swingAway( { 0, 1, 0 }, { 5, 0, 5 }, { 5, 0, 6 }, { 7, 0, 6 } ), -1.0f ); // blade along +z: axis x blade is +x
+	// what it swings away from: who uses it, not who sets off its inputs (Source's InputOpen leaves m_hActivator: a relay's door turns its own way)
+	auto& u = b.make( "u", door( "u", R"("mode": "rotate", "axis": [ 0, 1, 0 ], "angle": 90, "turnSpeed": 90, "use": true, "swing": "away")" ), { "MoverBehavior" } );
+	b.send( u, "Open", {}, 77 );
+	EXPECT_EQ( mover( u ).run.activator, (size_t) 0 );
+	b.run( 1.5 ); b.send( u, "Close" ); b.run( 1.5 );
+	b.send( u, "Use", {}, 78 );
+	EXPECT_EQ( mover( u ).run.activator, (size_t) 78 );
+	b.run( 1.5 ); b.send( u, "Close", {}, 79 ); b.run( 1.5 ); b.send( u, "Open", {}, 80 );
+	EXPECT_EQ( mover( u ).run.activator, (size_t) 78 );
 	// a sound ref's states filled in, Dark's tag query
 	EXPECT_EQ( limen::MoverBehavior::soundRef( "tags:Event StateChange, OpenState {state}, OldOpenState {old}", "Opening", "Closed" ), limen::stl::string( "tags:Event StateChange, OpenState Opening, OldOpenState Closed" ) );
 })

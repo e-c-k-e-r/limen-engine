@@ -410,7 +410,10 @@ bool ext::valve::describeClass( limen::graph::ImportContext& import, const pod::
 		}
 		if ( distance >= 0.0f ) b.set( "mover.distance", distance );
 		b.behavior( "MoverBehavior" );
-		if ( classname != "func_water_analog" ) ::moving( b, keys, bounds ); // water is a volume
+		// flag 8 not solid (doors.cpp's SF_DOOR_PASSABLE, func_movelinear.cpp's SF_MOVELINEAR_NOTSOLID: nothing meets it, nor a shot or a portal's)
+		if ( classname == "func_water_analog" ) {} // (water is a volume)
+		else if ( flags & 8 ) { b.set( "physics.type", "none" ); keys.bodied = true; }
+		else ::moving( b, keys, bounds );
 	}
 	// turns about its origin between two facings
 	else if ( classname == "func_door_rotating" ) {
@@ -432,7 +435,8 @@ bool ext::valve::describeClass( limen::graph::ImportContext& import, const pod::
 		}
 		b.set( "mover.angle", angle );
 		b.behavior( "MoverBehavior" );
-		::moving( b, keys, bounds );
+		if ( flags & 8 ) { b.set( "physics.type", "none" ); keys.bodied = true; } // (passable, as func_door's)
+		else ::moving( b, keys, bounds );
 	}
 	// a model's door, hinged at its origin about its own up
 	else if ( classname == "prop_door_rotating" ) {

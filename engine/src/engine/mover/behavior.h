@@ -74,7 +74,7 @@ namespace limen {
 		);
 		// measures its position, then asks its body, or else its transform, for a step toward the goal
 		void advance( limen::Object&, float dt );
-		// goal: 0 shut .. 1 open; Open and Close are 1 and 0
+		// goal: 0 shut .. 1 open; Open and Close are 1 and 0. `activator`: who uses or touches it (a swing away turns from the last), 0 none new
 		void toward( limen::Object&, float goal, size_t activator = 0 );
 		void place( limen::Object&, float position );
 		// 0 .. 1, from its pose
