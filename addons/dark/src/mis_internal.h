@@ -1,4 +1,5 @@
 #pragma once
+#include <limen/engine/nav/nav.h>
 
 // what the files that read a Dark Engine .mis share: on disk structures, the context a load builds and the stages that fill it
 // mis.cpp entry, inventory, properties; mis_world.cpp rooms and cells; mis_objects, mis_materials, mis_sound. Not public
@@ -234,6 +235,31 @@ namespace impl {
 	};
 	struct PropertyBaseGunDesc { PropertyGunSetting settings[3]; };
 	static_assert( sizeof( PropertyBaseGunDesc ) == 120, "BaseGunDesc is 120 bytes in the files" );
+	// the AI's (aiprdev.h, aivision.h, aiaware.h, aialert.h; shock/shkgnbas.h's AIGunDesc), as System Shock 2's files have them
+	// P$AI_Device: the joint that slides it up (-1 none: a camera) from where to where at what speed (joint units a frame), the joint it turns
+	// by, how near it faces its target (radians)
+	struct PropertyAIDevice { int32_t activateJoint; float inactive, active, speed; int32_t rotateJoint; float facing; };
+	static_assert( sizeof( PropertyAIDevice ) == 24, "AI_Device is 24 bytes in System Shock 2's files" );
+	// P$AI_Camera: its scan, from one angle to the other (degrees), degrees a millisecond
+	struct PropertyAICamera { float angle1, angle2, speed; };
+	// P$AI_Turret: how near its aim fires (radians), milliseconds between bursts, its pitch's reach (degrees), its range (feet)
+	struct PropertyAITurret { float fire; int32_t pause; float pitch, range; };
+	// P$AI_VisDes: up to ten cones (flags: 1 active, 2/4/8/0x10 not at alertness 0-3, 0x20 peripheral, 0x40 omni, 0x80 low light, 0x100
+	// behind; whole angles across and up, degrees; range, feet; acuity, percent), its eye over its place (feet)
+	struct PropertyAIVisionCone { uint32_t flags; int32_t angle, height, range, acuity; };
+	struct PropertyAIVision { uint32_t reserved[8]; PropertyAIVisionCone cones[10]; float eye; };
+	static_assert( sizeof( PropertyAIVision ) == 236, "AI_VisDesc is 236 bytes" );
+	// P$AI_AwrDel: milliseconds before one seen is at 2, at 3 (0xFFFFFFFF: none), their reuse windows, and feet within which there is none
+	struct PropertyAIAwareDelay { uint32_t toTwo, toThree, twoReuse, threeReuse, ignore; };
+	// P$AI_AlertC: its alertness's most, least, and least once it has been at 3
+	struct PropertyAIAlertCap { int32_t most, least, relax; };
+	// P$AI_AwareC: milliseconds before awareness falls from 1, 2, 3
+	struct PropertyAIAwareCap { int32_t low, moderate, high, reserved; };
+	// P$AIGunDesc: its range (unused), where it fires from (vhot), milliseconds before, between and after a burst's shots, its aim's error (65536 a turn)
+	struct PropertyHTHCombatDist { float near, ideal, huge; }; // HTHCombatDist: feet a melee AI backs off within, fights at, charges beyond (aimultcb.cpp)
+	struct PropertyAIRanges { float ranges[4]; }; // AIRCRanges: feet a ranged AI's distance classes end at (aicbrnew.cpp)
+	struct PropertyAIGunDesc { float range; float offset[3]; int32_t startLag, burstLag, endLag; uint16_t error; };
+	static_assert( sizeof( PropertyAIGunDesc ) == 30, "AIGunDesc is 30 bytes in System Shock 2's files" );
 	// P$PlayerGun: its hand model (seen from the eye) and where it is from the eye, the game's axes (forward, left, up) and units
 	struct PropertyPlayerGun {
 		uint32_t flags;
@@ -528,6 +554,13 @@ namespace impl {
 		limen::stl::vector<int32_t> roots;
 		limen::stl::vector<limen::stl::vector<uint32_t>> schemas; // the motions of each
 		limen::stl::vector<int32_t> archetypes; // each schema's archetype, an index into `named` (-1 none)
+		// how each motion moves: its root's way over it (feet) and its seconds (motdbase.h sMotStuff)
+		struct Stuff { uint32_t flags = 0; pod::Vector3f xlat = {}; float duration = 0.0f; };
+		limen::stl::vector<Stuff> stuff;
+		// each schema's: its flags (0x2 a fixed duration, 0x4 a time warp, 0x8 a stretch, 0x10 a fixed distance: motschem.h), its time's and its
+		// distance's modifiers
+		struct Scale { uint32_t flags = 0; float time = 0.0f, distance = 0.0f; };
+		limen::stl::vector<Scale> scales;
 		limen::stl::vector<limen::stl::string> named; // the archetypes' names, as the gamesys names them (lower case)
 
 		bool load( const limen::stl::string& filename = "game://Data/motiondb.bin" );
@@ -535,6 +568,12 @@ namespace impl {
 		int32_t schema( int32_t actor, const limen::stl::string& tags );
 		// its motion: the schema's `which`th, else its first (a player's arm's first is the camera's synch, camsynch: its arm's are the rest, mvrplyr.cpp)
 		bool find( int32_t actor, const limen::stl::string& tags, limen::stl::string& motion, size_t which = 0 );
+		// a schema's motions, in its order (a walk's strides, left then right), by name
+		limen::stl::vector<limen::stl::string> motionsOf( int32_t schema ) const;
+		// how fast one going by its motions moves (feet a second: its root's way over its time, as the schema scales them and `warp`, the
+		// creature's TimeWarp, slows it: mvrgloco.cpp), and how much slower than as captured it plays (its time warp; 1 none)
+		float speedOf( int32_t schema, float warp = 1.0f ) const;
+		float slowedOf( int32_t schema, float warp = 1.0f ) const;
 	};
 
 	struct DarkRoomPortal {
@@ -648,6 +687,22 @@ namespace impl {
 			limen::stl::unordered_map<int32_t, DarkScripts> script;
 			limen::stl::unordered_map<int32_t, limen::stl::string> useMsg; // P$UseMsg: a TrapMessage's text, `name: "text"`
 			limen::stl::unordered_map<int32_t, limen::stl::string> ai; // P$AI: behaviour set; having one makes it an ai
+			limen::stl::unordered_map<int32_t, PropertyAIDevice> aiDevice;
+			limen::stl::unordered_map<int32_t, PropertyAICamera> aiCamera;
+			limen::stl::unordered_map<int32_t, PropertyAITurret> aiTurret;
+			limen::stl::unordered_map<int32_t, PropertyAIVision> aiVision;
+			limen::stl::unordered_map<int32_t, PropertyAIAwareDelay> aiAwareDelay;
+			limen::stl::unordered_map<int32_t, PropertyAIAlertCap> aiAlertCap;
+			limen::stl::unordered_map<int32_t, PropertyAIAwareCap> aiAwareCap;
+			limen::stl::unordered_map<int32_t, PropertyAIGunDesc> aiGun;
+			limen::stl::unordered_map<int32_t, float> aiTurnRate; // P$AI_TurnRa: degrees a second
+			limen::stl::unordered_map<int32_t, int32_t> aiHearing; // P$AI_Hearin: 0 deaf .. 5
+			limen::stl::unordered_map<int32_t, int32_t> aiTeam; // P$AI_Team: 0 good, 1 neutral, 2-6 bad 1-5
+			limen::stl::unordered_map<int32_t, int32_t> aiFreeKnow; // P$AI_FreeKn: milliseconds it follows one it lost
+			limen::stl::unordered_map<int32_t, PropertyHTHCombatDist> hthCombat;
+			limen::stl::unordered_map<int32_t, PropertyAIRanges> aiRanges;
+			limen::stl::unordered_map<int32_t, float> timeWarp; // P$TimeWarp: a creature's motions this much slower
+			limen::stl::unordered_map<int32_t, int32_t> aiPatrol; // P$AI_Patrol: it patrols its AIPatrol links
 
 			limen::stl::unordered_map<int32_t, float> renderAlpha;
 			limen::stl::unordered_map<int32_t, float> selfIllum;
@@ -675,6 +730,8 @@ namespace impl {
 			limen::stl::unordered_map<int32_t, limen::stl::vector<DarkLinkData>> projectiles, stimuli, flashes, receptrons;
 			limen::stl::unordered_map<int32_t, limen::stl::vector<int32_t>> clips, fed, corpses;
 			limen::stl::unordered_map<int32_t, limen::stl::vector<int32_t>> particles; // the particle groups attached to it (ParticleAttachement), by it
+			limen::stl::unordered_map<int32_t, limen::stl::vector<int32_t>> ranged; // an AI's guns (AIRangedWeapon), by it
+			limen::stl::unordered_map<int32_t, limen::stl::vector<int32_t>> shots, swings; // an AI's projectiles (AIProjectile), its melee weapons (Weapon)
 		} weaponLinks;
 		limen::stl::unordered_map<limen::stl::string, ext::lgs::Skeleton> skeletons;
 		limen::stl::unordered_map<int32_t, DarkCreature> creatures; // by object
@@ -761,9 +818,21 @@ namespace impl {
 	};
 	std::shared_ptr<DarkGame> darkGame();
 	void parseWorld( limen::graph::ImportContext& import, impl::DarkContext& ctx, const impl::DarkDBInvItem& item );
+	// the AI's path database (AIPATH: its cells, the floor's convex polygons, and the links between them its walkers may take) as a navigation
+	// mesh; false: none, or not of the version read
+	bool parsePaths( impl::DarkContext& ctx, const impl::DarkDBInvItem& item, limen::nav::Mesh& out );
 	void loadObjects( limen::graph::ImportContext& import, impl::DarkContext& ctx );
 	// a weapon's or ammo's (System Shock 2's guns, melee weapons and clips) into its object (mis_weapons.cpp)
 	void bindWeapon( impl::DarkContext& ctx, int32_t objectID, ext::lgs::DarkObject& object );
+	// a guard's (a camera's, a turret's) settings from its AI's properties, its model's joints (`skeleton`, jointed) and nodes (named after `node`)
+	void bindGuard( impl::DarkContext& ctx, int32_t objectID, ext::lgs::DarkObject& object, const ext::lgs::Skeleton& skeleton, const limen::stl::string& node, const limen::stl::string& model );
+	// a walker's AI settings (its senses as a guard's, how near it fights, its swing and its shot); its clips and speeds are its creature's (mis_objects.cpp)
+	void bindWalker( impl::DarkContext& ctx, int32_t objectID, ext::lgs::DarkObject& object );
+	// an AI walker's swing (dark-object://swing/<id>.json, its Weapon link's archetype) and shot (shot/<id>.json, its AIProjectile's), held
+	limen::stl::string swingDescription( impl::DarkContext& ctx, int32_t id );
+	limen::stl::string shotDescription( impl::DarkContext& ctx, int32_t id );
+	// an AI's gun (its AIRangedWeapon's archetype) as a weapon held by it: dark-object://gun/<id>.json; "" none
+	limen::stl::string gunDescription( impl::DarkContext& ctx, int32_t id );
 	// the engine's damage kind of a stimulus archetype of System Shock 2's (Standard Impact: bullet), 0 none (mis_weapons.cpp)
 	uint32_t damageKindOf( const impl::DarkContext& ctx, int32_t stimulus );
 	// a projectile archetype as a description (dark-object://<id>.json), JSON text; "" none (mis_weapons.cpp)
@@ -793,7 +862,8 @@ namespace impl {
 	// a creature's clip of a motion, its root moved as the motion moves it where `moved`: its name, unkeyed
 	limen::stl::string clipCreature( limen::graph::ImportContext& import, int32_t nodeID, const ext::lgs::Skeleton& skeleton, const MotionClip& clip, const limen::stl::string& motion, bool moved, const limen::stl::string& named = "" );
 	bool readPose( const limen::stl::string& motion, float fraction, limen::stl::unordered_map<int32_t, pod::Vector4f>& rotations );
-	void buildCreature( limen::graph::ImportContext& import, int32_t nodeID, const ext::lgs::Skeleton& skeleton, const limen::stl::unordered_map<int32_t, pod::Vector4f>& pose );
+	// (its joints named after `prefix`, else its node's name)
+	void buildCreature( limen::graph::ImportContext& import, int32_t nodeID, const ext::lgs::Skeleton& skeleton, const limen::stl::unordered_map<int32_t, pod::Vector4f>& pose, const limen::stl::string& prefix = "" );
 	// a creature's body standing on its feet, the game's units and axes: from its lowest joint to its type's highest sphere, as wide as its widest
 	bool creatureBody( int32_t type, const ext::lgs::Skeleton& skeleton, pod::Vector3f& bottom, pod::Vector3f& top, float& radius );
 	void processLinks( limen::graph::ImportContext& import, impl::DarkContext& ctx );

@@ -182,6 +182,21 @@ TEST(Lgs_TheMotionDatabaseGivesTheMotionForTags, {
 	EXPECT_TRUE( database.find( 2, "droid, maintenance, stand", motion ) && motion == "mbtstd" );
 })
 
+// a walk is its schema's strides, left then right, and goes at their root's way over their time as the schema scales it (mvrgloco.cpp): a
+// shotgun hybrid walks about 4 feet a second and runs about 10
+TEST(Lgs_AWalkIsItsSchemasStridesAtTheirRootsSpeed, {
+	if ( !limen::vfs::exists( "game://Data/motiondb.bin" ) ) return;
+	impl::MotionDatabase database;
+	const int32_t walk = database.schema( 0, "grunt, shotgun, Locomote 0" ), run = database.schema( 0, "grunt, shotgun, Locomote 0, LocoUrgent 0" );
+	EXPECT_TRUE( walk >= 0 && run >= 0 );
+	if ( walk < 0 || run < 0 ) return;
+	const auto strides = database.motionsOf( walk );
+	EXPECT_TRUE( strides.size() == 2 && strides[0] == "ogswlkl" && strides[1] == "ogswlkr" );
+	EXPECT_NEAR( database.speedOf( walk ), 4.0f, 0.6f );
+	EXPECT_NEAR( database.speedOf( run ), 10.0f, 1.5f );
+	EXPECT_NEAR( database.slowedOf( walk ), 1.5f, 1.0e-3f ); // (its schema's time warp)
+})
+
 // a creature a mission saved, and a corpse left in a motion is saved in that motion's frame (rotations ours, by joint)
 TEST(Lgs_ACreatureStandsOnItsFeetUpToItsHighestSphere, {
 	if ( !limen::vfs::exists( "game://Data/res/MESH.CRF" ) ) return;

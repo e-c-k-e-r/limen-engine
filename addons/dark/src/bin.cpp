@@ -1,4 +1,6 @@
 #if LIMEN_USE_LGS
+#include <functional>
+#include <cstring>
 #include <limen/ext/lgs/bin.h>
 #include <limen/ext/lgs/common.h>
 #include <limen/utils/mesh/algorithms.h>
@@ -107,11 +109,11 @@ namespace impl {
 
 		bool hasRot = false;
 		for ( auto i = 0; i < 9; ++i) if ( std::abs(subObj.trans.rot[i]) > 0.0001f ) { hasRot = true; break; }
-		// to-do: verify if this is correct
+		// Dark's mxs_matrix holds its columns (mx_mat_mul_vec: x' = el[0] x + el[3] y + el[6] z): el[0..2] is where its x goes
 		if ( hasRot ) {
-			rot(0,0) = subObj.trans.rot[0]; rot(0,1) = subObj.trans.rot[1]; rot(0,2) = subObj.trans.rot[2];
-			rot(1,0) = subObj.trans.rot[3]; rot(1,1) = subObj.trans.rot[4]; rot(1,2) = subObj.trans.rot[5];
-			rot(2,0) = subObj.trans.rot[6]; rot(2,1) = subObj.trans.rot[7]; rot(2,2) = subObj.trans.rot[8];
+			rot(0,0) = subObj.trans.rot[0]; rot(1,0) = subObj.trans.rot[1]; rot(2,0) = subObj.trans.rot[2];
+			rot(0,1) = subObj.trans.rot[3]; rot(1,1) = subObj.trans.rot[4]; rot(2,1) = subObj.trans.rot[5];
+			rot(0,2) = subObj.trans.rot[6]; rot(1,2) = subObj.trans.rot[7]; rot(2,2) = subObj.trans.rot[8];
 		}
 
 		if ( parentIdx >= 0 ) {
@@ -128,8 +130,9 @@ namespace impl {
 }
 
 limen::stl::string ext::lgs::Look::suffix() const {
-	if ( alpha >= 1.0f && !illumination && !unlit ) return "";
-	return FMT_FORMAT( "@a{:.2f}{}{}", alpha, illumination ? FMT_FORMAT( "i{:.2f}", *illumination ) : "", unlit ? "u" : "" );
+	const limen::stl::string joints = jointed ? "#jointed" : "";
+	if ( alpha >= 1.0f && !illumination && !unlit ) return joints;
+	return FMT_FORMAT( "@a{:.2f}{}{}", alpha, illumination ? FMT_FORMAT( "i{:.2f}", *illumination ) : "", unlit ? "u" : "" ) + joints;
 }
 
 namespace impl {
@@ -623,6 +626,39 @@ bool ext::lgs::loadBin( limen::graph::ImportContext& import, const limen::stl::s
 		}
 	}
 
+	// a jointed one's skeleton: each sub-object a joint at its axle, under its parent in the tree (child, then its next siblings)
+	if ( look.jointed && skeleton && !subObjects.empty() ) {
+		skeleton->ids.clear(); skeleton->parents.assign( subObjects.size(), -1 ); skeleton->positions.clear(); skeleton->names.clear(); skeleton->parms.clear(); skeleton->movements.clear();
+		std::function<void( int16_t, int16_t )> walk = [&]( int16_t at, int16_t parent ) {
+			for ( int16_t i = at, guard = 0; 0 <= i && i < (int16_t) subObjects.size() && guard < 256; i = subObjects[i].next_sub_obj, ++guard ) {
+				skeleton->parents[i] = parent;
+				if ( subObjects[i].child_sub_obj >= 0 ) walk( subObjects[i].child_sub_obj, i );
+			}
+		};
+		walk( 0, -1 );
+		for ( size_t i = 0; i < subObjects.size(); ++i ) {
+			skeleton->ids.emplace_back( (int32_t) i );
+			skeleton->positions.emplace_back( offsets[i] );
+			skeleton->fractions.emplace_back( 1.0f );
+			skeleton->names.emplace_back( limen::stl::string( subObjects[i].name, strnlen( subObjects[i].name, 8 ) ) );
+			skeleton->movements.emplace_back( subObjects[i].movement );
+			skeleton->parms.emplace_back( subObjects[i].movement ? subObjects[i].trans.parent : -1 );
+		}
+		// its vhots, each in its sub-object's space: turned and moved as that sub-object's vertices are
+		skeleton->places.clear();
+		for ( size_t i = 0; i < subObjects.size(); ++i ) for ( int16_t v = subObjects[i].vhot_start; v >= 0 && v < subObjects[i].vhot_start + subObjects[i].sub_num_vhots && v < header.num_vhots; ++v ) {
+			const size_t at = (size_t) header.offset_vhots + (size_t) v * ( sizeof( uint32_t ) + sizeof( pod::Vector3f ) );
+			if ( at + sizeof( uint32_t ) + sizeof( pod::Vector3f ) > buffer.size() ) break;
+			ext::lgs::Skeleton::Place place;
+			pod::Vector3f local;
+			limen::stl::memcpy( &place.id, buffer.data() + at, sizeof( place.id ) );
+			limen::stl::memcpy( &local, buffer.data() + at + sizeof( place.id ), sizeof( local ) );
+			place.position = limen::matrix::multiply<float>( transforms[i], local, 1.0f ) + offsets[i];
+			place.joint = (int32_t) i;
+			skeleton->places.emplace_back( place );
+		}
+	}
+
 	// iterate subobjects
 	size_t numParsedSubs = std::min(subObjects.size(), subObjectPolys.size());
 	for ( size_t objIdx = 0; objIdx < numParsedSubs; ++objIdx ) {
@@ -686,6 +722,7 @@ bool ext::lgs::loadBin( limen::graph::ImportContext& import, const limen::stl::s
 					vert.position = impl::convertPos_NewDark( limen::matrix::multiply<float>(transforms[objIdx], vertices[vIdx].position, 1.0f) + offsets[objIdx] );
 				}
 				vert.normal = impl::convertPos_NewDark(polyNormal, 1.0f);
+				if ( look.jointed ) { vert.joints = pod::Vector4us{ (uint16_t) objIdx, 0, 0, 0 }; vert.weights = pod::Vector4f{ 1.0f, 0.0f, 0.0f, 0.0f }; }
 				if ( facing && v == 0 ) *facing += vert.normal;
 				vert.color = { 255, 255, 255, 255 };
 

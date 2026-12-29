@@ -2,6 +2,7 @@
 #include <limen/engine/inventory/inventory.h>
 #include <limen/engine/asset/asset.h>
 #include "mis_internal.h"
+#include <limen/utils/string/base64.h>
 #include <limen/utils/init/init.h>
 #include <limen/utils/string/ext.h>
 #include <cctype>
@@ -347,6 +348,22 @@ namespace impl {
 		impl::extractProperty( ctx, "MovingTerrain", 	ctx.properties.movingTerrain );
 		impl::extractProperty( ctx, "UseMsg", 			ctx.properties.useMsg, 4 );
 		impl::extractProperty( ctx, "AI", 				ctx.properties.ai, 0 );
+		impl::extractProperty( ctx, "AI_Device", 		ctx.properties.aiDevice );
+		impl::extractProperty( ctx, "AI_Camera", 		ctx.properties.aiCamera );
+		impl::extractProperty( ctx, "AI_Turret", 		ctx.properties.aiTurret );
+		impl::extractProperty( ctx, "AI_VisDesc", 		ctx.properties.aiVision );
+		impl::extractProperty( ctx, "AI_AwrDel2", 		ctx.properties.aiAwareDelay );
+		impl::extractProperty( ctx, "AI_AlertCap", 		ctx.properties.aiAlertCap );
+		impl::extractProperty( ctx, "AI_AwareCap", 		ctx.properties.aiAwareCap );
+		impl::extractProperty( ctx, "AIGunDesc", 		ctx.properties.aiGun );
+		impl::extractProperty( ctx, "AI_TurnRate", 		ctx.properties.aiTurnRate );
+		impl::extractProperty( ctx, "AI_Hearing", 		ctx.properties.aiHearing );
+		impl::extractProperty( ctx, "AI_Team", 			ctx.properties.aiTeam );
+		impl::extractProperty( ctx, "AI_FreeKnow", 		ctx.properties.aiFreeKnow );
+		impl::extractProperty( ctx, "HTHCombatDist", 	ctx.properties.hthCombat );
+		impl::extractProperty( ctx, "AIRCRanges", 		ctx.properties.aiRanges );
+		impl::extractProperty( ctx, "TimeWarp", 		ctx.properties.timeWarp );
+		impl::extractProperty( ctx, "AI_Patrol", 		ctx.properties.aiPatrol );
 		impl::extractProperty( ctx, "BaseGunDesc", 		ctx.properties.baseGunDesc );
 		impl::extractProperty( ctx, "PlayerGunDesc", 	ctx.properties.playerGun );
 		impl::extractProperty( ctx, "GunKick", 			ctx.properties.gunKick );
@@ -675,6 +692,14 @@ void ext::lgs::loadMis( limen::graph::ImportContext& import, const limen::stl::s
 	impl::processSongs( import, ctx );
 	impl::processSchema( import, ctx );
 	if ( !ctx.animations.empty() ) limen::graph::builderOf( import ).set( "textures.animated", ctx.animations );
+	// its AI's path database as the scene's navigation (`nav.mesh`, read by limen::NavBehavior)
+	if ( auto paths = ctx.inventory.find( "AIPATH" ); paths != ctx.inventory.end() ) {
+		limen::nav::Mesh mesh;
+		if ( impl::parsePaths( ctx, paths->second, mesh ) ) {
+			const auto packed = limen::nav::pack( mesh );
+			limen::graph::builderOf( import ).set( "nav.mesh", limen::base64::encode( packed.data(), packed.size() ) );
+		}
+	}
 
 	// held by the model: the game's archives, and the families standalone texture reads need
 	{
@@ -813,17 +838,18 @@ namespace {
 		}
 		return ext::json::encode( json );
 	}
-	// <id>.json an archetype as a projectile; corpse/<id>.json as what something leaves as it dies (a Corpse link's); item/<id>.json as an item to give
+	// <id>.json an archetype as a projectile; corpse/<id>.json as what something leaves as it dies (a Corpse link's); item/<id>.json as an item to give;
+	// gun/<id>.json as an AI's gun, held (a turret's); swing/<id>.json and shot/<id>.json an AI walker's melee weapon and projectile, held
 	limen::stl::string objectText( const limen::stl::string& path ) {
 		auto name = path;
 		while ( !name.empty() && name.front() == '/' ) name.erase( name.begin() );
-		const bool corpse = name.starts_with( "corpse/" ), item = name.starts_with( "item/" );
-		const int32_t id = ::archetypeOf( corpse ? name.substr( 7 ) : item ? name.substr( 5 ) : name );
+		const bool corpse = name.starts_with( "corpse/" ), item = name.starts_with( "item/" ), gun = name.starts_with( "gun/" ), swing = name.starts_with( "swing/" ), shot = name.starts_with( "shot/" );
+		const int32_t id = ::archetypeOf( corpse ? name.substr( 7 ) : item ? name.substr( 5 ) : gun ? name.substr( 4 ) : swing ? name.substr( 6 ) : shot ? name.substr( 5 ) : name );
 		if ( id >= 0 ) return ""; // (archetypes only)
 		std::lock_guard<std::mutex> lock( ::gamesysMutex );
 		auto* ctx = ::gamesys();
 		if ( !ctx ) return "";
-		return ::withSchemas( *ctx, corpse ? impl::corpseDescription( *ctx, id ) : item ? impl::itemDescription( *ctx, id ) : impl::projectileDescription( *ctx, id ) );
+		return ::withSchemas( *ctx, corpse ? impl::corpseDescription( *ctx, id ) : item ? impl::itemDescription( *ctx, id ) : gun ? impl::gunDescription( *ctx, id ) : swing ? impl::swingDescription( *ctx, id ) : shot ? impl::shotDescription( *ctx, id ) : impl::projectileDescription( *ctx, id ) );
 	}
 	bool objectExists( pod::Mount&, const limen::stl::string& path ) { return !::objectText( path ).empty(); }
 	bool objectRead( pod::Mount&, const limen::stl::string& path, limen::stl::vector<uint8_t>& out ) {

@@ -7,6 +7,10 @@
 #include <limen/ext/lgs/mis.h>
 #include <limen/engine/io/io.h>
 #include <limen/engine/damage/damage.h>
+#include <limen/engine/npc/npc.h>
+#include <limen/engine/npc/behavior.h>
+#include <limen/utils/init/init.h>
+#include <limen/utils/io/fmt.h>
 #include <limen/utils/string/ext.h>
 #include <limen/utils/io/file.h>
 #include <limen/utils/math/quaternion.h>
@@ -36,6 +40,15 @@ namespace {
 	}
 	// a schema query by its class tags
 	limen::stl::string tagged( const limen::stl::string& tags, const char* rest ) { return "tags:" + ( tags.empty() ? limen::stl::string( rest ) : tags + ", " + rest ); }
+
+	// the game's teams as NPC factions (aiteams.h: 0 good, the player's; 1 neutral; 2-6 bad 1-5): any two teams that are not neutral and not the
+	// same are opponents (AITeamCompare), told as the add-on comes and forgotten as it goes
+	limen::stl::string factionOf( int32_t team ) { return team <= 0 ? limen::stl::string( "player" ) : team == 1 ? limen::stl::string( "dark:neutral" ) : FMT_FORMAT( "dark:bad{}", std::min( team, 6 ) - 1 ); }
+	static limen::init::Registration darkTeams( []{
+		for ( int32_t a = 0; a <= 6; ++a ) for ( int32_t b = 0; b <= 6; ++b ) if ( a != b && a != 1 && b != 1 ) limen::npc::relate( ::factionOf( a ), ::factionOf( b ), { limen::npc::HATE, 0 } );
+	}, []{
+		for ( int32_t team = 2; team <= 6; ++team ) limen::npc::forget( ::factionOf( team ) );
+	} );
 
 	// the engine role a script gives its object
 	enum Role : uint32_t {
@@ -136,6 +149,88 @@ bool ext::lgs::describeClass( limen::description::Builder& builder, const DarkOb
 		if ( !dark.name.empty() || dark.archetype != "Unknown" ) builder.set( "item.name", dark.name.empty() ? dark.archetype : dark.name );
 		builder.set( "item.sound", limen::stl::string( "schema:pickup_item" ) ); // (shkfsys.cpp's, as the player picks it up)
 		builder.behavior( "ItemBehavior" );
+		wrote = true;
+	}
+	// a guard (System Shock 2's camera or turret) as the engine's NPC: what it sees, how soon it knows, how it turns; a camera scans, follows the
+	// player once it is aware of it at 2 and sounds its alarm at 3 (its cameraalert script: TurnOn along its links); a turret pops up at 3, turns,
+	// fires its gun's bursts, closes at 1
+	if ( dark.guard ) {
+		const auto& g = *dark.guard;
+		builder.behavior( "ActorBehavior" ).behavior( "NpcBehavior" ).behavior( g.camera ? "WatcherBehavior" : "SentryBehavior" );
+		builder.set( "actor.faction", ::factionOf( g.team ) ).set( "actor.class", limen::stl::string( g.camera ? "camera" : "turret" ) );
+		limen::stl::vector<limen::NpcBehavior::Cone> cones;
+		for ( const auto& c : g.cones ) { limen::NpcBehavior::Cone cone; cone.angle = c.angle; cone.height = c.height; cone.range = c.range; cone.level = 3; cone.alerts = c.alerts; cone.behind = c.behind; cones.emplace_back( cone ); }
+		if ( !cones.empty() ) builder.set( "npc.sight.cones", cones );
+		builder.set( "npc.sight.turns", true ).set( "npc.sight.portals", false );
+		builder.set( "npc.eye", limen::NpcBehavior::Place{ "", pod::Vector3f{ 0, g.eye, 0 } } ).set( "actor.eye", pod::Vector3f{ 0, g.eye, 0 } ); // (its eye at its place: the game's zOffset)
+		builder.set( "npc.memory.moderate", g.moderate ).set( "npc.memory.reaction", g.reaction ).set( "npc.memory.alerted", g.reaction ).set( "npc.memory.near", g.near );
+		builder.set( "npc.memory.decay", g.decay ).set( "npc.memory.free", g.free ).set( "npc.memory.forget", 120.0f );
+		builder.set( "npc.memory.floor", g.floor ).set( "npc.memory.engage", g.engage ).set( "npc.memory.hurts", !g.camera ); // (cameras: AI_NoticeDmg false)
+		builder.set( "npc.hearing.reach", g.hearing );
+		if ( !g.yaw.empty() ) builder.set( "npc.aim.yaw", g.yaw );
+		// (a Dark model faces its +x: the engine's +x, a quarter turn off its forward)
+		builder.set( "npc.aim.speed", g.turn ).set( "npc.aim.yaw limits", pod::Vector2f{ -180, 180 } ).set( "npc.aim.rest", pod::Vector2f{ 90, 0 } );
+		if ( g.camera ) {
+			const float half = std::max( 1.0f, 0.5f * std::fabs( g.scanTo - g.scanFrom ) );
+			builder.set( "npc.aim.pitch limits", pod::Vector2f{ -90, 90 } );
+			builder.set( "npc.aim.sweep", pod::Vector2f{ half, 0 } ).set( "npc.aim.sweep rate", pod::Vector2f{ g.scanSpeed / half, 0 } );
+			builder.set( "watcher.follows", (uint8_t) 2 ).set( "watcher.hold", std::max( 0.5f, g.free ) ).set( "watcher.signals", true ).set( "watcher.falls", false );
+			builder.set( "watcher.levels", limen::stl::vector<limen::stl::string>{ "schema:cambak", "schema:camto1", "schema:camto2", "schema:camto3" } );
+		} else {
+			builder.set( "npc.aim.pitch limits", pod::Vector2f{ -g.pitch, g.pitch } ).set( "npc.aim.cone", g.cone ).set( "npc.aim.sweep", pod::Vector2f{ 0, 0 } );
+			builder.set( "sentry.wakes", (uint8_t) 3 ).set( "sentry.calm", (uint8_t) 1 ).set( "sentry.search", 0.0f ).set( "sentry.suppress", 0.0f );
+			builder.set( "sentry.grace.player", 0.0f ).set( "sentry.grace.other", 0.0f );
+			for ( const char* activity : { "sentry.activities.open", "sentry.activities.openIdle", "sentry.activities.close", "sentry.activities.closedIdle" } ) builder.set( activity, limen::stl::string() );
+			builder.set( "sentry.activities.fire", limen::stl::vector<limen::stl::string>{} );
+			if ( !g.slide.empty() ) builder.set( "sentry.slide.node", g.slide ).set( "sentry.slide.open", g.slideOpen ).set( "sentry.slide.speed", g.slideSpeed );
+			builder.set( "sentry.fire.burst", (uint32_t) g.burst ).set( "sentry.fire.pause", g.pause );
+			builder.set( "sentry.sounds.open", limen::stl::string( "schema:turopen" ) ).set( "sentry.sounds.close", limen::stl::string( "schema:turclose" ) );
+			if ( g.muzzled ) builder.set( "npc.muzzles", limen::stl::vector<limen::NpcBehavior::Place>{ { g.yaw, g.muzzle } } );
+			if ( g.gun ) {
+				builder.behavior( "InventoryBehavior" );
+				builder.set( "inventory.items", limen::stl::vector<limen::stl::string>{ FMT_FORMAT( "dark-object://gun/{}.json", g.gun ) } ).set( "inventory.held", (int32_t) 0 ).set( "inventory.takes", false );
+			}
+		}
+		wrote = true;
+	}
+	// a walker (System Shock 2's hybrids, monkeys, midwives...) as the engine's NPC: it sees and knows as a guard does, walks and runs on its body
+	// (the motor) over the mission's navigation, closes in to fight (its swing within its reach, its shot from as far as its ranges let), looks for one
+	// it lost, keeps its post; its clips by activity (its mission's animations on its skin)
+	if ( dark.walker ) {
+		const auto& w = *dark.walker;
+		const auto& g = w.senses;
+		builder.behavior( "ActorBehavior" ).behavior( "NpcBehavior" ).behavior( "AttackBehavior" ).behavior( "SearchBehavior" ).behavior( "PatrolBehavior" );
+		builder.set( "actor.faction", ::factionOf( g.team ) ).set( "actor.class", w.set );
+		limen::stl::vector<limen::NpcBehavior::Cone> cones;
+		for ( const auto& c : g.cones ) { limen::NpcBehavior::Cone cone; cone.angle = c.angle; cone.height = c.height; cone.range = c.range; cone.level = 3; cone.alerts = c.alerts; cone.behind = c.behind; cones.emplace_back( cone ); }
+		if ( !cones.empty() ) builder.set( "npc.sight.cones", cones );
+		builder.set( "npc.sight.portals", false );
+		builder.set( "npc.eye", limen::NpcBehavior::Place{ w.eye, pod::Vector3f{ 0, w.eye.empty() ? g.eye : 0.0f, 0 } } ).set( "actor.eye", pod::Vector3f{ 0, g.eye, 0 } );
+		builder.set( "npc.memory.moderate", g.moderate ).set( "npc.memory.reaction", g.reaction ).set( "npc.memory.alerted", g.reaction ).set( "npc.memory.near", g.near );
+		builder.set( "npc.memory.decay", g.decay ).set( "npc.memory.free", g.free ).set( "npc.memory.forget", 120.0f );
+		builder.set( "npc.memory.floor", g.floor ).set( "npc.memory.engage", g.engage ).set( "npc.memory.hurts", true );
+		builder.set( "npc.hearing.reach", g.hearing );
+		// (a Dark model faces its +x: the engine's +x, a quarter turn off its forward)
+		builder.set( "npc.aim.rest", pod::Vector2f{ 90, 0 } ).set( "npc.aim.yaw limits", pod::Vector2f{ -60, 60 } ).set( "npc.aim.pitch limits", pod::Vector2f{ -60, 60 } );
+		builder.set( "npc.aim.speed", 180.0f ).set( "npc.aim.cone", 15.0f );
+		builder.set( "npc.move.motor", limen::stl::string( "body" ) ).set( "npc.move.walk", w.walk ).set( "npc.move.run", w.run ).set( "npc.move.turn", 180.0f );
+		limen::stl::unordered_map<limen::stl::string, limen::stl::vector<limen::stl::string>> activities;
+		for ( const auto& [ activity, clip ] : w.clips ) activities[activity] = { clip };
+		builder.set( "npc.activities", activities );
+		builder.set( "npc.move.standing", limen::stl::string( "stand" ) ).set( "npc.move.wary", limen::stl::string( "stand" ) );
+		builder.set( "npc.move.walking", limen::stl::string( "walk" ) ).set( "npc.move.running", limen::stl::string( "run" ) );
+		// how it fights: one of a ranged set shoots (rangedmelee too: its swing up close is not yet), the rest swing
+		const bool shoots = w.shot && w.set != "melee";
+		if ( shoots || w.swing ) {
+			builder.behavior( "InventoryBehavior" );
+			builder.set( "inventory.items", limen::stl::vector<limen::stl::string>{ shoots ? FMT_FORMAT( "dark-object://shot/{}.json", w.shot ) : FMT_FORMAT( "dark-object://swing/{}.json", w.swing ) } );
+			builder.set( "inventory.held", (int32_t) 0 ).set( "inventory.takes", false );
+			builder.set( "attack.reach", shoots ? w.shoots : w.reach );
+			if ( w.clips.count( shoots ? "shoot" : "swing" ) ) builder.set( "attack.activities", limen::stl::vector<limen::stl::string>{ shoots ? "shoot" : "swing" } );
+			builder.set( "attack.fire.burst", 1u ).set( "attack.fire.pause", shoots ? 1.5f : 0.6f );
+		}
+		builder.set( "attack.lost", 1.5f ).set( "attack.grace.player", 0.3f ).set( "attack.grace.other", 0.2f );
+		builder.set( "search.time", 10.0f ).set( "patrol.idle", limen::stl::string( "post" ) );
 		wrote = true;
 	}
 	// what can be hurt: its health, what it takes of each kind of damage (its vulnerability)

@@ -46,7 +46,14 @@ namespace impl {
 
 		limen::stl::reader c( buffer.data() + start, end - start );
 		names( c, motions );
-		c.skip( 24 * (size_t) c.u32() ); // how each motion is played
+		// how each motion moves (sMotStuff: flags, blend length, end direction, its root's way, its duration)
+		for ( uint32_t i = 0, n = c.u32(); c.ok() && i < n && i < 100000; ++i ) {
+			Stuff s;
+			s.flags = c.u32(); c.u16(); c.u16();
+			s.xlat.x = c.f32(); s.xlat.y = c.f32(); s.xlat.z = c.f32();
+			s.duration = c.f32();
+			stuff.emplace_back( s );
+		}
 		for ( uint32_t i = 0, n = c.u32(); c.ok() && i < n && i < 100000; ++i ) {
 			uint8_t record[112];
 			if ( !c.bytes( record, sizeof(record) ) ) break;
@@ -77,8 +84,10 @@ namespace impl {
 		for ( int32_t i = 0, n = (int32_t) c.u32(); c.ok() && i < n && i < 64; ++i ) roots.emplace_back( node( node, 0 ) );
 		for ( uint32_t i = 0, n = c.u32(); c.ok() && i < n && i < 100000; ++i ) {
 			const int32_t archetype = (int32_t) c.u32(); // (motschem.cpp: archetype, id, flags, its time's and distance's scales)
-			c.skip( 16 );
+			c.u32();
+			Scale scale; scale.flags = c.u32(); scale.time = c.f32(); scale.distance = c.f32();
 			archetypes.emplace_back( archetype );
+			scales.emplace_back( scale );
 			limen::stl::vector<uint32_t> list( std::min<uint32_t>( c.u32(), 4096 ) );
 			for ( auto& motion : list ) motion = c.u32();
 			schemas.emplace_back( std::move( list ) );
@@ -96,6 +105,32 @@ namespace impl {
 		if ( index >= motions.size() || motions[index].empty() ) return false;
 		motion = motions[index];
 		return true;
+	}
+	limen::stl::vector<limen::stl::string> MotionDatabase::motionsOf( int32_t schema ) const {
+		limen::stl::vector<limen::stl::string> out;
+		if ( schema < 0 || schema >= (int32_t) schemas.size() ) return out;
+		for ( const uint32_t index : schemas[schema] ) if ( index < motions.size() && !motions[index].empty() ) out.emplace_back( motions[index] );
+		return out;
+	}
+	float MotionDatabase::slowedOf( int32_t schema, float warp ) const {
+		const auto& s = schema >= 0 && schema < (int32_t) scales.size() ? scales[schema] : Scale{};
+		return ( ( s.flags & 0x4 ) && s.time > 0.0f ? s.time : 1.0f ) * ( warp > 0.0f ? warp : 1.0f );
+	}
+	float MotionDatabase::speedOf( int32_t schema, float warp ) const {
+		if ( schema < 0 || schema >= (int32_t) schemas.size() ) return 0.0f;
+		const auto& s = scales[schema];
+		float way = 0.0f, time = 0.0f;
+		for ( const uint32_t index : schemas[schema] ) {
+			if ( index >= stuff.size() ) continue;
+			way += std::sqrt( stuff[index].xlat.x * stuff[index].xlat.x + stuff[index].xlat.y * stuff[index].xlat.y );
+			time += stuff[index].duration;
+		}
+		const size_t count = std::max<size_t>( 1, schemas[schema].size() );
+		// (a fixed distance or duration is each motion's; a stretch and a warp scale them)
+		if ( s.flags & 0x10 ) way = s.distance * count; else if ( ( s.flags & 0x8 ) && s.distance > 0.0f ) way *= s.distance;
+		if ( s.flags & 0x2 ) time = s.time * count; else time *= slowedOf( schema, 1.0f );
+		time *= warp > 0.0f ? warp : 1.0f;
+		return time > 0.0f ? way / time : 0.0f;
 	}
 	int32_t MotionDatabase::schema( int32_t actor, const limen::stl::string& tagList ) {
 		if ( !load() || actor < 0 || actor >= (int32_t) roots.size() ) return -1;

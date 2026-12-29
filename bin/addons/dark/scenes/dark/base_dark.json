@@ -1,5 +1,7 @@
 {
 	"import": "/model.json",
+	// the mission's AI path database as its navigation (the importer puts it on the mission: `nav.mesh`)
+	"behaviors": [ "NavBehavior" ],
 	"metadata": {
 		"graph": {
 			"player": "scene://dark/player.json", // (the game's own player: 6 feet tall, see it)

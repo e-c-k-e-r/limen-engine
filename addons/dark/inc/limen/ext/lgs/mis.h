@@ -69,6 +69,41 @@ namespace ext {
 				limen::stl::string flash; float flashSize = 0;
 			};
 			std::optional<Weapon> weapon;
+			// a guard (System Shock 2's cameras and turrets: an AI of its camera or turret set; aidev.cpp, aicamera.cpp, aiturret.cpp): its joints' nodes,
+			// what it sees and how soon (AI_VisDesc, AI_AwrDel2, AI_AwareCap, AI_AlertCap, AI_FreeKnow), how it turns (AI_TurnRate), its team, a
+			// camera's scan (AI_Camera), a turret's pop-up (AI_Device) and fire (AI_Turret; its gun: its AIRangedWeapon's archetype and AIGunDesc)
+			struct Guard {
+				bool camera = false;
+				limen::stl::string yaw, slide; // nodes: the one it turns by, the one it slides out by
+				float slideOpen = 0.0f, slideSpeed = 1.0f; // metres, m/s
+				bool muzzled = false; pod::Vector3f muzzle = {}; // where on its yaw node its shots leave (its vhot 0), metres
+				struct Cone { float angle = 0, height = 0, range = 0; uint8_t alerts = 0x0f; bool behind = false; };
+				limen::stl::vector<Cone> cones; // degrees whole, metres
+				float eye = 0.0f; // metres over its place
+				float moderate = 0.0f, reaction = 0.5f, near = 0.0f; // seconds to 2, to 3; metres within which none
+				pod::Vector3f decay = { 4, 8, 45 }; float free = 1.5f; uint8_t floor = 1, engage = 3;
+				float turn = 45.0f, hearing = 0.0f; // degrees a second; its hearing's reach (0 deaf)
+				int32_t team = 2; // 0 good, 1 neutral, 2-6 bad 1-5
+				float scanFrom = -180.0f, scanTo = 180.0f, scanSpeed = 50.0f; // a camera's: degrees, degrees a second
+				float cone = 5.7f, pitch = 10.0f, range = 30.48f, pause = 0.0f; // a turret's: degrees, degrees, metres, seconds between bursts
+				int32_t gun = 0, burst = 1; // its gun's archetype, shots a burst
+			};
+			std::optional<Guard> guard;
+			// a walker (System Shock 2's hybrids, monkeys, midwives, rumblers...: a creature of a melee, ranged, rangedmelee, rangedexplode or protocol
+			// AI set): what it sees and how soon (a guard's), how fast it walks and runs (its walk's and run's schemas' strides, metres a second), its
+			// clips by activity (stand, walk, run, swing, shoot, flinch: unkeyed mission animations), how near it fights (its HTHCombatDist's ideal,
+			// metres; its AIRCRanges' far end for one that shoots), what its swing does (its Weapon link's WeaponBash) and what it shoots (its
+			// AIProjectile link's archetype)
+			struct Walker {
+				Guard senses;
+				limen::stl::string set;
+				float walk = 1.2f, run = 3.0f;
+				limen::stl::unordered_map<limen::stl::string, limen::stl::string> clips;
+				float reach = 0.0f, shoots = 0.0f;
+				int32_t swing = 0, shot = 0; // archetypes: its melee weapon, its projectile (0 none)
+				limen::stl::string eye; // its head's joint node, where it sees from ("" its guard's height)
+			};
+			std::optional<Walker> walker;
 			// what can be hurt (HitPoints): its health, and how much of each kind of damage it takes (its vulnerability's receptrons: limen::damage names)
 			// death: its dying clip; corpses: what it leaves as it dies (Corpse links' archetypes: a robot's explosion, a turret's wreck)
 			struct Vitals { float health = 0; limen::stl::unordered_map<limen::stl::string, float> takes; limen::stl::string death; limen::stl::vector<int32_t> corpses; };

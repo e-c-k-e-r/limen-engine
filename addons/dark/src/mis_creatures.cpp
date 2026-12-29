@@ -118,12 +118,12 @@ namespace impl {
 
 	// a node per joint under the game's parent joint, posed as given
 	// in the model's nodes but not under its root, so none is an entity
-	void buildCreature( limen::graph::ImportContext& import, int32_t nodeID, const ext::lgs::Skeleton& skeleton, const limen::stl::unordered_map<int32_t, pod::Vector4f>& pose ) {
+	void buildCreature( limen::graph::ImportContext& import, int32_t nodeID, const ext::lgs::Skeleton& skeleton, const limen::stl::unordered_map<int32_t, pod::Vector4f>& pose, const limen::stl::string& prefix ) {
 		auto& resources = limen::graph::ofHolder<limen::graph::Resources>( import );
 		auto& model = limen::graph::ownModel( import );
 		const size_t count = skeleton.ids.size();
 		const int32_t first = (int32_t) model.nodes.size();
-		const limen::stl::string creature = limen::graph::nameOf( import, nodeID );
+		const limen::stl::string creature = prefix.empty() ? limen::graph::nameOf( import, nodeID ) : prefix;
 		model.nodes.resize( first + count );
 
 		const limen::stl::string key = model.key.empty() ? model.key : model.key + ":";
@@ -139,7 +139,7 @@ namespace impl {
 			const int32_t parent = skeleton.parents[k];
 			model.nodes[index].parent = parent >= 0 ? first + parent : nodeID;
 			auto& builder = limen::graph::builderOf( import, index );
-			builder.name( FMT_FORMAT( "{}_joint{}", creature, skeleton.ids[k] ) );
+			builder.name( k < skeleton.names.size() ? FMT_FORMAT( "{}_{}", creature, skeleton.names[k] ) : FMT_FORMAT( "{}_joint{}", creature, skeleton.ids[k] ) );
 			builder.position( impl::convertPos_NewDark( skeleton.positions[k] - ( parent >= 0 ? skeleton.positions[parent] : pod::Vector3f{ 0, 0, 0 } ) ) );
 			builder.scale( { 1, 1, 1 } );
 			if ( auto it = pose.find( skeleton.ids[k] ); it != pose.end() ) {

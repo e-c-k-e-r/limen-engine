@@ -30,7 +30,7 @@ namespace {
 		auto& w = ctx.weaponLinks;
 		if ( w.built ) return;
 		w.built = true;
-		uint16_t projectile = 0, clip = 0, source = 0, corpse = 0, flash = 0, receptron = 0, particles = 0;
+		uint16_t projectile = 0, clip = 0, source = 0, corpse = 0, flash = 0, receptron = 0, particles = 0, ranged = 0, shot = 0, swing = 0;
 		for ( const auto& [ id, name ] : ctx.linkFlavorNames ) {
 			if ( name == "Projectile" ) projectile = id;
 			else if ( name == "Clip" ) clip = id;
@@ -39,6 +39,9 @@ namespace {
 			else if ( name == "GunFlash" ) flash = id;
 			else if ( name == "Receptron" ) receptron = id;
 			else if ( name == "ParticleAttachement" ) particles = id; // (the game's spelling)
+			else if ( name == "AIRangedWeapon" ) ranged = id;
+			else if ( name == "AIProjectile" ) shot = id;
+			else if ( name == "Weapon" ) swing = id;
 		}
 		for ( const auto& link : ctx.links ) {
 			if ( projectile && link.flavor == projectile ) w.projectiles[link.sourceId].emplace_back( link );
@@ -48,6 +51,9 @@ namespace {
 			else if ( flash && link.flavor == flash ) w.flashes[link.sourceId].emplace_back( link );
 			else if ( receptron && link.flavor == receptron ) w.receptrons[link.sourceId].emplace_back( link );
 			else if ( particles && link.flavor == particles ) w.particles[link.destId].emplace_back( link.sourceId );
+			else if ( ranged && link.flavor == ranged ) w.ranged[link.sourceId].emplace_back( link.destId );
+			else if ( shot && link.flavor == shot ) w.shots[link.sourceId].emplace_back( link.destId );
+			else if ( swing && link.flavor == swing ) w.swings[link.sourceId].emplace_back( link.destId );
 		}
 		for ( auto* links : { &w.projectiles, &w.stimuli } ) for ( auto& [ id, list ] : *links ) std::sort( list.begin(), list.end(), []( const impl::DarkLinkData& a, const impl::DarkLinkData& b ) { return a.id < b.id; } );
 		for ( auto& [ id, list ] : w.fed ) std::sort( list.begin(), list.end() );
@@ -505,5 +511,168 @@ limen::stl::string impl::itemDescription( impl::DarkContext& ctx, int32_t id ) {
 	b.set( "physics.mass", attributed && attr.mass > 0.0f ? attr.mass : 1.0f );
 	ext::lgs::describeClass( b, dark );
 	b.id( limen::description::Id{} ); // (an archetype is no one object of a mission's: each made is its own)
+	return ext::json::encode( limen::description::toJson( b.build() ) );
+}
+namespace {
+	// what an AI sees and how soon it knows (code defaults where it has none: aiprcore.cpp, aibassns.cpp), its team
+	void senses( impl::DarkContext& ctx, int32_t objectID, ext::lgs::DarkObject::Guard& g ) {
+		const float feet = impl::darkToMeters;
+		// what it sees: its active cones, the first that holds one gives it (aibassns.cpp FindVisionCone)
+		impl::PropertyAIVision vision{};
+		if ( ctx.findInheritedProperty( objectID, ctx.properties.aiVision, vision ) ) {
+			for ( const auto& c : vision.cones ) {
+				if ( !( c.flags & 1 ) || c.range <= 0 ) continue;
+				ext::lgs::DarkObject::Guard::Cone cone;
+				cone.angle = (float) c.angle; cone.height = (float) c.height; cone.range = (float) c.range * feet;
+				cone.alerts = (uint8_t) ( ~( c.flags >> 1 ) & 0x0f );
+				cone.behind = c.flags & 0x100;
+				g.cones.emplace_back( cone );
+			}
+			g.eye = vision.eye * feet;
+	}
+	// how soon: its reaction (0xFFFFFFFF: none, as the game's timer wraps), how it falls, how far it follows one it lost
+	impl::PropertyAIAwareDelay delay{ 750, 500, 12000, 22000, 9 };
+	ctx.findInheritedProperty( objectID, ctx.properties.aiAwareDelay, delay );
+	g.moderate = delay.toTwo == 0xFFFFFFFFu ? 0.0f : delay.toTwo * 0.001f;
+	g.reaction = delay.toThree == 0xFFFFFFFFu ? 0.0f : delay.toThree * 0.001f;
+	g.near = delay.ignore * feet;
+	impl::PropertyAIAwareCap capacitor{ 4000, 8000, 45000, 0 };
+	ctx.findInheritedProperty( objectID, ctx.properties.aiAwareCap, capacitor );
+	g.decay = { capacitor.low * 0.001f, capacitor.moderate * 0.001f, capacitor.high * 0.001f };
+	impl::PropertyAIAlertCap cap{ 3, 0, 1 };
+	ctx.findInheritedProperty( objectID, ctx.properties.aiAlertCap, cap );
+	g.floor = (uint8_t) std::clamp( cap.relax, 0, 3 );
+	int32_t free = 1500;
+	ctx.findInheritedProperty( objectID, ctx.properties.aiFreeKnow, free );
+	g.free = free * 0.001f;
+	// a camera makes one its target at awareness 2, others at 3 (aicamera.cpp's threshold, aicombat.cpp's)
+	g.engage = g.camera ? 2 : 3;
+	ctx.findInheritedProperty( objectID, ctx.properties.aiTurnRate, g.turn );
+	int32_t hearing = 3;
+	ctx.findInheritedProperty( objectID, ctx.properties.aiHearing, hearing );
+	static const float REACH[] = { 0.0f, 0.25f, 0.65f, 1.0f, 1.5f, 3.0f };
+	g.hearing = REACH[std::clamp( hearing, 0, 5 )];
+	ctx.findInheritedProperty( objectID, ctx.properties.aiTeam, g.team );
+	}
+}
+// a guard's: what its AI's properties say (code defaults where it has none: aiprcore.cpp, aibassns.cpp), its joints by the JointPos they move by
+void impl::bindGuard( impl::DarkContext& ctx, int32_t objectID, ext::lgs::DarkObject& object, const ext::lgs::Skeleton& skeleton, const limen::stl::string& node, const limen::stl::string& model ) {
+	::indexLinks( ctx );
+	auto& g = object.guard.emplace();
+	g.camera = limen::string::lowercase( object.ai ) == "camera";
+	const float feet = impl::darkToMeters;
+	impl::PropertyAIDevice device{ 0, 0.0f, 2.0f, 0.1f, 1, 0.1f };
+	ctx.findInheritedProperty( objectID, ctx.properties.aiDevice, device );
+	// its joints: the one that turns by its rotate joint's JointPos, the one that slides by its activate joint's
+	for ( size_t k = 0; k < skeleton.names.size() && k < skeleton.parms.size(); ++k ) {
+		const auto name = FMT_FORMAT( "{}_{}", node, skeleton.names[k] );
+		if ( skeleton.movements[k] == 1 && skeleton.parms[k] == device.rotateJoint && g.yaw.empty() ) {
+			g.yaw = name;
+			// its shots from its vhot 0 (a turret's gun holds it), from that joint as the model is at rest
+			for ( const auto& place : skeleton.places ) if ( place.id == 0 ) { g.muzzled = true; g.muzzle = impl::convertPos_NewDark( place.position - skeleton.positions[k] ); }
+		}
+		if ( skeleton.movements[k] == 2 && skeleton.parms[k] == device.activateJoint && device.activateJoint >= 0 && g.slide.empty() ) {
+			g.slide = name;
+			g.slideOpen = ( device.active - device.inactive ) * feet;
+			g.slideSpeed = std::max( 0.01f, device.speed * 30.0f ) * feet; // (joint units a frame: the game's thirty a second)
+		}
+	}
+	::senses( ctx, objectID, g );
+	impl::PropertyAICamera camera{ -180.0f, 180.0f, 0.05f };
+	if ( ctx.findInheritedProperty( objectID, ctx.properties.aiCamera, camera ) || g.camera ) { g.scanFrom = camera.angle1; g.scanTo = camera.angle2; g.scanSpeed = camera.speed * 1000.0f; }
+	impl::PropertyAITurret turret{ 0.1f, 0, 10.0f, 100.0f };
+	ctx.findInheritedProperty( objectID, ctx.properties.aiTurret, turret );
+	g.cone = turret.fire * 180.0f / 3.14159265f; g.pitch = turret.pitch; g.range = turret.range * feet; g.pause = turret.pause * 0.001f;
+	// its gun: its line's first AIRangedWeapon, its burst
+	if ( const auto* guns = ::firstOf( ::lineOf( ctx, objectID ), ctx.weaponLinks.ranged ); guns && !guns->empty() ) {
+		g.gun = guns->front();
+		impl::PropertyBaseGunDesc desc{};
+		if ( ctx.findInheritedProperty( g.gun, ctx.properties.baseGunDesc, desc ) ) g.burst = std::max<int32_t>( 1, desc.settings[0].burst );
+	}
+}
+// an AI's gun: its first setting's projectile (bindWeapon's), a shot a burst's lag apart (AIGunDesc), its aim's error as its spread, heard by its tags
+limen::stl::string impl::gunDescription( impl::DarkContext& ctx, int32_t id ) {
+	::indexLinks( ctx );
+	ext::lgs::DarkObject dark;
+	dark.id = id;
+	impl::bindWeapon( ctx, id, dark );
+	if ( !dark.weapon || dark.weapon->settings.empty() ) return "";
+	const auto& setting = dark.weapon->settings.front();
+	impl::PropertyAIGunDesc ai{};
+	const bool described = ctx.findInheritedProperty( id, ctx.properties.aiGun, ai );
+	limen::stl::string tags;
+	ctx.findInheritedProperty( id, ctx.properties.classTag, tags );
+	limen::description::Builder b;
+	b.name( FMT_FORMAT( "{} gun", ::nameOf( ctx, id ) ) ).behavior( "ItemBehavior" ).behavior( "WeaponBehavior" );
+	b.set( "item.take", false ).set( "item.slot", 1u ); // (one with a slot is held)
+	if ( setting.projectile ) {
+		b.set( "weapon.primary.kind", limen::stl::string( "projectile" ) );
+		b.set( "weapon.primary.projectile", FMT_FORMAT( "dark-object://{}.json", setting.projectile ) );
+		b.set( "weapon.primary.speed", setting.speed );
+	} else b.set( "weapon.primary.kind", limen::stl::string( "hitscan" ) );
+	b.set( "weapon.primary.damage", setting.damage );
+	if ( setting.hurts ) b.set( "weapon.primary.hurts", setting.hurts );
+	b.set( "weapon.primary.rate", described && ai.burstLag > 0 ? ai.burstLag * 0.001f : std::max( 0.1f, setting.rate ) );
+	b.set( "weapon.primary.automatic", true );
+	if ( described && ai.error ) b.set( "weapon.primary.spread", 2.0f * ai.error * 360.0f / 65536.0f );
+	const auto shot = setting.tags.empty() ? tags : tags.empty() ? setting.tags : tags + ", " + setting.tags;
+	b.set( "weapon.primary.sound", FMT_FORMAT( "tags:{}{}Event Shoot", shot, shot.empty() ? "" : ", " ) );
+	return ext::json::encode( limen::description::toJson( b.build() ) );
+}
+// a walker's: its senses a guard's (its target at awareness 3: aicombat.cpp), how near it fights (melee: its HTHCombatDist's ideal, 7.4 feet where it
+// has none; ranged: its AIRCRanges' long end, 30), what its swing is (its line's Weapon link) and what it shoots (its AIProjectile link)
+void impl::bindWalker( impl::DarkContext& ctx, int32_t objectID, ext::lgs::DarkObject& object ) {
+	::indexLinks( ctx );
+	auto& w = object.walker.emplace();
+	w.set = limen::string::lowercase( object.ai );
+	::senses( ctx, objectID, w.senses );
+	w.senses.engage = 3;
+	const float feet = impl::darkToMeters;
+	impl::PropertyHTHCombatDist hand{ 4.8f, 7.4f, 10.2f };
+	ctx.findInheritedProperty( objectID, ctx.properties.hthCombat, hand );
+	impl::PropertyAIRanges ranges{ { 0.0f, 10.0f, 30.0f, 1.0e9f } };
+	ctx.findInheritedProperty( objectID, ctx.properties.aiRanges, ranges );
+	// (an archetype: one a mission's own object links to is its archetype's)
+	const auto archetypeOf = [&]( int32_t id ) { return id > 0 ? ctx.archetypeOf( id ) : id; };
+	if ( const auto* swings = ::firstOf( ::lineOf( ctx, objectID ), ctx.weaponLinks.swings ); swings && !swings->empty() ) w.swing = archetypeOf( swings->front() );
+	if ( const auto* shots = ::firstOf( ::lineOf( ctx, objectID ), ctx.weaponLinks.shots ); shots && !shots->empty() ) w.shot = archetypeOf( shots->front() );
+	w.reach = hand.ideal * feet;
+	w.shoots = std::min( ranges.ranges[2], 200.0f ) * feet;
+}
+// an AI walker's melee weapon held: a blow as far as its arm and the weapon reach (2 m), doing its WeaponBash (its stimulus' intensity)
+limen::stl::string impl::swingDescription( impl::DarkContext& ctx, int32_t id ) {
+	::indexLinks( ctx );
+	const float damage = ::intensityOf( ctx, id );
+	if ( damage <= 0.0f ) return "";
+	limen::description::Builder b;
+	b.name( FMT_FORMAT( "{} swing", ::nameOf( ctx, id ) ) ).behavior( "ItemBehavior" ).behavior( "WeaponBehavior" );
+	b.set( "item.take", false ).set( "item.slot", 1u );
+	b.set( "weapon.primary.kind", limen::stl::string( "melee" ) ).set( "weapon.primary.range", 2.0f ).set( "weapon.primary.damage", damage ).set( "weapon.primary.rate", 1.0f );
+	if ( const uint32_t kind = ::hurtsOf( ctx, id ) ) b.set( "weapon.primary.hurts", kind );
+	return ext::json::encode( limen::description::toJson( b.build() ) );
+}
+// an AI walker's shot held: its projectile launched at its initial speed where it is seen (a laser bolt, a monkey's blast), else a bullet doing its
+// stimulus' intensity (a hybrid's slug)
+limen::stl::string impl::shotDescription( impl::DarkContext& ctx, int32_t id ) {
+	::indexLinks( ctx );
+	const float damage = ::intensityOf( ctx, id );
+	limen::description::Builder b;
+	b.name( FMT_FORMAT( "{} shot", ::nameOf( ctx, id ) ) ).behavior( "ItemBehavior" ).behavior( "WeaponBehavior" );
+	b.set( "item.take", false ).set( "item.slot", 1u );
+	pod::Vector3f velocity = {};
+	limen::stl::string shape;
+	const bool shown = ctx.findInheritedProperty( id, ctx.modelNames, shape ) && !shape.empty() && limen::string::lowercase( shape ) != "fx_particle";
+	if ( ( shown || ::corpseOf( ctx, id ) ) && ctx.findInheritedProperty( id, ctx.properties.initialVelocity, velocity ) && std::abs( velocity.x ) > 0.0f ) {
+		b.set( "weapon.primary.kind", limen::stl::string( "projectile" ) );
+		b.set( "weapon.primary.projectile", FMT_FORMAT( "dark-object://{}.json", id ) );
+		b.set( "weapon.primary.speed", std::abs( velocity.x ) * impl::darkToMeters );
+	} else {
+		if ( damage <= 0.0f ) return "";
+		b.set( "weapon.primary.kind", limen::stl::string( "hitscan" ) );
+	}
+	b.set( "weapon.primary.damage", damage ).set( "weapon.primary.rate", 1.0f ).set( "weapon.primary.automatic", true );
+	if ( const uint32_t kind = ::hurtsOf( ctx, id ) ) b.set( "weapon.primary.hurts", kind );
+	limen::stl::string tags;
+	if ( ctx.findInheritedProperty( id, ctx.properties.classTag, tags ) && !tags.empty() ) b.set( "weapon.primary.sound", FMT_FORMAT( "tags:{}, Event Shoot", tags ) );
 	return ext::json::encode( limen::description::toJson( b.build() ) );
 }

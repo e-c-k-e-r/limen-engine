@@ -608,3 +608,76 @@ namespace impl {
 }
 
 #endif
+
+// AIPathFindRead (ai/aipathdb.cpp), tag version 3.3 (Thief 2's) and 2.9 (System Shock 2's: the same up to its cells' vertices, all that is read
+// here): made, an obsolete int; cells (1-based, 32 bytes: the first of its vertices and of its links,
+// how many of each, its flags), planes, vertices (a point and its kind), links (to a cell across an edge of two vertices, which AIs may take
+// it: its okBits), each cell's vertices; the rest (hints, zones, doors) is the game's own bookkeeping
+bool impl::parsePaths( impl::DarkContext& ctx, const impl::DarkDBInvItem& item, limen::nav::Mesh& out ) {
+	if ( (size_t) item.offset + sizeof( impl::DarkDBChunkHeader ) > ctx.buffer.size() ) return false;
+	impl::DarkDBChunkHeader header;
+	limen::stl::memcpy( &header, ctx.buffer.data() + item.offset, sizeof( header ) );
+	if ( !( header.version_high == 3 && header.version_low == 3 ) && !( header.version_high == 2 && header.version_low == 9 ) ) { LIMEN_MSG_DEBUG_IN( Asset, "AIPATH {}.{}: a version not read (2.9, 3.3)", header.version_high, header.version_low ); return false; }
+	limen::stl::reader in( ctx.buffer, item.start(), item.len() );
+	if ( !in.u32() ) return false; // (the database was never made)
+	in.u32();
+	struct Cell { uint32_t firstVertex = 0, firstLink = 0; uint8_t vertices = 0, flags = 0, links = 0; };
+	const uint32_t cells = in.u32();
+	if ( !in.ok() || cells == 0 || cells > 0xfffe ) return false;
+	limen::stl::vector<Cell> cell( cells + 1 );
+	for ( auto& c : cell ) {
+		c.firstVertex = in.u16(); c.firstLink = in.u16(); in.skip( 8 );
+		c.vertices = in.u8(); c.flags = in.u8(); c.links = in.u8(); in.skip( 1 + 12 + 4 );
+	}
+	const uint32_t planes = in.u32(); in.skip( ( (size_t) planes + 1 ) * 16 );
+	const uint32_t vertices = in.u32();
+	if ( !in.ok() || vertices > 0x100000 ) return false;
+	limen::stl::vector<pod::Vector3f> points( vertices + 1 );
+	for ( auto& p : points ) { pod::Vector3f v; v.x = in.f32(); v.y = in.f32(); v.z = in.f32(); in.skip( 4 ); p = impl::convertPos_NewDark( v ); }
+	struct Link { uint16_t to = 0, a = 0, b = 0; uint8_t ok = 0; };
+	const uint32_t links = in.u32();
+	if ( !in.ok() || links > 0x100000 ) return false;
+	limen::stl::vector<Link> link( links + 1 );
+	for ( auto& l : link ) { l.to = in.u16(); l.a = in.u16(); l.b = in.u16(); l.ok = in.u8(); in.skip( 1 ); }
+	const uint32_t cellVertices = in.u32();
+	if ( !in.ok() || cellVertices > 0x400000 ) return false;
+	limen::stl::vector<uint32_t> corner( cellVertices + 1 );
+	for ( auto& c : corner ) c = in.u32();
+	if ( !in.ok() ) return false;
+	limen::stl::vector<int32_t> area( cells + 1, -1 );
+	constexpr uint8_t UNPATHABLE = 0x01; // (kAIPF_Unpathable)
+	for ( uint32_t i = 1; i <= cells; ++i ) {
+		const auto& c = cell[i]; // (its firsts 16 bits, as the game indexes by them)
+		if ( ( c.flags & UNPATHABLE ) || c.vertices < 3 || (size_t) c.firstVertex + c.vertices > corner.size() ) continue;
+		limen::nav::Area a;
+		a.key = i;
+		a.x0 = a.z0 = std::numeric_limits<float>::max(); a.x1 = a.z1 = -std::numeric_limits<float>::max();
+		bool good = true;
+		for ( uint32_t k = 0; k < c.vertices && good; ++k ) {
+			const uint32_t v = corner[c.firstVertex + k];
+			good = v < points.size();
+			if ( !good ) break;
+			const auto& p = points[v];
+			a.corners.emplace_back( p );
+			a.x0 = std::min( a.x0, p.x ); a.z0 = std::min( a.z0, p.z ); a.x1 = std::max( a.x1, p.x ); a.z1 = std::max( a.z1, p.z );
+		}
+		if ( !good ) continue;
+		for ( float& y : a.y ) y = a.corners.front().y;
+		area[i] = (int32_t) out.add( a );
+	}
+	// a walker's links (kAIOK_Walk: its database's builder clears it where one cannot walk, a rise too high), across their edges; the other bits
+	// qualify one (Thief 2's conditions; System Shock 2's 0x08 0x10 0x20 beside its walks, unread)
+	constexpr uint8_t WALK = 0x01;
+	for ( uint32_t i = 1; i <= cells; ++i ) {
+		if ( area[i] < 0 ) continue;
+		const auto& c = cell[i];
+		for ( uint32_t k = 0; k < c.links && (size_t) c.firstLink + k < link.size(); ++k ) {
+			const auto& l = link[c.firstLink + k];
+			if ( !( l.ok & WALK ) || l.to == 0 || l.to > cells || area[l.to] < 0 || l.a >= points.size() || l.b >= points.size() ) continue;
+			out.linkAcross( (uint32_t) area[i], (uint32_t) area[l.to], points[l.a], points[l.b], false );
+		}
+	}
+	out.finish();
+	LIMEN_MSG_DEBUG_IN( Asset, "AIPATH: {} cells, {} of them areas, {} links", cells, out.areas.size(), out.links() );
+	return !out.areas.empty();
+}
