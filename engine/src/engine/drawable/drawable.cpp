@@ -88,6 +88,15 @@ void limen::drawable::follow( limen::renderer::ObjectId object, bool follows ) {
 	std::lock_guard<std::mutex> lock( *list.mutex );
 	for ( auto& item : list.items ) if ( item.object == object ) { item.follows = follows; item.ambientValid = false; }
 }
+void limen::drawable::color( limen::Object& entity, const pod::Vector4f& color ) {
+	if ( !entity.hasComponent<pod::Drawable>() ) return;
+	auto& drawable = entity.getComponent<pod::Drawable>();
+	drawable.overrides.color = color;
+	if ( !drawable.object ) return;
+	auto& list = limen::drawable::current();
+	std::lock_guard<std::mutex> lock( *list.mutex );
+	for ( auto& item : list.items ) if ( item.object == drawable.object ) { item.value.color = color; item.dirty = true; }
+}
 void limen::drawable::forget( limen::renderer::SceneId scene ) {
 	if ( !scene ) return;
 	auto& list = limen::drawable::current();

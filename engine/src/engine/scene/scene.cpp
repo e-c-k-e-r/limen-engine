@@ -1,5 +1,6 @@
 #include <limen/engine/property/unclaimed.h>
 #include <limen/engine/scene/view.h>
+#include <limen/engine/viewpoint/viewpoint.h>
 #include <limen/engine/scene/awake.h>
 #include <limen/utils/time/time.h>
 #include <limen/engine/scene/scene.h>
@@ -100,6 +101,7 @@ namespace {
 
 limen::Entity& limen::Scene::getController() {
 	if ( auto* camera = limen::editor::camera() ) return *camera;
+	if ( auto* viewpoint = limen::viewpoint::current() ) return *viewpoint; // (a camera the player sees from: a waking body's eyes)
 	return this->getPlayer();
 }
 limen::Entity& limen::Scene::getPlayer() {
@@ -142,7 +144,7 @@ pod::Camera& limen::Scene::getCamera( limen::Entity& controller ) {
 		lastFrame = limen::time::frame;
 
 		// the 3D sky, as its camera sees it
-		if ( auto entity = limen::SkyCameraBehavior::of( *this ); entity && ( controllerName == "Player" || &controller == (limen::Entity*) limen::editor::camera() ) ) {
+		if ( auto entity = limen::SkyCameraBehavior::of( *this ); entity && ( controllerName == "Player" || &controller == (limen::Entity*) limen::editor::camera() || &controller == limen::viewpoint::current() ) ) {
 			const float scale = std::max( entity->getComponent<limen::SkyCameraBehavior::State>().scale, 0.001f );
 
 			auto cameraTransform = entity->getComponent<pod::Transform<>>();

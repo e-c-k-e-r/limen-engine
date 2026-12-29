@@ -8,6 +8,7 @@
 #include <limen/utils/window/window.h>
 #include <limen/utils/window/payloads.h>
 #include <limen/utils/io/controller.h>
+#include <limen/engine/viewpoint/viewpoint.h>
 #include <limen/utils/io/inputs.h>
 #include <limen/engine/demo/demo.h>
 #include <limen/engine/gui/panel.h>
@@ -93,6 +94,9 @@ void limen::PlayerInputBehavior::tick(limen::Object& self) {
 
 	// not in control (given back as the cursor hides: the scene's regainControl), or a save's load not given yet
 	if ( !state.control || limen::save::holding() ) { limen::demo::recordInput( ::demoInput( state ) ); return; }
+	// held while it sees from elsewhere (limen::viewpoint: a waking body's eyes): it neither moves nor looks, its menu still opens
+	const bool held = limen::viewpoint::holds();
+	const auto looked = state.look;
 
 	// actions bound to keys and pad buttons: configs/input.json, `bind`
 	if ( limen::Window::focused ) {
@@ -154,6 +158,10 @@ void limen::PlayerInputBehavior::tick(limen::Object& self) {
 	state.look.x += mouseDelta.x * ONE_OVER_SIXTY;
 	state.look.y += mouseDelta.y * ONE_OVER_SIXTY;
 #endif
+	if ( held ) {
+		state.movement = {}; state.magnitude = 0.0f; state.look = looked;
+		state.run = state.walk = state.jump = state.crouch = state.use = state.noclipToggle = false;
+	}
 
 	limen::demo::recordInput( ::demoInput( state ) );
 }

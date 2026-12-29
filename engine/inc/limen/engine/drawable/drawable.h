@@ -79,6 +79,8 @@ namespace limen {
 		void LIMEN_API remove( limen::renderer::ObjectId object );
 		// whether an object is lit by where it is as it moves
 		void LIMEN_API follow( limen::renderer::ObjectId object, bool follows );
+		// its draws' colour (its overrides' `color`, what a new object of it starts with), its object's from the next tick
+		void LIMEN_API color( limen::Object& entity, const pod::Vector4f& color );
 		// a renderer scene that goes: its objects' entities read no longer
 		void LIMEN_API forget( limen::renderer::SceneId scene );
 		// each object put where its entity is: moved ones given to the renderer (probes: the light of their place, for those that follow it;
