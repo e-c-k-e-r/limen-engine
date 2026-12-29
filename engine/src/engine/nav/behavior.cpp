@@ -83,7 +83,7 @@ namespace {
 	bool inWorld( const limen::NavBehavior::State& metadata, const pod::Vector3f& from, const pod::Vector3f& to, limen::nav::Path& path ) {
 		if ( metadata.mesh.areas.empty() ) return false;
 		const pod::Vector3f origin = originOf( metadata );
-		limen::nav::Query query; query.radius = metadata.settings.radius;
+		limen::nav::Query query; query.radius = metadata.settings.radius; query.snap = metadata.settings.snap;
 		path = limen::nav::find( metadata.mesh, from - origin, to - origin, query );
 		for ( auto& step : path.steps ) step.at = step.at + origin;
 		return !path.steps.empty();
@@ -343,6 +343,7 @@ const limen::property::Table& limen::NavBehavior::State::properties() {
 	static const auto table = limen::property::table<Self>( "nav", {
 		LIMEN_PROPERTY( settings.file, "nav.file", "nav mesh file; none = graph's" ).effects( MESH ).file(),
 		LIMEN_PROPERTY( settings.radius, "nav.radius", "corner clearance, metres" ).min( 0 ),
+		LIMEN_PROPERTY( settings.snap, "nav.snap", "metres an end of a way may be off the mesh, met at its nearest area" ).min( 0 ),
 		LIMEN_PROPERTY( settings.debug.draw, "nav.debug.draw", "draw the mesh" ),
 		LIMEN_PROPERTY( settings.debug.range, "nav.debug.range", "debug draw range, metres" ).min( 0 ),
 	} );

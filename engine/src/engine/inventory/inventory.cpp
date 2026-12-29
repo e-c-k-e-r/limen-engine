@@ -521,6 +521,7 @@ const limen::property::Table& limen::InventoryBehavior::State::properties() {
 		LIMEN_PROPERTY( gives, "inventory.gives", "a use of it gives what it holds to who uses it" ),
 		LIMEN_PROPERTY( drops, "inventory.drops", "where it dies, what it holds falls" ),
 		LIMEN_PROPERTY( held, "inventory.held", "which of what it starts with is in hand, by its place; -1 none" ).min( -1 ),
+		LIMEN_PROPERTY( hand, "inventory.hand", "the node of its model what is in its hand is shown on (an NPC's); none: stowed" ),
 	} );
 	return table;
 }

@@ -206,11 +206,52 @@ namespace {
 		into->moveChild( self );
 	}
 }
+namespace {
+	limen::Object* rootOf( limen::Object& e ) {
+		if ( limen::graph::instanceOf( std::as_const( e ) ) ) return &e;
+		limen::Object* root = nullptr;
+		return limen::graph::nodeOf( e, &root ) ? root : nullptr;
+	}
+	int32_t nodeNamed( limen::Object& root, const limen::stl::string& name ) {
+		const auto& model = limen::graph::modelOf( root );
+		for ( int32_t i = 0; i < (int32_t) model.nodes.size(); ++i ) if ( limen::graph::nameOf( model, i ) == name ) return i;
+		return -1;
+	}
+	// the holder showing it in its hand (one with a hand node, not the player: its is its view), else none
+	limen::Object* showing( limen::Object& self, const limen::ItemBehavior::State& m ) {
+		if ( !m.run.hand || !m.run.holder ) return nullptr;
+		auto* holder = limen::Entity::find( m.run.holder );
+		if ( !holder || !holder->hasComponent<limen::InventoryBehavior::State>() || holder->getComponent<limen::InventoryBehavior::State>().hand.empty() ) return nullptr;
+		if ( !limen::scene::scenes.empty() && (limen::Entity*) &limen::scene::current().getPlayer() == holder ) return nullptr;
+		return &holder->as<limen::Object>();
+	}
+	// placed on its holder's hand node: its own node of that name laid on it (Source's bone merge), else its origin; false: neither is there yet
+	bool onHand( limen::Object& self, limen::Object& holder ) {
+		const auto& name = holder.getComponent<limen::InventoryBehavior::State>().hand;
+		auto* hroot = ::rootOf( holder );
+		const int32_t hnode = hroot ? ::nodeNamed( *hroot, name ) : -1;
+		if ( hnode < 0 ) return false;
+		const auto hand = limen::animator::worldOf( *hroot, hnode );
+		auto& transform = self.getComponent<pod::Transform<>>();
+		pod::Matrix4f grip = limen::matrix::identity();
+		if ( auto* iroot = ::rootOf( self ) ) if ( const int32_t inode = ::nodeNamed( *iroot, name ); inode >= 0 ) {
+			// (its node in its own space: where it is in the world, taken back off where it is)
+			grip = limen::matrix::multiply( limen::matrix::inverse( limen::transform::model( transform, true ) ), limen::animator::worldOf( *iroot, inode ) );
+		}
+		const auto placed = limen::transform::fromMatrix( limen::matrix::multiply( hand, limen::matrix::inverse( grip ) ) );
+		transform.reference = NULL;
+		transform.position = placed.position;
+		transform.orientation = placed.orientation;
+		return true;
+	}
+}
 bool limen::ItemBehavior::settle( limen::Object& self ) {
 	auto& m = this->getComponent<State>();
 	::parented( self, m );
-	const bool out = m.run.out;
-	const bool done = ::drawn( self, out ) & ::bodily( self, m, out );
+	// (in a hand that shows it: drawn there, not stowed)
+	auto* holder = ::showing( self, m );
+	const bool out = m.run.out && !( holder && ::onHand( self, *holder ) );
+	const bool done = ::drawn( self, out ) & ::bodily( self, m, m.run.out );
 	// stowed and not in hand: nothing of it ticks until it is let out or taken in hand; while it waits on its instance or body it ticks
 	const bool frozen = done && out && !m.run.hand;
 	if ( frozen != m.run.froze ) { self.freeze( frozen ); m.run.froze = frozen; }

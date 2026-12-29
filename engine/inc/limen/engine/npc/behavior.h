@@ -239,7 +239,7 @@ namespace limen {
 		EXT_BEHAVIOR_DEFINE_FUNCTIONS();
 		LIMEN_BEHAVIOR_DEFINE_STATE(
 			struct { float player = 0.5f, other = 0.1f, far = 0.0f; } grace;
-			float reach = 0.0f; // (m) it fights from as far as this; 0: as far as it sees
+			float reach = 0.0f; // (m) it fights from as far as this, no further than its weapon reaches; 0: as far as it sees
 			float lost = 0.0f; // seconds out of its sight it still fights one where it stands
 			float suppress = 0.0f; // seconds it fires at where it lost one (0 none)
 			struct { uint32_t burst = 0; float pause = 0.0f, lock = 0.0f, cooldown = 0.0f; limen::stl::string lockSound, lockedSound; int32_t lockSkin = -1, lockedSkin = -1; } fire;

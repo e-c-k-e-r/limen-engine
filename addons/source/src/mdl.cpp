@@ -1263,36 +1263,54 @@ namespace impl {
 
 bool ext::valve::mdlSequences( const limen::stl::string& filename, limen::stl::vector<Sequence>& out ) {
 	using impl::animAt;
-	limen::stl::vector<uint8_t> mdl;
-	if ( !limen::io::exists( filename ) || !limen::io::readAsBuffer( mdl, filename ) || mdl.size() < 400 || animAt<int32_t>( mdl, 0 ) != 0x54534449 ) return false;
-	const int32_t animdescs = animAt<int32_t>( mdl, 180 ), animdescIndex = animAt<int32_t>( mdl, 184 ), sequences = animAt<int32_t>( mdl, 188 ), sequenceIndex = animAt<int32_t>( mdl, 192 );
-	for ( int32_t s = 0; s < sequences && s < 1024; ++s ) {
-		const int64_t seq = sequenceIndex + (int64_t) s * 212;
-		Sequence sequence;
-		sequence.name = impl::animString( mdl, seq + animAt<int32_t>( mdl, seq + 4 ) );
-		sequence.activity = impl::animString( mdl, seq + animAt<int32_t>( mdl, seq + 8 ) );
-		// its first blend's animation: (frames - 1) / fps
-		const int32_t animdesc = animAt<int16_t>( mdl, seq + animAt<int32_t>( mdl, seq + 60 ) );
-		if ( 0 <= animdesc && animdesc < animdescs ) {
-			const int64_t desc = animdescIndex + (int64_t) animdesc * 100;
-			const float fps = animAt<float>( mdl, desc + 8 );
-			const int32_t frames = animAt<int32_t>( mdl, desc + 16 );
-			if ( fps > 0.0f && frames > 1 ) sequence.seconds = (float) ( frames - 1 ) / fps;
+	// its own, then those of the models it includes ($includemodel: an NPC's animations, police_animations.mdl), the first of a name kept
+	limen::stl::vector<limen::stl::string> files = { filename };
+	{
+		limen::stl::vector<uint8_t> main;
+		if ( !limen::io::exists( filename ) || !limen::io::readAsBuffer( main, filename ) || main.size() < 400 || animAt<int32_t>( main, 0 ) != 0x54534449 ) return false;
+		const size_t scheme = filename.find( "://" );
+		const limen::stl::string root = scheme == limen::stl::string::npos ? limen::stl::string() : filename.substr( 0, scheme + 3 );
+		const int32_t includes = animAt<int32_t>( main, 336 ), includeIndex = animAt<int32_t>( main, 340 );
+		for ( int32_t i = 0; i < includes && i < 64; ++i ) {
+			limen::stl::string path = impl::animString( main, includeIndex + (int64_t) i * 8 + animAt<int32_t>( main, includeIndex + (int64_t) i * 8 + 4 ) );
+			for ( auto& c : path ) if ( c == '\\' ) c = '/';
+			if ( !path.empty() ) files.emplace_back( root + limen::string::lowercase( path ) );
 		}
-		// its events that play a sound (AE_CL_PLAYSOUND, 5004, or named so) or stop one (named AE_CL_STOPSOUND): mstudioevent_t, 80 bytes, its cycle,
-		// event, type, options
-		const int32_t events = animAt<int32_t>( mdl, seq + 24 ), eventIndex = animAt<int32_t>( mdl, seq + 28 );
-		for ( int32_t e = 0; e < events && e < 64; ++e ) {
-			const int64_t at = seq + eventIndex + (int64_t) e * 80;
-			const int32_t event = animAt<int32_t>( mdl, at + 4 ), type = animAt<int32_t>( mdl, at + 8 );
-			const auto named = ( type & ( 1 << 10 ) ) ? impl::animString( mdl, at + animAt<int32_t>( mdl, at + 76 ) ) : limen::stl::string();
-			const bool stops = named == "AE_CL_STOPSOUND";
-			if ( event != 5004 && named != "AE_CL_PLAYSOUND" && !stops ) continue;
-			limen::stl::string options;
-			for ( int64_t k = at + 12; k < at + 76 && k < (int64_t) mdl.size() && mdl[k]; ++k ) options += (char) mdl[k];
-			if ( !options.empty() ) sequence.sounds.emplace_back( Sequence::Sound{ animAt<float>( mdl, at ) * sequence.seconds, limen::string::trim( options ), stops } );
+	}
+	std::unordered_set<limen::stl::string> named;
+	for ( const auto& sequence : out ) named.insert( limen::string::lowercase( sequence.name ) );
+	for ( const auto& path : files ) {
+		limen::stl::vector<uint8_t> mdl;
+		if ( !limen::io::exists( path ) || !limen::io::readAsBuffer( mdl, path ) || mdl.size() < 400 || animAt<int32_t>( mdl, 0 ) != 0x54534449 ) continue;
+		const int32_t animdescs = animAt<int32_t>( mdl, 180 ), animdescIndex = animAt<int32_t>( mdl, 184 ), sequences = animAt<int32_t>( mdl, 188 ), sequenceIndex = animAt<int32_t>( mdl, 192 );
+		for ( int32_t s = 0; s < sequences && s < 1024; ++s ) {
+			const int64_t seq = sequenceIndex + (int64_t) s * 212;
+			Sequence sequence;
+			sequence.name = impl::animString( mdl, seq + animAt<int32_t>( mdl, seq + 4 ) );
+			sequence.activity = impl::animString( mdl, seq + animAt<int32_t>( mdl, seq + 8 ) );
+			// its first blend's animation: (frames - 1) / fps
+			const int32_t animdesc = animAt<int16_t>( mdl, seq + animAt<int32_t>( mdl, seq + 60 ) );
+			if ( 0 <= animdesc && animdesc < animdescs ) {
+				const int64_t desc = animdescIndex + (int64_t) animdesc * 100;
+				const float fps = animAt<float>( mdl, desc + 8 );
+				const int32_t frames = animAt<int32_t>( mdl, desc + 16 );
+				if ( fps > 0.0f && frames > 1 ) sequence.seconds = (float) ( frames - 1 ) / fps;
+			}
+			// its events that play a sound (AE_CL_PLAYSOUND, 5004, or named so) or stop one (named AE_CL_STOPSOUND): mstudioevent_t, 80 bytes, its cycle,
+			// event, type, options
+			const int32_t events = animAt<int32_t>( mdl, seq + 24 ), eventIndex = animAt<int32_t>( mdl, seq + 28 );
+			for ( int32_t e = 0; e < events && e < 64; ++e ) {
+				const int64_t at = seq + eventIndex + (int64_t) e * 80;
+				const int32_t event = animAt<int32_t>( mdl, at + 4 ), type = animAt<int32_t>( mdl, at + 8 );
+				const auto named = ( type & ( 1 << 10 ) ) ? impl::animString( mdl, at + animAt<int32_t>( mdl, at + 76 ) ) : limen::stl::string();
+				const bool stops = named == "AE_CL_STOPSOUND";
+				if ( event != 5004 && named != "AE_CL_PLAYSOUND" && !stops ) continue;
+				limen::stl::string options;
+				for ( int64_t k = at + 12; k < at + 76 && k < (int64_t) mdl.size() && mdl[k]; ++k ) options += (char) mdl[k];
+				if ( !options.empty() ) sequence.sounds.emplace_back( Sequence::Sound{ animAt<float>( mdl, at ) * sequence.seconds, limen::string::trim( options ), stops } );
+			}
+			if ( !sequence.name.empty() && named.insert( limen::string::lowercase( sequence.name ) ).second ) out.emplace_back( std::move( sequence ) );
 		}
-		if ( !sequence.name.empty() ) out.emplace_back( std::move( sequence ) );
 	}
 	return !out.empty();
 }

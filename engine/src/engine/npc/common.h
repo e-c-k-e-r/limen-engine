@@ -40,6 +40,13 @@ namespace limen {
 				if ( auto* weapon = common::weaponOf( self ) ) limen::property::get( *weapon, "weapon.primary.rate", rate );
 				return std::max( rate, 0.01f );
 			}
+			// how near it fights from: its own reach (0: as far as it sees), no further than its weapon reaches (a club's swing)
+			inline float reachOf( limen::Object& self, float own ) {
+				float range = 0.0f;
+				if ( auto* weapon = common::weaponOf( self ) ) limen::property::get( *weapon, "weapon.primary.range", range );
+				if ( range <= 0.0f ) return own;
+				return own > 0.0f ? std::min( own, range ) : range;
+			}
 			inline const Known* knownOf( const Npc& m, size_t uid ) { for ( const auto& k : m.run.known ) if ( k.uid == uid ) return &k; return nullptr; }
 			inline const Known* enemyOf( limen::Object& self ) { const auto& m = self.getComponent<Npc>(); return m.run.enemy ? common::knownOf( m, m.run.enemy ) : nullptr; }
 			// calm: no enemy, its alertness under 2

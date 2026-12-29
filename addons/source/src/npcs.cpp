@@ -103,12 +103,83 @@ void ext::valve::npcModel( Builder& b, const limen::stl::string& model, const li
 }
 
 bool ext::valve::describesNpc( const limen::stl::string& classname ) {
-	return classname == "npc_turret_floor" || classname == "npc_turret_ceiling" || classname == "npc_bullseye" || classname == "ai_relationship";
+	return classname == "npc_turret_floor" || classname == "npc_turret_ceiling" || classname == "npc_bullseye" || classname == "ai_relationship"
+		|| classname == "npc_metropolice" || classname == "npc_combine_s";
+}
+namespace {
+	// what an NPC plays by what it holds (Half-Life 2's weapons' acttables: weapon_pistol.cpp's, weapon_smg1.cpp's...): its activity for each of
+	// idle, idle angry, walk, run, attack; none: the base one
+	struct Translated { const char* weapon; const char* idle; const char* angry; const char* walk; const char* run; const char* attack; };
+	const Translated TRANSLATED[] = {
+		{ "weapon_pistol", "ACT_IDLE_PISTOL", "ACT_IDLE_ANGRY_PISTOL", "ACT_WALK_PISTOL", "ACT_RUN_PISTOL", "ACT_RANGE_ATTACK_PISTOL" },
+		{ "weapon_smg1", "ACT_IDLE_SMG1", "ACT_IDLE_ANGRY_SMG1", "ACT_WALK_RIFLE", "ACT_RUN_RIFLE", "ACT_RANGE_ATTACK_SMG1" },
+		{ "weapon_ar2", "ACT_IDLE_SMG1", "ACT_IDLE_ANGRY_SMG1", "ACT_WALK_RIFLE", "ACT_RUN_RIFLE", "ACT_RANGE_ATTACK_AR2" },
+		{ "weapon_shotgun", "ACT_IDLE_SMG1", "ACT_IDLE_ANGRY_SHOTGUN", "ACT_WALK_RIFLE", "ACT_RUN_RIFLE", "ACT_RANGE_ATTACK_SHOTGUN" },
+		{ "weapon_stunstick", nullptr, "ACT_IDLE_ANGRY_MELEE", nullptr, nullptr, "ACT_MELEE_ATTACK_SWING" }, // (a club: it fights from as near as it swings)
+	};
+	// a walking soldier of Half-Life 2's (npc_metropolice.cpp, npc_combine_s.cpp over ai_basenpc.cpp): its model, its body (the Human hull, 13 by
+	// 72 units, simulated), its weapon in hand (`additionalequipment`) shown on its right hand, what it plays by that weapon (only those of its
+	// sequences read), it sees 2048 units 130 degrees about it, hears, fights from its weapon's reach closing in, hunts what it lost, looks into what
+	// it heard, keeps its post
+	void walker( Builder& b, ext::valve::Entity& keys, const limen::stl::string& model, float health, float walk, float run ) {
+		const auto file = "valve://" + model;
+		limen::stl::string weapon = limen::string::lowercase( keys.text( "additionalequipment" ) );
+		if ( weapon == "0" || weapon == "none" ) weapon.clear();
+		ext::valve::npcModel( b, model, "eyes", { "anim_attachment_RH" }, "", "", "" );
+		// its activities by its weapon, as its model has them; its clips those alone (a whole animation set read for each kind is slow)
+		limen::stl::vector<ext::valve::Sequence> sequences;
+		ext::valve::mdlSequences( file, sequences );
+		const auto has = [&]( const limen::stl::string& activity ) { return std::any_of( sequences.begin(), sequences.end(), [&]( const auto& s ) { return s.activity == activity; } ); };
+		const Translated* table = nullptr;
+		for ( const auto& t : ::TRANSLATED ) if ( weapon == t.weapon ) table = &t;
+		const auto pick = [&]( const char* translated, const char* base ) -> limen::stl::string { return translated && has( translated ) ? translated : base; };
+		const limen::stl::string idle = pick( table ? table->idle : nullptr, "ACT_IDLE" ), angry = pick( table ? table->angry : nullptr, "ACT_IDLE_ANGRY" );
+		const limen::stl::string walking = pick( table ? table->walk : nullptr, "ACT_WALK" ), running = pick( table ? table->run : nullptr, "ACT_RUN" );
+		const limen::stl::string attack = pick( table ? table->attack : nullptr, "ACT_RANGE_ATTACK1" );
+		limen::stl::unordered_map<limen::stl::string, limen::stl::vector<limen::stl::string>> activities;
+		limen::stl::vector<limen::stl::string> clips;
+		limen::stl::string shapes = ext::valve::mdlVariant( model, 0, 0 );
+		for ( const auto& s : sequences ) for ( const auto& wanted : { idle, angry, walking, running, attack } ) if ( s.activity == wanted ) {
+			activities[s.activity].emplace_back( s.name );
+			clips.emplace_back( s.name );
+			shapes += "#" + s.name;
+		}
+		b.set( "npc.activities", activities ).set( "graph.valve.sequences", clips ).set( "graph.key", shapes ).set( "graph.renderer.skinned", true );
+		b.set( "npc.move.motor", limen::stl::string( "body" ) ).set( "npc.move.walk", walk ).set( "npc.move.run", run ).set( "npc.move.turn", 360.0f );
+		b.set( "npc.move.standing", idle ).set( "npc.move.wary", angry ).set( "npc.move.walking", walking ).set( "npc.move.running", running );
+		b.set( "physics.type", limen::stl::string( "capsule" ) ).set( "physics.radius", 13.0f * UNITS ).set( "physics.height", ( 72.0f - 26.0f ) * UNITS );
+		b.set( "physics.offset", pod::Vector3f{ 0, 36.0f * UNITS, 0 } ).set( "physics.mass", 80.0f ).set( "physics.inertia", false ).set( "physics.friction", 0.9f );
+		b.set( "physics.category", limen::stl::string( "npc" ) ).set( "physics.mask", limen::stl::string( "npc" ) );
+		keys.bodied = true;
+		b.behavior( "AttackBehavior" ).behavior( "SearchBehavior" ).behavior( "PatrolBehavior" ).behavior( "HealthBehavior" );
+		b.set( "health.health", (float) keys.number( "health", health ) ).set( "health.death.ragdoll", true ).set( "health.death.solid", false );
+		b.set( "actor.faction", limen::stl::string( "combine" ) ).set( "actor.class", keys.text( "classname" ) );
+		b.set( "npc.sight.cones", limen::stl::vector<limen::NpcBehavior::Cone>{ ::cone( 130.0f, 2048.0f ) } );
+		b.set( "npc.hearing.reach", 1.0f );
+		b.set( "npc.aim.yaw limits", pod::Vector2f{ -45, 45 } ).set( "npc.aim.pitch limits", pod::Vector2f{ -60, 60 } ).set( "npc.aim.cone", 15.0f );
+		b.set( "attack.reach", 1024.0f * UNITS ).set( "attack.lost", 1.5f ).set( "attack.grace.player", 0.3f ).set( "attack.grace.other", 0.2f );
+		b.set( "attack.fire.burst", 4u ).set( "attack.fire.pause", 0.8f );
+		if ( has( attack ) ) b.set( "attack.activities", limen::stl::vector<limen::stl::string>{ attack } );
+		b.set( "search.time", 8.0f ).set( "patrol.idle", limen::stl::string( "post" ) );
+		if ( !weapon.empty() ) {
+			b.behavior( "InventoryBehavior" );
+			b.set( "inventory.items", limen::stl::vector<limen::stl::string>{ FMT_FORMAT( "valve-item://{}.json", weapon ) } );
+			b.set( "inventory.held", (int32_t) 0 ).set( "inventory.takes", false ).set( "inventory.hand", limen::stl::string( "ValveBiped.Bip01_R_Hand" ) );
+		}
+	}
 }
 bool ext::valve::describeNpc( limen::graph::ImportContext& import, const pod::Node& node, Entity& keys, const pod::AABB* bounds, Builder& b, int flags ) {
 	const auto classname = keys.text( "classname" );
 	// a rule of how some regard others (ai_relationship.cpp): subject, target (names or classes; !player), disposition 1 hate 2 fear 3 like 4
 	// neutral, rank, radius (0 any), StartActive, Reciprocal
+	// Half-Life 2's metrocop (sk_metropolice_health 40) and the Combine soldier (sk_combine_s_health 50; its model the map's)
+	if ( classname == "npc_metropolice" ) { ::walker( b, keys, "models/police.mdl", 40.0f, 1.9f, 4.6f ); return true; }
+	if ( classname == "npc_combine_s" ) {
+		auto model = limen::string::lowercase( keys.text( "model" ) );
+		for ( auto& c : model ) if ( c == '\\' ) c = '/';
+		::walker( b, keys, model.empty() ? limen::stl::string( "models/combine_soldier.mdl" ) : model, 50.0f, 1.9f, 4.6f );
+		return true;
+	}
 	if ( classname == "ai_relationship" ) {
 		static const char* const DISPOSITIONS[] = { "neutral", "hate", "fear", "like", "neutral" };
 		const int disposition = std::clamp( (int) keys.number( "disposition", 1.0 ), 0, 4 );

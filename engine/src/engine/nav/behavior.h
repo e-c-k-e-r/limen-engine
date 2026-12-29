@@ -21,6 +21,7 @@ namespace limen {
 			struct {
 				limen::stl::string file = "";
 				float radius = 0.3f;
+				float snap = 3.0f; // metres an end of a way may be off the mesh, met at its nearest area (a node graph's are far apart)
 				struct {
 					bool draw = false;
 					float range = 25.0f;

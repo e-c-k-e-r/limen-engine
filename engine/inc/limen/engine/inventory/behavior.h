@@ -224,6 +224,9 @@ namespace limen {
 			bool gives = true; // a use of it gives what it holds to the user (a chest, a body), when the user takes and it does not
 			bool drops = true; // where it dies, what it holds falls
 			int32_t held = -1; // which of what it starts with is in hand, by its place; -1 none
+			// the node of its model what is in its hand is shown on (an NPC's: Source's ValveBiped.Bip01_R_Hand), the item's own node of that name laid
+			// on it (Source's bone merge), else its origin; none: what it holds is stowed (the player's is seen as its view)
+			limen::stl::string hand;
 
 			// runtime state, not properties
 			struct {

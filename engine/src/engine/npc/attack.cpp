@@ -83,11 +83,11 @@ namespace {
 			const auto* k = common::enemyOf( self );
 			if ( !k ) { npc::trigger( self, false ); return npc::DONE; }
 			if ( npc::walks( self ) ) {
-				const float away = limen::vector::norm( k->at - common::placeOf( self ) );
-				if ( !k->visible || ( s.reach > 0.0f && away > s.reach ) ) {
+				const float away = limen::vector::norm( k->at - common::placeOf( self ) ), reach = common::reachOf( self, s.reach );
+				if ( !k->visible || ( reach > 0.0f && away > reach ) ) {
 					npc::trigger( self, false );
 					s.run.firing = false;
-					if ( npc::moveTo( self, k->at, true, k->visible ? s.reach * 0.7f : 1.0f ) == Going::GOING ) return npc::RUNNING;
+					if ( npc::moveTo( self, k->at, true, k->visible ? reach * 0.7f : 1.0f ) == Going::GOING ) return npc::RUNNING;
 					if ( !k->visible ) return npc::DONE; // (nowhere to go: its search's)
 				}
 				// one it likes in its line of fire (its fire holds for it): a step aside, away from that one, until its line is clear
@@ -154,7 +154,7 @@ const limen::property::Table& limen::AttackBehavior::State::properties() {
 		LIMEN_PROPERTY( grace.player, "attack.grace.player", "seconds before its first shot at the player" ).min( 0 ),
 		LIMEN_PROPERTY( grace.other, "attack.grace.other", "seconds before its first shot at another" ).min( 0 ),
 		LIMEN_PROPERTY( grace.far, "attack.grace.far", "seconds more by the square of the share of its sight's range away one is" ).min( 0 ),
-		LIMEN_PROPERTY( reach, "attack.reach", "metres it fights from, closing in from further where it walks; 0 as far as it sees" ).min( 0 ),
+		LIMEN_PROPERTY( reach, "attack.reach", "metres it fights from (no further than its weapon reaches), closing in from further where it walks; 0 as far as it sees" ).min( 0 ),
 		LIMEN_PROPERTY( lost, "attack.lost", "seconds out of its sight it still fights one where it stands" ).min( 0 ),
 		LIMEN_PROPERTY( suppress, "attack.suppress", "seconds it fires where it lost one; 0 none" ).min( 0 ),
 		LIMEN_PROPERTY( fire.burst, "attack.fire.burst", "shots a burst; 0 as long as it may" ),
