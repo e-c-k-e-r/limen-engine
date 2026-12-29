@@ -364,7 +364,8 @@ bool limen::inventory::animate( limen::Object& item, const limen::stl::string& w
 	// its sounds as it plays, from now (a clip played over another drops the other's)
 	m.run.cues.clear();
 	if ( const auto cues = m.view.sounds.find( clip ); cues != m.view.sounds.end() ) for ( const auto& cue : cues->second ) m.run.cues.emplace_back( limen::time::current + cue.at, cue.sound );
-	return limen::animator::play( view->as<limen::Object>(), clip, clipOf( then ) );
+	// (from the pose it is in, not snapped to the clip's first: Source's sequence transitions, Dark's motion blends; an arm at rest into its swing)
+	return limen::animator::play( view->as<limen::Object>(), clip, clipOf( then ), 1.0f, true );
 }
 const limen::property::Table& limen::ItemBehavior::Cue::properties() {
 	using Self = limen::ItemBehavior::Cue;

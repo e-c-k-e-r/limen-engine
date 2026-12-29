@@ -8,6 +8,7 @@
 #include <limen/engine/record/entity.h>
 #include <limen/engine/property/entity.h>
 #include <limen/utils/math/physics.h>
+#include <limen/utils/math/physics/common.h>
 #include <limen/utils/math/transform.h>
 #include <limen/utils/io/fmt.h>
 #include <limen/utils/init/init.h>
@@ -16,11 +17,16 @@
 
 #include <functional>
 #include <random>
+#include "../volume/behavior.h"
+#include <limen/engine/npc/behavior.h>
+#include <limen/engine/scene/scene.h>
 
 LIMEN_BEHAVIOR_REGISTER_CPP(limen::TemplateBehavior)
 LIMEN_BEHAVIOR_TRAITS_CPP(limen::TemplateBehavior, ticks = false, renders = false, thread = "")
 LIMEN_BEHAVIOR_REGISTER_CPP(limen::MakerBehavior)
-LIMEN_BEHAVIOR_TRAITS_CPP(limen::MakerBehavior, ticks = false, renders = false, thread = "")
+LIMEN_BEHAVIOR_TRAITS_CPP(limen::MakerBehavior, ticks = true, renders = false, thread = "")
+LIMEN_BEHAVIOR_REGISTER_CPP(limen::SpawnPlaceBehavior)
+LIMEN_BEHAVIOR_TRAITS_CPP(limen::SpawnPlaceBehavior, ticks = false, renders = false, thread = "")
 LIMEN_BEHAVIOR_REGISTER_CPP(limen::LauncherBehavior)
 LIMEN_BEHAVIOR_TRAITS_CPP(limen::LauncherBehavior, ticks = true, renders = false, thread = "")
 #define this (&self)
@@ -28,7 +34,7 @@ LIMEN_BEHAVIOR_TRAITS_CPP(limen::LauncherBehavior, ticks = true, renders = false
 namespace {
 	using Kind = limen::io::Kind;
 	using Description = limen::description::Description;
-	static limen::init::Registration templateProperties( []{ limen::property::bind<limen::TemplateBehavior::State>(); limen::property::bind<limen::MakerBehavior::State>(); limen::property::bind<limen::LauncherBehavior::State>(); } );
+	static limen::init::Registration templateProperties( []{ limen::property::bind<limen::TemplateBehavior::State>(); limen::property::bind<limen::MakerBehavior::State>(); limen::property::bind<limen::SpawnPlaceBehavior::State>(); limen::property::bind<limen::LauncherBehavior::State>(); } );
 	uint32_t instances = 0; // makings that took names of their own: name&0001 on (Source's, one count for every template)
 
 	pod::Transform<> worldOf( limen::Object& e ) { return limen::transform::flatten( e.getComponent<pod::Transform<>>() ); }
@@ -128,19 +134,84 @@ void limen::TemplateBehavior::tick( limen::Object& self ) {}
 void limen::TemplateBehavior::render( limen::Object& self ) {}
 void limen::TemplateBehavior::destroy( limen::Object& self ) {}
 
-void limen::MakerBehavior::initialize( limen::Object& self ) {
-	auto& m = this->getComponent<State>();
-	limen::description::load( self, m );
-	LIMEN_BEHAVIOR_STATE_BIND_RECORD_HOOKS( m );
-	limen::io::attach( self );
-	// its template's entities made at a place, sent off at its velocity
-	const auto spawn = []( limen::Object& self, const pod::Transform<>& at ) {
-		const auto& m = self.getComponent<State>();
+namespace {
+	using Maker = limen::MakerBehavior::State;
+	// what it made that is not dead (its health's, its NPC's) and still there
+	bool living( size_t uid ) {
+		auto* e = limen::Entity::find( uid );
+		if ( !e ) return false;
+		if ( e->hasComponent<limen::HealthBehavior::State>() && e->getComponent<limen::HealthBehavior::State>().run.dead ) return false;
+		return !( e->hasComponent<limen::NpcBehavior::State>() && e->getComponent<limen::NpcBehavior::State>().run.dead );
+	}
+	// a living player or NPC across its place, 34 units about it and through its height (Source's CanMakeNPC): what it makes would be in it
+	bool occupied( const pod::Vector3f& at ) {
+		constexpr float REACH = 34.0f * 0.0254f;
+		for ( auto* actor : limen::npc::actors() ) {
+			if ( !actor || !::living( actor->uid() ) ) continue;
+			pod::AABB box;
+			if ( actor->hasComponent<pod::PhysicsBody>() && actor->getComponent<pod::PhysicsBody>().world ) box = impl::computeAABB( actor->getComponent<pod::PhysicsBody>() );
+			else { const auto place = ::worldOf( *actor ).position; box = { place, place }; box.max.y = std::max( place.y, limen::npc::eyeOf( *actor ).y ); }
+			if ( box.min.x <= at.x + REACH && box.max.x >= at.x - REACH && box.min.z <= at.z + REACH && box.max.z >= at.z - REACH && box.min.y <= at.y && box.max.y >= at.y ) return true;
+		}
+		return false;
+	}
+	using Place = limen::SpawnPlaceBehavior::State;
+	// the player sees a point: nothing that blocks sight between its eye and it (`cone`: and it is before the player, within 60 degrees of its
+	// look, Source's FInViewCone)
+	bool playerSees( const pod::Vector3f& at, bool cone ) {
+		if ( limen::scene::scenes.empty() ) return false;
+		auto& scene = limen::scene::current();
+		auto& player = scene.getPlayer().as<limen::Object>();
+		if ( (limen::Entity*) &player == (limen::Entity*) &scene ) return false;
+		const auto eye = limen::npc::eyeOf( player ), to = at - eye;
+		const float distance = limen::vector::norm( to );
+		if ( distance < 1.0e-3f ) return true;
+		if ( cone ) {
+			const auto look = limen::transform::flatten( scene.getCamera( player ).transform );
+			if ( limen::vector::dot( limen::quaternion::rotate( look.orientation, pod::Vector3f{ 0, 0, 1 } ), to / distance ) < 0.5f ) return false;
+		}
+		const auto* body = player.hasComponent<pod::PhysicsBody>() ? &player.getComponent<pod::PhysicsBody>() : nullptr;
+		const auto hit = limen::physics::rayCast( pod::Ray{ eye, to / distance }, limen::physics::getWorld(), body && body->world ? body : nullptr, distance, pod::Collider::CATEGORY_STATIC | pod::Collider::CATEGORY_DYNAMIC );
+		return !hit.hit || hit.contact.penetration >= distance - 0.05f;
+	}
+	// one of its places to make at: ready, seen or not as it asks (the place or a man's height over it), with room, the nearest, the farthest or
+	// any (Source's FindSpawnDestination); none
+	limen::Object* placeFor( limen::Object& self, const Maker& m ) {
 		auto* io = limen::io::stateOf( self );
+		if ( !io ) return nullptr;
+		const double now = limen::time::current;
+		limen::stl::vector<limen::Object*> fit;
+		for ( auto* e : limen::io::targets( *io, m.places, &self ) ) {
+			if ( !e || !e->hasComponent<Place>() || e->getComponent<Place>().run.next > now ) continue;
+			const auto at = ::worldOf( e->as<limen::Object>() ).position;
+			if ( m.sight != "any" ) {
+				const bool seen = ::playerSees( at, false ) || ::playerSees( at + pod::Vector3f{ 0, 72.0f * 0.0254f, 0 }, false );
+				if ( seen != ( m.sight == "seen" ) ) continue;
+			}
+			if ( !::occupied( at ) ) fit.emplace_back( &e->as<limen::Object>() );
+		}
+		if ( fit.empty() ) return nullptr;
+		if ( ( m.choose != "nearest" && m.choose != "farthest" ) || limen::scene::scenes.empty() ) { static std::mt19937 random( 0x504C4143 ); return fit[random() % fit.size()]; }
+		const auto player = ::worldOf( limen::scene::current().getPlayer().as<limen::Object>() ).position;
+		const auto by = [&]( limen::Object* e ) { return limen::vector::norm( ::worldOf( *e ).position - player ); };
+		return *std::min_element( fit.begin(), fit.end(), [&]( limen::Object* a, limen::Object* b ) { return m.choose == "nearest" ? by( a ) < by( b ) : by( a ) > by( b ); } );
+	}
+	// its template's entities made at a place (counted: one of its places, where it has them), sent off at its velocity; false: none (its count
+	// reached, its living ones at most, its place taken or seen, none to make)
+	bool make( limen::Object& self, pod::Transform<> at, bool counted ) {
+		auto& m = self.getComponent<Maker>();
+		if ( counted && ( ( m.count > 0 && m.run.spawned >= m.count ) || ( m.alive > 0 && m.run.made.size() >= m.alive ) || ( m.places.empty() && ::occupied( at.position ) ) ) ) return false;
+		if ( counted && m.hidden && ::playerSees( at.position, true ) ) return false;
+		limen::Object* place = nullptr;
+		if ( counted && !m.places.empty() ) {
+			if ( !( place = ::placeFor( self, m ) ) ) return false;
+			at = ::worldOf( *place );
+		}
 		limen::Object* from = nullptr;
-		if ( io ) for ( auto* e : limen::io::targets( *io, m.from, &self ) ) if ( e->hasComponent<limen::TemplateBehavior::State>() ) { from = &e->as<limen::Object>(); break; }
+		if ( m.from.empty() ) { if ( self.hasComponent<limen::TemplateBehavior::State>() ) from = &self; }
+		else if ( auto* io = limen::io::stateOf( self ) ) for ( auto* e : limen::io::targets( *io, m.from, &self ) ) if ( e->hasComponent<limen::TemplateBehavior::State>() ) { from = &e->as<limen::Object>(); break; }
 		const auto made = from ? limen::TemplateBehavior::make( *from, at ) : limen::stl::vector<limen::Object*>{};
-		if ( made.empty() ) { limen::io::fire( self, "OnEntityFailedSpawn" ); return; }
+		if ( made.empty() ) { limen::io::fire( self, "OnEntityFailedSpawn" ); return false; }
 		if ( limen::vector::magnitude( m.velocity ) > 0.0f ) {
 			static std::mt19937 random( 0x4D414B45 );
 			std::uniform_real_distribution<float> spread( -m.spread, m.spread );
@@ -150,19 +221,83 @@ void limen::MakerBehavior::initialize( limen::Object& self ) {
 			for ( auto* e : made ) if ( e->hasComponent<pod::PhysicsBody>() && e->getComponent<pod::PhysicsBody>().world ) limen::physics::setVelocity( e->getComponent<pod::PhysicsBody>(), way * speed );
 				else e->getComponent<limen::ObjectBehavior::State>().physics.velocity = way * speed; // (its body is made as its model comes in)
 		}
+		if ( place ) {
+			auto& p = place->getComponent<Place>();
+			p.run.next = limen::time::current + p.reuse;
+			if ( !p.rename.empty() ) limen::property::set( *made.front(), "io.name", p.rename );
+			limen::io::fire( *place, "OnEntitySpawned", {}, made.front()->uid() );
+		}
+		m.run.made.emplace_back( made.front()->uid() );
+		++m.run.spawned;
+		m.run.told = false;
 		limen::io::fire( self, "OnEntitySpawned", {}, made.front()->uid() );
-	};
-	limen::io::declare( self, limen::io::Input{ "ForceSpawn", Kind::NONE, "its template's entities made here", [spawn]( limen::Entity& e, const limen::io::Message& ) { spawn( e.as<limen::Object>(), ::worldOf( e.as<limen::Object>() ) ); } } );
-	limen::io::declare( self, limen::io::Input{ "ForceSpawnAtEntityOrigin", Kind::STRING, "made where the one named is, turned as it is", [spawn]( limen::Entity& e, const limen::io::Message& msg ) {
+		if ( m.count > 0 && m.run.spawned == m.count ) limen::io::fire( self, "OnAllSpawned" );
+		self.wake();
+		return true;
+	}
+}
+void limen::MakerBehavior::initialize( limen::Object& self ) {
+	auto& m = this->getComponent<State>();
+	limen::description::load( self, m );
+	LIMEN_BEHAVIOR_STATE_BIND_RECORD_HOOKS( m );
+	limen::io::attach( self );
+	const auto in = [&]( const char* name, Kind kind, const char* description, limen::io::Handler handler ) { limen::io::declare( self, limen::io::Input{ name, kind, description, handler } ); };
+	in( "ForceSpawn", Kind::NONE, "its template's entities made here", []( limen::Entity& e, const limen::io::Message& ) { ::make( e.as<limen::Object>(), ::worldOf( e.as<limen::Object>() ), false ); } );
+	in( "ForceSpawnAtEntityOrigin", Kind::STRING, "made where the one named is, turned as it is", []( limen::Entity& e, const limen::io::Message& msg ) {
 		auto* io = limen::io::stateOf( e );
 		if ( !io ) return;
 		const auto at = limen::io::targets( *io, msg.parameter.text, &e );
-		if ( !at.empty() ) spawn( e.as<limen::Object>(), ::worldOf( at.front()->as<limen::Object>() ) );
-	} } );
-	limen::io::declare( self, limen::io::Output{ "OnEntitySpawned", Kind::NONE, "it made its template's entities (the first the activator)" } );
-	limen::io::declare( self, limen::io::Output{ "OnEntityFailedSpawn", Kind::NONE, "it had nothing to make" } );
+		if ( !at.empty() ) ::make( e.as<limen::Object>(), ::worldOf( at.front()->as<limen::Object>() ), false );
+	} );
+	in( "Spawn", Kind::NONE, "one made here, as its counts allow", []( limen::Entity& e, const limen::io::Message& ) { ::make( e.as<limen::Object>(), ::worldOf( e.as<limen::Object>() ), true ); } );
+	in( "Enable", Kind::NONE, "it makes them as its time comes, the first at once", []( limen::Entity& e, const limen::io::Message& ) { auto& m = e.getComponent<State>(); m.on = true; m.run.next = limen::time::current; e.wake(); } );
+	in( "Disable", Kind::NONE, "it makes none of itself", []( limen::Entity& e, const limen::io::Message& ) { e.getComponent<State>().on = false; } );
+	in( "Toggle", Kind::NONE, "Enable if off, else Disable", []( limen::Entity& e, const limen::io::Message& ) { auto& m = e.getComponent<State>(); m.on = !m.on; e.wake(); } );
+	in( "SetMaxChildren", Kind::INT, "how many it makes in all", []( limen::Entity& e, const limen::io::Message& msg ) { e.getComponent<State>().count = (uint32_t) std::max<int64_t>( 0, msg.parameter.integer ); e.wake(); } );
+	in( "AddMaxChildren", Kind::INT, "that many more", []( limen::Entity& e, const limen::io::Message& msg ) { auto& m = e.getComponent<State>(); m.count = (uint32_t) std::max<int64_t>( 0, (int64_t) m.count + msg.parameter.integer ); e.wake(); } );
+	in( "SetMaxLiveChildren", Kind::INT, "how many alive at once", []( limen::Entity& e, const limen::io::Message& msg ) { e.getComponent<State>().alive = (uint32_t) std::max<int64_t>( 0, msg.parameter.integer ); e.wake(); } );
+	in( "SetSpawnFrequency", Kind::FLOAT, "seconds between its makings", []( limen::Entity& e, const limen::io::Message& msg ) { e.getComponent<State>().every = msg.parameter.number; e.wake(); } );
+	const auto out = [&]( const char* name, const char* description ) { limen::io::declare( self, limen::io::Output{ name, Kind::NONE, description } ); };
+	out( "OnEntitySpawned", "it made its template's entities (the first the activator)" );
+	out( "OnEntityFailedSpawn", "it had nothing to make" );
+	out( "OnAllSpawned", "it made as many as its count" );
+	out( "OnAllLiveChildrenDead", "all it made that lived are dead" );
+	out( "OnAllSpawnedDead", "it made its count, and all of them are dead" );
+	self.wake();
 }
-void limen::MakerBehavior::tick( limen::Object& self ) {}
+// its makings as its time comes (on, every so often, as its counts allow); its made ones' deaths told
+void limen::MakerBehavior::tick( limen::Object& self ) {
+	const uint32_t token = self.wakeToken();
+	auto& m = this->getComponent<State>();
+	const double now = limen::time::current;
+	const size_t had = m.run.made.size();
+	m.run.made.erase( std::remove_if( m.run.made.begin(), m.run.made.end(), []( size_t uid ) { return !::living( uid ); } ), m.run.made.end() );
+	if ( had > 0 && m.run.made.empty() ) {
+		limen::io::fire( self, "OnAllLiveChildrenDead" );
+		if ( m.count > 0 && m.run.spawned >= m.count && !m.run.told ) { m.run.told = true; limen::io::fire( self, "OnAllSpawnedDead" ); }
+	}
+	if ( m.on && m.every >= 0.0f ) {
+		if ( m.run.next < 0.0 ) m.run.next = now; // (its first at once, as Source's maker)
+		if ( now >= m.run.next ) { ::make( self, ::worldOf( self ), true ); m.run.next = now + m.every; } // (made or not, its next try `every` on: Source's MakerThink)
+	}
+	// (awake while what it made lives, a little at a time; else until its next making, while it has room for one)
+	double wake = m.run.made.empty() ? -1.0 : now + 0.5;
+	const bool more = m.on && m.every >= 0.0f && !( m.count > 0 && m.run.spawned >= m.count ) && !( m.alive > 0 && m.run.made.size() >= m.alive );
+	if ( more ) wake = wake < 0.0 ? std::max( now, m.run.next ) : std::min( wake, std::max( now, m.run.next ) );
+	if ( wake < 0.0 ) self.sleepAt( limen::scene::SLEEP_MOVER, token );
+	else self.sleepUntil( limen::scene::SLEEP_MOVER, token, wake );
+}
+static limen::init::Registration MakerBehaviorSleeper( []{ limen::scene::registerSleeper( &limen::MakerBehavior::tick, limen::scene::SLEEP_MOVER ); } );
+void limen::SpawnPlaceBehavior::initialize( limen::Object& self ) {
+	auto& m = this->getComponent<State>();
+	limen::description::load( self, m );
+	LIMEN_BEHAVIOR_STATE_BIND_RECORD_HOOKS( m );
+	limen::io::attach( self );
+	limen::io::declare( self, limen::io::Output{ "OnEntitySpawned", Kind::NONE, "a maker made one here (it the activator)" } );
+}
+void limen::SpawnPlaceBehavior::tick( limen::Object& self ) {}
+void limen::SpawnPlaceBehavior::render( limen::Object& self ) {}
+void limen::SpawnPlaceBehavior::destroy( limen::Object& self ) {}
 void limen::MakerBehavior::render( limen::Object& self ) {}
 void limen::MakerBehavior::destroy( limen::Object& self ) {}
 #undef this
@@ -317,8 +452,46 @@ const limen::property::Table& limen::MakerBehavior::State::properties() {
 		LIMEN_PROPERTY( from, "maker.template", "the template it makes, by name" ),
 		LIMEN_PROPERTY( velocity, "maker.velocity", "what it makes is sent off at, in its own space, m/s" ),
 		LIMEN_PROPERTY( spread, "maker.spread", "and this far off that at random, 0 to 1" ).min( 0 ),
+		LIMEN_PROPERTY( count, "maker.count", "how many it makes in all; 0 no end" ),
+		LIMEN_PROPERTY( alive, "maker.alive", "how many of them alive at once; 0 any" ),
+		LIMEN_PROPERTY( every, "maker.every", "seconds between its makings while it is on; less than 0 only as told" ),
+		LIMEN_PROPERTY( on, "maker.on", "it makes them as its time comes" ),
+		LIMEN_PROPERTY( places, "maker.places", "the places it makes at, by name (spawn places); none where it is" ),
+		LIMEN_PROPERTY( sight, "maker.sight", "at a place the player sees (seen), does not (unseen), or any" ),
+		LIMEN_PROPERTY( choose, "maker.choose", "the place nearest the player, the farthest, or any" ),
+		LIMEN_PROPERTY( hidden, "maker.hidden", "none made while the player sees where it makes" ),
 	} );
 	return table;
 }
-void limen::MakerBehavior::State::pack( limen::Object& self, limen::record::Writer& writer ) {}
-void limen::MakerBehavior::State::unpack( limen::Object& self, limen::record::Reader& reader ) {}
+const limen::property::Table& limen::SpawnPlaceBehavior::State::properties() {
+	using Self = limen::SpawnPlaceBehavior::State;
+	static const auto table = limen::property::table<Self>( "spawn place", {
+		LIMEN_PROPERTY( reuse, "spawnPlace.reuse", "seconds before a maker makes here again" ).min( 0 ),
+		LIMEN_PROPERTY( rename, "spawnPlace.rename", "what is made here is named so; none as it is" ),
+	} );
+	return table;
+}
+void limen::SpawnPlaceBehavior::State::pack( limen::Object& self, limen::record::Writer& writer ) {}
+void limen::SpawnPlaceBehavior::State::unpack( limen::Object& self, limen::record::Reader& reader ) {}
+// its record: how many it made, those living, when its next is (seconds from now), whether it is on
+void limen::MakerBehavior::State::pack( limen::Object& self, limen::record::Writer& writer ) {
+	if ( !run.spawned && on ) return;
+	writer.u8( 1 );
+	writer.u32( run.spawned ); writer.u8( on ? 1 : 0 ); writer.u8( run.told ? 1 : 0 );
+	writer.f32( run.next < 0.0 ? -1.0f : (float) std::max( 0.0, run.next - limen::time::current ) );
+	writer.u32( (uint32_t) run.made.size() );
+	for ( const size_t uid : run.made ) writer.entity( uid );
+}
+void limen::MakerBehavior::State::unpack( limen::Object& self, limen::record::Reader& reader ) {
+	if ( reader.u8() != 1 ) return;
+	const uint32_t spawned = reader.u32(); const bool wasOn = reader.u8() != 0, told = reader.u8() != 0;
+	const float next = reader.f32();
+	limen::stl::vector<size_t> made( reader.u32() );
+	for ( auto& uid : made ) uid = reader.entity();
+	if ( !reader.ok() ) return;
+	run.spawned = spawned; on = wasOn; run.told = told;
+	run.next = next < 0.0f ? -1.0 : limen::time::current + next;
+	run.made.clear();
+	for ( const size_t uid : made ) if ( uid ) run.made.emplace_back( uid );
+	self.wake();
+}

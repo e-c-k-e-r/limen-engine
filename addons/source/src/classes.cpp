@@ -265,7 +265,7 @@ bool ext::valve::describesClass( const limen::stl::string& classname ) {
 		|| classname == "func_breakable" || classname.starts_with( "prop_physics" ) || classname == "env_sprite" || classname == "env_glow" || classname == "info_particle_system" || classname == "env_tonemap_controller" || classname == "logic_choreographed_scene"
 		|| classname == "env_shake" || classname == "env_fade" || classname == "env_hudhint" || classname == "logic_autosave"
 		|| classname == "phys_ballsocket" || classname == "phys_constraint" || classname == "phys_hinge" || classname == "phys_slideconstraint" || classname == "phys_lengthconstraint"
-		|| classname == "phys_spring" || classname == "phys_ragdollconstraint" || classname == "phys_motor" || classname == "point_template" || classname == "env_entity_maker"
+		|| classname == "phys_spring" || classname == "phys_ragdollconstraint" || classname == "phys_motor" || classname == "point_template" || classname == "env_entity_maker" || classname == "npc_template_maker"
 		|| classname == "logic_collision_pair" || classname == "env_microphone"
 		|| classname == "env_texturetoggle" || classname == "material_modify_control" || classname == "env_soundscape" || classname == "env_soundscape_triggerable"
 		|| classname == "keyframe_rope" || classname == "move_rope"
@@ -633,6 +633,17 @@ bool ext::valve::describeClass( limen::graph::ImportContext& import, const pod::
 	else if ( classname == "logic_autosave" ) b.behavior( "AutosaveBehavior" );
 	// entities made again by I/O (point_template.cpp): its Template01..16 taken out unless flag 1, named as they are with flag 2 (its descriptions of
 	// them: ext::valve::gatherTemplates)
+	// makes NPCs of its template NPC (monstermaker.cpp's CTemplateNPCMaker): `TemplateName` (an NPC flagged 2048, taken out as the map starts),
+	// MaxNPCCount in all (flag 32 no end), MaxLiveChildren alive at once, one at once and each SpawnFrequency seconds while on (-1: as soon as
+	// its live ones allow), StartDisabled
+	else if ( classname == "npc_template_maker" ) {
+		b.set( "template.originals", limen::stl::vector<limen::stl::string>{ keys.text( "TemplateName" ) } );
+		b.behavior( "TemplateBehavior" ).behavior( "MakerBehavior" );
+		b.set( "maker.count", ( flags & 32 ) ? 0u : (uint32_t) std::max( 1.0, keys.number( "MaxNPCCount", 1.0 ) ) );
+		b.set( "maker.alive", (uint32_t) std::max( 0.0, keys.number( "MaxLiveChildren", 5.0 ) ) );
+		b.set( "maker.every", (float) std::max( 0.0, keys.number( "SpawnFrequency", 5.0 ) ) ); // (-1: one as soon as its live ones allow: the FGD's "when the last dies")
+		b.set( "maker.on", keys.number( "StartDisabled", 0.0 ) == 0.0 );
+	}
 	else if ( classname == "point_template" ) {
 		limen::stl::vector<limen::stl::string> originals;
 		for ( int i = 1; i <= 16; ++i ) if ( const auto name = keys.text( FMT_FORMAT( "Template{:02}", i ) ); !name.empty() ) originals.emplace_back( name );
@@ -1202,22 +1213,27 @@ void ext::valve::gatherTemplates( limen::graph::ImportContext& import, limen::st
 		return world;
 	};
 	for ( size_t t = 0; t < count; ++t ) {
-		if ( entities[t].text( "classname" ) != "point_template" ) continue;
+		const auto maker = entities[t].text( "classname" );
+		if ( maker != "point_template" && maker != "npc_template_maker" ) continue;
 		const auto template_ = worldOf( (int32_t) t );
 		limen::stl::vector<ext::json::Value> made;
 		limen::stl::vector<limen::stl::string> parents;
-		for ( int i = 1; i <= 16; ++i ) {
-			const auto name = entities[t].text( FMT_FORMAT( "Template{:02}", i ) );
+		// (a point_template's entities by Template01..16; an NPC maker's its TemplateName)
+		limen::stl::vector<limen::stl::string> names;
+		if ( maker == "npc_template_maker" ) names.emplace_back( entities[t].text( "TemplateName" ) );
+		else for ( int i = 1; i <= 16; ++i ) names.emplace_back( entities[t].text( FMT_FORMAT( "Template{:02}", i ) ) );
+		for ( const auto& name : names ) {
 			if ( name.empty() ) continue;
 			const auto found = named.find( limen::string::lowercase( name ) );
-			if ( found == named.end() ) { LIMEN_MSG_WARNING( "point_template {}: no {}", entities[t].text( "targetname" ), name ); continue; }
+			if ( found == named.end() ) { LIMEN_MSG_WARNING( "{} {}: no {}", maker, entities[t].text( "targetname" ), name ); continue; }
 			for ( const size_t m : found->second ) {
 				auto& keys = entities[m];
 				const auto model = keys.text( "model" );
 				limen::description::Description copy = limen::graph::builderOf( import, nodes[m] ).draft();
 				copy.id = {}; copy.parent = {}; copy.deltas.clear(); copy.entities.clear(); // (its maker's to give)
-				// placed about the template, under its parent as it is made (Source's SpawnHierarchicalList)
-				copy.transform = limen::transform::relative( template_, worldOf( (int32_t) m ) );
+				// placed about the template, under its parent as it is made (Source's SpawnHierarchicalList); an NPC maker's at the maker, turned as
+				// it is (CTemplateNPCMaker::MakeNPC)
+				copy.transform = maker == "npc_template_maker" ? pod::Transform<>{} : limen::transform::relative( template_, worldOf( (int32_t) m ) );
 				copy.transformSet = limen::description::Description::POSITION | limen::description::Description::ORIENTATION;
 				const auto parent = keys.text( "parentname" );
 				parents.emplace_back( parent.substr( 0, parent.find( ',' ) ) );

@@ -61,14 +61,50 @@ namespace limen {
 		// one sent off now; what was made
 		limen::Object* LIMEN_API launch( limen::Object& );
 	}
+	// a place a maker makes at (Source's info_npc_spawn_destination): not again for `reuse` s; what is made here named `rename` (none: as it is);
+	// OnEntitySpawned as one is (it the activator)
+	namespace SpawnPlaceBehavior {
+		LIMEN_BEHAVIOR_DEFINE_TYPE();
+		EXT_BEHAVIOR_DEFINE_TRAITS();
+		EXT_BEHAVIOR_DEFINE_FUNCTIONS();
+		LIMEN_BEHAVIOR_DEFINE_STATE(
+			float reuse = 1.0f;
+			limen::stl::string rename = "";
+
+			// runtime state, not properties
+			struct { double next = -1.0; } run; // when it may be made at again
+			static const limen::property::Table& properties();
+			void pack( limen::Object&, limen::record::Writer& );
+			void unpack( limen::Object&, limen::record::Reader& );
+		);
+	}
 	namespace MakerBehavior {
 		LIMEN_BEHAVIOR_DEFINE_TYPE();
 		EXT_BEHAVIOR_DEFINE_TRAITS();
 		EXT_BEHAVIOR_DEFINE_FUNCTIONS();
 		LIMEN_BEHAVIOR_DEFINE_STATE(
-			limen::stl::string from = ""; // the template, by name
+			limen::stl::string from = ""; // the template, by name; none: its own (a template on itself)
 			pod::Vector3f velocity = {}; // what it makes is sent off at, in its own space, m/s
 			float spread = 0.0f; // and as far off it at random, 0 to 1
+			// how many it makes in all (0: no end), how many of them alive at once (0: any), seconds between its makings while it is on (0: as soon
+			// as its counts allow; less than 0: only as it is told, Spawn or ForceSpawn); Source's npc_template_maker's MaxNPCCount,
+			// MaxLiveChildren, SpawnFrequency
+			uint32_t count = 0, alive = 0;
+			float every = -1.0f;
+			bool on = true;
+			// where it makes: at one of its `places` (by name, limen::SpawnPlaceBehavior; none: where it is) free and ready, where the player sees
+			// it or does not (`sight`: "seen", "unseen", "any"), the nearest or farthest from the player or any (`choose`), Source's
+			// DestinationGroup and its criteria; `hidden`: none made while the player sees where it makes (Source's flag 128)
+			limen::stl::string places = "", sight = "any", choose = "any";
+			bool hidden = false;
+
+			// runtime state, not properties
+			struct {
+				limen::stl::vector<size_t> made; // what it made that lives (the first of each making)
+				uint32_t spawned = 0;
+				double next = -1.0;
+				bool told = false; // all it made dead, told (OnAllSpawnedDead)
+			} run;
 
 			static const limen::property::Table& properties();
 			void pack( limen::Object&, limen::record::Writer& );

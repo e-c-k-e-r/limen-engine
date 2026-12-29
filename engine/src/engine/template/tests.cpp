@@ -1,10 +1,13 @@
-// templates (`test Template`): its entities made about where it is told, each making's own names when they link to each other
+// templates (`test Template`): its entities made about where it is told, each making's own names when they link to each other; a maker's counts
 #include "template.h"
+#include "../volume/behavior.h"
 #include <limen/engine/description/description.h>
 #include <limen/engine/io/io.h>
 #include <limen/engine/object/object.h>
 #include <limen/engine/instantiator/instantiator.h>
 #include <limen/utils/math/quaternion.h>
+#include <limen/utils/math/transform.h>
+#include <limen/utils/time/time.h>
 #include <limen/ext/json/json.h>
 #include <limen/utils/tests/tests.h>
 
@@ -69,4 +72,75 @@ TEST(Template_OneUnderAnotherOfItsOwnIsMadeUnderItWhereItIs, {
 	EXPECT_NEAR( world.position.y, 3.0f, 1.0e-4f ); EXPECT_NEAR( world.position.x, 10.0f, 1.0e-4f );
 	root.removeChild( *made[1] );
 	root.removeChild( self );
+})
+
+// a maker on a template of its own makes as many alive at once and in all as it is told, another as one dies (Source's npc_template_maker)
+TEST(Template_AMakerMakesAsManyAliveAtOnceAndInAllAsItIsTold, {
+	limen::Object root;
+	root.setUid();
+	auto& self = root.createChild().as<limen::Object>();
+	self.setUid();
+	self.getComponent<limen::TemplateBehavior::State>().entities.emplace_back( ::json( R"({ "name": "made", "transform": { "position": [ 0, 0, 0 ] } })" ) );
+	auto& m = self.getComponent<limen::MakerBehavior::State>();
+	m.count = 2; m.alive = 1; m.every = 0.0f; m.on = true;
+	const auto tick = [&]() { limen::MakerBehavior::tick( self ); };
+	tick();
+	EXPECT_EQ( m.run.spawned, 1u );
+	tick(); // (one alive: no more)
+	EXPECT_EQ( m.run.spawned, 1u );
+	const auto first = m.run.made.empty() ? 0 : m.run.made.front();
+	if ( auto* e = limen::Entity::find( first ) ) e->getComponent<limen::HealthBehavior::State>().run.dead = true;
+	tick();
+	EXPECT_EQ( m.run.spawned, 2u );
+	EXPECT_EQ( m.run.made.size(), (size_t) 1 );
+	if ( !m.run.made.empty() ) EXPECT_TRUE( m.run.made.front() != first );
+	if ( auto* e = limen::Entity::find( m.run.made.empty() ? 0 : m.run.made.front() ) ) e->getComponent<limen::HealthBehavior::State>().run.dead = true;
+	tick(); // (its count made: none more, all of them dead told)
+	EXPECT_EQ( m.run.spawned, 2u );
+	EXPECT_TRUE( m.run.made.empty() );
+	EXPECT_TRUE( m.run.told );
+	while ( root.getChildren().size() > 0 ) root.removeChild( *root.getChildren().back() );
+})
+
+// a maker with places makes at one of them that is ready (not again until its reuse is up), named as the place says, and none while all are
+// waiting
+TEST(Template_AMakerMakesAtItsPlacesEachReadyAgainAfterItsReuse, {
+	const size_t key = 0x40B3000A;
+	limen::Object root;
+	root.setUid();
+	limen::io::attach( root, key );
+	auto& self = root.createChild().as<limen::Object>();
+	self.setUid();
+	limen::io::attach( self, key );
+	self.getComponent<limen::TemplateBehavior::State>().entities.emplace_back( ::json( R"({ "name": "made", "transform": { "position": [ 0, 0, 0 ] } })" ) );
+	limen::Object near, far;
+	for ( auto* place : { &near, &far } ) {
+		place->setUid();
+		limen::description::describe( *place, ::json( place == &near ? R"({ "io": { "name": "zz_place" }, "spawnPlace": { "reuse": 5, "rename": "zz_renamed" } })" : R"({ "io": { "name": "zz_place" }, "spawnPlace": { "reuse": 5 } })" ) );
+		place->getComponent<pod::Transform<>>().position = { place == &near ? 10.0f : 20.0f, 0, 0 };
+		limen::io::attach( *place, key );
+		limen::SpawnPlaceBehavior::initialize( *place );
+	}
+	auto& m = self.getComponent<limen::MakerBehavior::State>();
+	m.count = 0; m.alive = 0; m.every = 0.0f; m.on = true; m.places = "zz_place";
+	const double was = limen::time::current;
+	limen::time::current = 100.0;
+	const auto madeAt = [&]() { auto* e = limen::Entity::find( m.run.made.back() ); return e ? limen::transform::flatten( e->getComponent<pod::Transform<>>() ).position.x : -1.0f; };
+	limen::MakerBehavior::tick( self );
+	EXPECT_EQ( m.run.spawned, 1u );
+	const float first = madeAt();
+	EXPECT_TRUE( first == 10.0f || first == 20.0f );
+	limen::MakerBehavior::tick( self );
+	EXPECT_EQ( m.run.spawned, 2u );
+	EXPECT_NEAR( madeAt(), first == 10.0f ? 20.0f : 10.0f, 1.0e-4f ); // (the other: the first waits)
+	for ( const size_t uid : m.run.made ) if ( auto* e = limen::Entity::find( uid ); e && limen::transform::flatten( e->getComponent<pod::Transform<>>() ).position.x == 10.0f ) EXPECT_EQ( e->getComponent<limen::io::Links>().name, limen::stl::string( "zz_renamed" ) );
+	limen::MakerBehavior::tick( self );
+	EXPECT_EQ( m.run.spawned, 2u ); // (both waiting)
+	limen::time::current = 106.0;
+	limen::MakerBehavior::tick( self );
+	EXPECT_EQ( m.run.spawned, 3u );
+	limen::time::current = was;
+	for ( auto* e : { &root, &self, &near, &far } ) limen::io::detach( *e );
+	while ( root.getChildren().size() > 0 ) root.removeChild( *root.getChildren().back() );
+	limen::io::forget( key );
 })
