@@ -3,6 +3,7 @@
 #include <limen/ext/lgs/import.h>
 #include <limen/engine/graph/importer.h>
 #include <limen/engine/light/behavior.h>
+#include <limen/engine/object/behavior.h>
 #include <limen/utils/string/ext.h>
 
 namespace impl {
@@ -122,6 +123,13 @@ namespace impl {
 			const bool rendered = renderType != impl::PropertyRenderTypeEnum::RENDER_NOT_AT_ALL && renderType != impl::PropertyRenderTypeEnum::RENDER_EDITOR_ONLY
 				&& ( apparition || !( ctx.findInheritedProperty( objectID, ctx.properties.hasRefs, refs ) && refs == 0 ) ); // (no refs: the game draws it nowhere)
 			if ( rendered && ctx.findInheritedProperty( objectID, ctx.modelNames, modelName ) && !modelName.empty() ) node.mesh = meshOf( modelName, meshPath );
+			// an animated light: its lightmap layer as the world's cells name it, and whether it is lit
+			if ( PropertyAnimLight anim{}; ctx.findInheritedProperty( objectID, ctx.properties.animLight, anim ) && anim.lightDataIndex >= 0 ) {
+				object.lightLayer = anim.lightDataIndex;
+				object.lightOn = anim.mode != 3 && anim.mode != 5 && !( anim.inactive && anim.current <= 0.0f ); // (not at its minimum, out, nor held dark)
+			}
+			// what the game draws as particles (its model fx_particle, no file): its ParticleGroup and PGLaunchInfo as the engine's emitter
+			if ( rendered && limen::string::lowercase( modelName ) == "fx_particle" ) impl::bindParticles( ctx, objectID, builder );
 			// one drawn nearer than it is (Z-Bias: a sign, a decal on a wall, made flat on it): lifted off it along the way its faces look, half a
 			// centimetre a step (the game's depth bias, rendobj.cpp's lgd3d_push_zbias_i, as a decal's lift: Source's overlays are laid off their faces)
 			if ( int32_t bias = 0; node.mesh >= 0 && ctx.findInheritedProperty( objectID, ctx.properties.zBias, bias ) && bias > 0 ) {
@@ -272,10 +280,17 @@ namespace impl {
 			// to-do: optimize this as it incurs ~1.5ms even with everything being marked as static
 			if ( ctx.findInheritedProperty( objectID, ctx.properties.physType, physType ) && physType.type != impl::PropertyPhysType::NONE ) {
 				auto& physics = limen::graph::builderOf( import, node );
+				// a placed thing a sphere stands for that settles on a face (its rest axes: Dark's AdjustForRestAxes turns it onto the one nearest the
+				// ground as it comes to rest), drawn and not posed nor a creature: its model's box, which comes to rest on a face as it does (a chair
+				// that falls lands on its legs, not rolled over on a ball)
+				PropertyPhysAttr settling;
+				const bool sphere = physType.type == impl::PropertyPhysType::SPHERE || physType.type == impl::PropertyPhysType::SPHERE_HAT;
+				// (not an item to take: a small ball as Dark's, its model's box would overlap those it lies among and push them off, a cache on a body)
+				const bool boxed = sphere && node.mesh != -1 && !hasPose && object.ai.empty() && !( object.frob & 1 ) && ctx.findInheritedProperty( objectID, ctx.properties.physAttr, settling ) && ( settling.rest_axes & 0x3F ) && !settling.edge_trigger;
 
-				if ( physType.type == impl::PropertyPhysType::OBB ) {
+				if ( physType.type == impl::PropertyPhysType::OBB || boxed ) {
 					physics.set( "physics.type", "obb" );
-				} else if ( physType.type == impl::PropertyPhysType::SPHERE || physType.type == impl::PropertyPhysType::SPHERE_HAT ) {
+				} else if ( sphere ) {
 					physics.set( "physics.type", "sphere" );
 					physics.set( "physics.radius", 0.5f );
 				} else {
@@ -288,10 +303,16 @@ namespace impl {
 
 				PropertyPhysAttr physAttr;
 				if ( ctx.findInheritedProperty( objectID, ctx.properties.physAttr, physAttr ) ) {
-					bool isStaticOBB = (physType.type == impl::PropertyPhysType::OBB || physAttr.edge_trigger != 0);
-					bool isCompletelyResting = (physAttr.rest_axes & 0x7);
+					// an OBB is stationary (phmod.cpp: not moveable), a sphere moves: what it was put on it falls to, as Dark's moving models do (a chair
+					// left above the floor), unless its control holds it where it is (kCPT_Location); its rest axes are the faces it settles on (default
+					// all six), not a lock
+					const bool isStaticOBB = (physType.type == impl::PropertyPhysType::OBB || physAttr.edge_trigger != 0);
+					PropertyPhysControl control;
+					const bool held = ctx.findInheritedProperty( objectID, ctx.properties.physControl, control ) && ( control.types & 0x0008 );
 
-					physics.set( "physics.mass", (isStaticOBB || isCompletelyResting) ? 0.0f : physAttr.mass );
+					// (a body posed where it lies, a corpse, stays: its ball, pushed out of the floor it is laid on, would lift it)
+					const bool laid = hasCretPose && object.ai.empty();
+					physics.set( "physics.mass", (isStaticOBB || held || laid) ? 0.0f : physAttr.mass );
 					physics.set( "physics.friction", physAttr.base_friction );
 					physics.set( "physics.restitution", physAttr.elasticity );
 					physics.set( "physics.gravity", pod::Vector3f{0.0f, -impl::darkGravity * physAttr.gravity, 0.0f} );
@@ -302,18 +323,15 @@ namespace impl {
 						object.trigger = true;
 					}
 
-					pod::Vector3f linearFactor = { 1.0f, 1.0f, 1.0f };
-					if ( physAttr.rest_axes & 0x1 ) linearFactor.x = 0.0f;
-					if ( physAttr.rest_axes & 0x2 ) linearFactor.y = 0.0f;
-					if ( physAttr.rest_axes & 0x4 ) linearFactor.z = 0.0f;
-
 					pod::Vector3f angularFactor = { 1.0f, 1.0f, 1.0f };
 					if ( !(physAttr.rot_axes & 0x1) ) angularFactor.x = 0.0f;
 					if ( !(physAttr.rot_axes & 0x2) ) angularFactor.y = 0.0f;
 					if ( !(physAttr.rot_axes & 0x4) ) angularFactor.z = 0.0f;
 
-					physics.set( "physics.linearFactor", impl::convertPos_NewDark( linearFactor, 1.0f ) );
 					physics.set( "physics.angularFactor", impl::convertPos_NewDark( angularFactor, 1.0f ) );
+					// a ball that settles on a face (an item) stops turning as Dark's AdjustForRestAxes turns it onto one, not rolled on across the floor
+					if ( sphere && !boxed && !isStaticOBB && !held && ( physAttr.rest_axes & 0x3F ) ) physics.set( "physics.angularDamping", 10.0f );
+
 				}
 
 				PropertyPhysDims physDims;
@@ -326,7 +344,37 @@ namespace impl {
 						if ( physAttr.edge_trigger != 0 ) extent += limen::vector::divide( impl::darkToMeters, limen::vector::abs( builder.draft().transform.scale ) );
 						if ( extent > 0.f ) physics.set( "physics.extent", extent );
 						if ( !(center == 0.f) ) physics.set( "physics.center", center );
-					} else if ( physType.type == impl::PropertyPhysType::SPHERE || physType.type == impl::PropertyPhysType::SPHERE_HAT ) {
+						// its climbable sides (a ladder's: phmod's OBB climbable sides, the player climbs it facing one): a climbed volume, its box in the
+						// world and the first such side's way out
+						if ( physAttr.climbable_sides & 0x3F ) {
+							const auto& transform = builder.draft().transform;
+							const pod::Vector3f scaled = limen::vector::abs( pod::Vector3f{ extent.x * transform.scale.x, extent.y * transform.scale.y, extent.z * transform.scale.z } );
+							const pod::Vector3f middle = transform.position + limen::quaternion::rotate( transform.orientation, pod::Vector3f{ center.x * transform.scale.x, center.y * transform.scale.y, center.z * transform.scale.z } );
+							pod::Vector3f lo = middle, hi = middle;
+							for ( int corner = 0; corner < 8; ++corner ) {
+								const pod::Vector3f at = middle + limen::quaternion::rotate( transform.orientation, pod::Vector3f{ corner & 1 ? scaled.x : -scaled.x, corner & 2 ? scaled.y : -scaled.y, corner & 4 ? scaled.z : -scaled.z } );
+								lo = limen::vector::min( lo, at ); hi = limen::vector::max( hi, at );
+							}
+							// (the climbed face: of its climbable sides, the axis whose faces are broadest, a ladder's front and back not its edges; either
+							// side of it, as the climber is)
+							const pod::Vector3f dims = limen::vector::abs( physDims.size );
+							int axis = -1; float broadest = -1.0f;
+							for ( int a = 0; a < 3; ++a ) {
+								if ( !( physAttr.climbable_sides & ( ( 1 << a ) | ( 1 << ( a + 3 ) ) ) ) ) continue;
+								const float area = dims[( a + 1 ) % 3] * dims[( a + 2 ) % 3];
+								if ( a != 2 && area > broadest ) { broadest = area; axis = a; }
+							}
+							if ( axis < 0 ) axis = 2;
+							pod::Vector3f out = {};
+							out[axis] = 1.0f;
+							limen::ObjectBehavior::Medium medium;
+							medium.kind = 2; // (pod::Medium::CLIMB)
+							// (half a metre over its top: the game's climber, touching it, goes on up until its feet clear the ledge it leads to)
+							medium.min = lo; medium.max = hi + pod::Vector3f{ 0.0f, 0.5f, 0.0f };
+							medium.normal = limen::vector::normalize( limen::quaternion::rotate( transform.orientation, impl::convertPos_NewDark( out, 1.0f ) ) );
+							builder.set( "medium", limen::stl::vector<limen::ObjectBehavior::Medium>{ medium } );
+						}
+					} else if ( sphere && !boxed ) {
 						pod::Vector3f offset = impl::convertPos_NewDark(physDims.offset[0]) * physicalScale;
 						if ( physDims.radius[0] > 0.f ) physics.set( "physics.radius", physDims.radius[0] * impl::darkToMeters * physicalScale );
 						if ( !(offset == 0.f) ) physics.set( "physics.offset", offset );

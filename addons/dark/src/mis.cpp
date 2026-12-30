@@ -342,6 +342,7 @@ namespace impl {
 		impl::extractProperty( ctx, "SymName", 			ctx.archetypes, 4 );
 		impl::extractProperty( ctx, "ModelName", 		ctx.modelNames );
 		impl::extractProperty( ctx, "Class Tag", 		ctx.properties.classTag, 4 );
+		impl::extractProperty( ctx, "Material Tags", 	ctx.properties.materialTag, 4 );
 		impl::extractProperty( ctx, "SchMsg", 			ctx.properties.schMsg, 4 );
 		impl::extractProperty( ctx, "SchAction", 		ctx.properties.schAction, 4 );
 		impl::extractProperty( ctx, "Scripts",			ctx.properties.script );
@@ -369,6 +370,7 @@ namespace impl {
 		impl::extractProperty( ctx, "PhysAttr", 		ctx.properties.physAttr );
 		impl::extractProperty( ctx, "PhysDims", 		ctx.properties.physDims );
 		impl::extractProperty( ctx, "PhysState", 		ctx.properties.physState );
+		impl::extractProperty( ctx, "PhysControl", 	ctx.properties.physControl );
 		impl::extractProperty( ctx, "SchPlayParams", 	ctx.properties.schPlayParams );
 		impl::extractProperty( ctx, "SchLoopParams", 	ctx.properties.schLoopParams );
 		impl::extractProperty( ctx, "TripFlags", 		ctx.properties.tripFlags );
@@ -424,6 +426,8 @@ namespace impl {
 		impl::extractProperty( ctx, "Collision Type", 	ctx.properties.collision );
 		impl::extractProperty( ctx, "CfgTweqDelete", 	ctx.properties.tweqDelete );
 		impl::extractProperty( ctx, "ParticleGroup", 	ctx.properties.particleGroup );
+		impl::extractProperty( ctx, "PGLaunchInfo", 	ctx.properties.particleLaunch );
+		impl::extractProperty( ctx, "AnimLight", 		ctx.properties.animLight );
 		impl::extractProperty( ctx, "CfgTweqEmit", 		ctx.properties.tweqEmit );
 		impl::extractProperty( ctx, "CfgTweqScale", 	ctx.properties.tweqScale );
 		impl::extractProperty( ctx, "FrameAniConfig", 	ctx.properties.frameAnimation );

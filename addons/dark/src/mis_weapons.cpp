@@ -2,6 +2,9 @@
 // does (its stimuli's intensities, arSrcDesc), the ammo it is fed from (its Clip links) and how many a clip is (StackCount); a melee weapon's
 // stimulus; the hand model seen from the eye (PlayerGunDesc)
 #if LIMEN_USE_LGS
+#include <mutex>
+#include <cstring>
+#include <cmath>
 #include "mis_internal.h"
 #include <limen/utils/string/ext.h>
 #include <limen/engine/description/description.h>
@@ -96,13 +99,7 @@ namespace {
 			return true;
 		}
 		// a disk of one colour: the game's palette's (SHOCKPAL), the engine's soft disk
-		static limen::stl::vector<uint8_t> palette;
-		if ( palette.empty() ) {
-			limen::stl::vector<uint8_t> buffer;
-			if ( limen::io::readAsBuffer( buffer, "PAL://shockpal.pcx" ) && buffer.size() >= 769 && buffer[buffer.size() - 769] == 0x0C ) palette.assign( buffer.end() - 768, buffer.end() );
-		}
-		const size_t at = (size_t) g.color[0] * 3;
-		out.color = palette.size() >= at + 3 ? pod::Vector4f{ palette[at] / 255.0f, palette[at + 1] / 255.0f, palette[at + 2] / 255.0f, alpha } : pod::Vector4f{ 1, 1, 1, alpha };
+		out.color = impl::paletteColor( g.color[0], alpha );
 		out.image = "effect://disk";
 		return true;
 	}
@@ -1011,4 +1008,103 @@ limen::stl::string impl::shotDescription( impl::DarkContext& ctx, int32_t id ) {
 	limen::stl::string tags;
 	if ( ctx.findInheritedProperty( id, ctx.properties.classTag, tags ) && !tags.empty() ) b.set( "weapon.primary.sound", FMT_FORMAT( "tags:{}, Event Shoot", tags ) );
 	return ext::json::encode( limen::description::toJson( b.build() ) );
+}
+
+// a colour of the game's palette (SHOCKPAL), white without it
+pod::Vector4f impl::paletteColor( uint8_t index, float alpha ) {
+	static limen::stl::vector<uint8_t> palette;
+	static std::mutex mutex;
+	std::lock_guard<std::mutex> lock( mutex );
+	if ( palette.empty() ) {
+		limen::stl::vector<uint8_t> buffer;
+		if ( limen::io::readAsBuffer( buffer, "PAL://shockpal.pcx" ) && buffer.size() >= 769 && buffer[buffer.size() - 769] == 0x0C ) palette.assign( buffer.end() - 768, buffer.end() );
+	}
+	const size_t at = (size_t) index * 3;
+	return palette.size() >= at + 3 ? pod::Vector4f{ palette[at] / 255.0f, palette[at + 1] / 255.0f, palette[at + 2] / 255.0f, alpha } : pod::Vector4f{ 1, 1, 1, alpha };
+}
+// a placed object the game draws as particles (fx_particle): its ParticleGroup and PGLaunchInfo as the engine's emitter (pgroup.c): those launched
+// one shot or on and on (as many alive as its count, spread over their lives) from its launch's box, ball or cylinder at its launch's velocities,
+// or a fixed shape's (a ball, a cube, a circle) held where they are; pixels as flecks, squares and disks of a palette colour, scaled bitmaps
+// added; their gravity, the group's motion not (a placed one keeps its place); a group that spins does not (open)
+void impl::bindParticles( impl::DarkContext& ctx, int32_t id, limen::description::Builder& b ) {
+	impl::PropertyParticleGroup g{};
+	if ( !ctx.findInheritedProperty( id, ctx.properties.particleGroup, g ) || g.count <= 0 ) return;
+	impl::PropertyParticleLaunch l{};
+	const bool launched = ctx.findInheritedProperty( id, ctx.properties.particleLaunch, l );
+	const float u = impl::darkToMeters;
+	const auto axes = [&]( const pod::Vector3f& v ) { return impl::convertPos_NewDark( v, u ); };
+	const auto absolute = []( const pod::Vector3f& v ) { return pod::Vector3f{ std::fabs( v.x ), std::fabs( v.y ), std::fabs( v.z ) }; };
+	const bool fixed = g.animation >= 2 && g.animation <= 8;
+	if ( !fixed && !launched ) return;
+	const uint32_t count = (uint32_t) std::min( g.count, 1024 );
+	const bool preLaunched = g.flags2[0] != 0, active = g.flags2[7] != 0;
+
+	limen::stl::string shape = "point";
+	pod::Vector3f extents = {}, centre = {};
+	bool surface = false;
+	if ( fixed ) {
+		static const char* const SHAPES[] = { "sphere", "sphere", "box", "box", "ring", "ring", "box" }; // sphere shell, sphere, cube shell, cube, disk, circle, pyramid
+		shape = SHAPES[g.animation - 2];
+		surface = g.animation == 2 || g.animation == 4 || g.animation == 7;
+		const float r = std::max( g.fixedScale, 0.0f ) * u;
+		extents = shape == "ring" ? pod::Vector3f{ r, 0.0f, r } : pod::Vector3f{ r, r, r };
+	} else if ( l.type == 1 ) {
+		shape = "sphere"; extents = { l.radiusMax * u, l.radiusMax * u, l.radiusMax * u }; surface = l.radiusMin >= l.radiusMax * 0.99f;
+	} else if ( l.type == 2 ) {
+		shape = "ring"; extents = { l.radiusMax * u, std::fabs( l.locMax.z - l.locMin.z ) * 0.5f * u, l.radiusMax * u }; surface = l.radiusMin >= l.radiusMax * 0.99f;
+		centre = { 0.0f, ( l.locMax.z + l.locMin.z ) * 0.5f * u, 0.0f };
+	} else {
+		centre = axes( ( l.locMin + l.locMax ) * 0.5f ); extents = absolute( axes( l.locMax - l.locMin ) * 0.5f );
+		if ( limen::vector::norm( extents ) > 1.0e-4f ) shape = "box";
+	}
+	// (its box off its middle: the emitter there, its shape about it)
+	if ( limen::vector::norm( centre ) > 1.0e-4f ) {
+		auto& transform = b.draft().transform;
+		b.position( transform.position + limen::quaternion::rotate( transform.orientation, centre ) );
+	}
+
+	pod::Vector3f direction = { 0, 1, 0 };
+	float spread = 180.0f;
+	pod::Vector2f speed = { 0, 0 }, lifetime = { 1.0e6f, 1.0e6f };
+	if ( !fixed ) {
+		const pod::Vector3f low = axes( l.velMin ), high = axes( l.velMax );
+		const pod::Vector3f middle = ( low + high ) * 0.5f, half = absolute( high - low ) * 0.5f;
+		const float along = limen::vector::norm( middle ), across = limen::vector::norm( half );
+		if ( along > 1.0e-4f ) { direction = middle / along; spread = std::min( 180.0f, (float) ( std::atan2( across, along ) * 180.0 / M_PI ) ); speed = { std::max( 0.0f, along - across ), along + across }; }
+		else speed = { 0.0f, across };
+		lifetime = { std::max( l.timeMin, 0.001f ), std::max( std::max( l.timeMin, l.timeMax ), 0.001f ) };
+	}
+	const bool continuous = g.animation == 1;
+	const float rate = continuous ? (float) count / std::max( ( lifetime.x + lifetime.y ) * 0.5f, 0.001f ) : 0.0f;
+
+	// its look: pixels a fleck (the game's are a screen pixel), else as big as it says; a palette colour, fading out where it fades or is a haze
+	int32_t fade = 0;
+	std::memcpy( &fade, g.tail + 4, sizeof( fade ) ); // (fade_time, a fix, after modelnum)
+	const float alpha = g.color[3] > 0 ? g.color[3] / 255.0f : 1.0f;
+	const bool bitmap = g.render == 5 && g.bitmap[0];
+	const float size = g.render <= 1 ? 0.025f : std::max( g.size * u, 0.005f );
+	pod::Vector4f start = bitmap ? pod::Vector4f{ 1, 1, 1, alpha } : impl::paletteColor( g.color[0], alpha );
+	pod::Vector4f end = ( g.render == 1 || g.render == 3 ) && g.color[1] ? impl::paletteColor( g.color[1], alpha ) : start;
+	if ( fade > 0 || ( g.render == 4 && alpha < 1.0f ) ) end.w = 0.0f;
+
+	b.set( "particles.emitting", active );
+	b.set( "particles.burst", ( fixed || !continuous || preLaunched ) ? count : 0u );
+	b.set( "particles.rate", rate );
+	b.set( "particles.cap", count );
+	b.set( "particles.lifetime", lifetime );
+	b.set( "particles.shape", shape );
+	b.set( "particles.extents", extents );
+	b.set( "particles.surface", surface );
+	b.set( "particles.direction", direction );
+	b.set( "particles.spread", spread );
+	b.set( "particles.speed", speed );
+	b.set( "particles.gravity", g.motion == 2 ? pod::Vector3f{} : axes( g.gravity ) ); // (falling with its group's gravity: its group's, not its own)
+	b.set( "particles.size", pod::Vector2f{ size, size } );
+	b.set( "particles.colorStart", start );
+	b.set( "particles.colorEnd", end );
+	b.set( "particles.local", g.motion != 3 );
+	b.set( "particles.seed", (uint32_t) id );
+	b.set( "particles.image", bitmap ? "OBJ://" + limen::string::lowercase( limen::stl::string( g.bitmap, strnlen( g.bitmap, sizeof( g.bitmap ) ) ) ) + ".pcx#frames" : limen::stl::string( "effect://disk" ) );
+	b.set( "particles.blend", limen::stl::string( bitmap ? "additive" : "alpha" ) );
+	b.behavior( "ParticleEmitterBehavior" );
 }

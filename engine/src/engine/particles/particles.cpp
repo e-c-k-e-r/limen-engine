@@ -81,6 +81,9 @@ void limen::ParticleEmitterBehavior::initialize( limen::Object& self ) {
 	limen::io::declare( self, limen::io::Input{ "Start", Kind::NONE, "sends them out (its burst at once)", []( limen::Entity& e, const limen::io::Message& ) { ::eachPart( e, []( State& m ) { m.emitting = true; m.run.emitted = 0.0f; m.run.bursts += m.burst; } ); } } );
 	limen::io::declare( self, limen::io::Input{ "Stop", Kind::NONE, "sends out no more (those out live on)", []( limen::Entity& e, const limen::io::Message& ) { ::eachPart( e, []( State& m ) { m.emitting = false; } ); } } );
 	limen::io::declare( self, limen::io::Input{ "Toggle", Kind::NONE, "as it is not", []( limen::Entity& e, const limen::io::Message& ) { const bool on = !e.getComponent<State>().emitting; ::eachPart( e, [on]( State& m ) { m.emitting = on; } ); } } );
+	// (Dark's: a particle group TurnOn sends launching, TurnOff not)
+	limen::io::declare( self, limen::io::Input{ "TurnOn", Kind::NONE, "as Start", []( limen::Entity& e, const limen::io::Message& ) { ::eachPart( e, []( State& m ) { m.emitting = true; m.run.emitted = 0.0f; m.run.bursts += m.burst; } ); } } );
+	limen::io::declare( self, limen::io::Input{ "TurnOff", Kind::NONE, "as Stop", []( limen::Entity& e, const limen::io::Message& ) { ::eachPart( e, []( State& m ) { m.emitting = false; } ); } } );
 	limen::io::declare( self, limen::io::Input{ "Burst", Kind::INT, "sends out as many at once", []( limen::Entity& e, const limen::io::Message& msg ) {
 		e.getComponent<State>().run.bursts += (uint32_t) std::max( 0.0, (double) msg.parameter.number );
 	} } );

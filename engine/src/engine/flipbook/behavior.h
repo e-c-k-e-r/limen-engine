@@ -27,6 +27,7 @@ namespace limen {
 			bool reverse = false; // toward the first
 			int32_t frame = 0; // where it starts
 			Signals signals = Signals::NONE; // what TurnOn and TurnOff do: step forward and back, or the other way round
+			bool use = false; // a use of it shows its next, round to its first after its last (System Shock 2's PictureSwap: a picture frame's)
 
 			// runtime state, not properties
 			struct {

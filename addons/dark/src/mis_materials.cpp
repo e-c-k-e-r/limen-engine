@@ -1,5 +1,6 @@
 #if LIMEN_USE_LGS
 #include "mis_internal.h"
+#include <limen/engine/sound/sound.h>
 #include <limen/utils/string/ext.h>
 #include <cstdlib>
 
@@ -185,6 +186,17 @@ namespace impl {
 					resources.textures[imageName].index = model.images.size();
 					model.images.emplace_back( imageName );
 					model.textures.emplace_back( imageName );
+				}
+			}
+			// what it sounds stepped on: its texture object's Material Tags (Material Metal), the footsteps of that (processSchema)
+			if ( !colour && imageName.find( '/' ) != limen::stl::string::npos ) {
+				limen::stl::string where, family;
+				if ( findTexture( ctx.fileDatabase, ctx.families, matName, where, family ) && !family.empty() ) {
+					const auto stem = imageName.substr( imageName.find_last_of( '/' ) + 1 );
+					limen::stl::string tags;
+					if ( const int32_t object = textureObject( ctx, "t_fam/" + family + "/" + stem ); object && ctx.findInheritedProperty( object, ctx.properties.materialTag, tags ) ) {
+						for ( const auto& [ key, value ] : limen::sound::tagsOf( tags ) ) if ( key == "material" && !value.empty() ) { limen::graph::ofHolder<limen::sound::Surfaces>( import ).byMaterial[matName] = value; break; }
+					}
 				}
 			}
 			material.colorBase = { 1.0f, 1.0f, 1.0f, 1.0f };

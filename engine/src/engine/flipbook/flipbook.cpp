@@ -143,6 +143,13 @@ void limen::FlipbookBehavior::initialize( limen::Object& self ) {
 		in( "TurnOn", forward ? "as Forward" : "as Reverse", [=]( limen::Entity& e, const limen::io::Message& ) { go( e.as<limen::Object>(), forward ); } );
 		in( "TurnOff", forward ? "as Reverse" : "as Forward", [=]( limen::Entity& e, const limen::io::Message& ) { go( e.as<limen::Object>(), !forward ); } );
 	}
+	// a use of it: its next shown, round from its last (taken only where it says: Use is otherwise its user's)
+	if ( m.use ) in( "Use", "its next shown, its first after its last", [=]( limen::Entity& e, const limen::io::Message& ) {
+		auto& m = meta( e );
+		if ( m.models.empty() ) return;
+		m.run.frame = ( std::clamp<int32_t>( m.run.frame, 0, ::lastOf( m ) ) + 1 ) % (int32_t) m.models.size();
+		::show( e.as<limen::Object>(), m );
+	} );
 	limen::io::declare( self, limen::io::Output{ "OnEnd", Kind::NONE, "it stopped at an end" } );
 	::begin( self, m );
 }
@@ -161,6 +168,7 @@ const limen::property::Table& limen::FlipbookBehavior::State::properties() {
 		LIMEN_PROPERTY( on, "flipbook.on", "stepping" ).effects( RUN ),
 		LIMEN_PROPERTY( reverse, "flipbook.reverse", "toward the first" ).effects( RUN ),
 		LIMEN_PROPERTY( frame, "flipbook.frame", "where it starts (set: drawn now)" ).min( 0 ).effects( FRAME ),
+		LIMEN_PROPERTY( use, "flipbook.use", "a use of it shows its next, round from its last" ),
 		LIMEN_PROPERTY( signals, "flipbook.signals", "what TurnOn and TurnOff do: none, forward (on steps forward, off back), or inverted" ).named( { { "none", 0 }, { "forward", 1 }, { "inverted", 2 } } ),
 	} );
 	return table;

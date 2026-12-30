@@ -317,6 +317,26 @@ namespace impl {
 	void processSchema( limen::graph::ImportContext& import, impl::DarkContext& ctx ) {
 		const auto schemas = impl::soundSchemas( ctx );
 		if ( !schemas.empty() ) limen::graph::builderOf( import ).set( "sound.schemas", schemas );
+		// the player's footsteps by what it walks on (a texture's Material Tags: Event Footstep, CreatureType Player, Material Metal), each of the
+		// materials a schema says; "default" the footstep of none, for a floor whose texture says none
+		limen::sound::SurfaceSounds surfaces;
+		const auto step = []( const limen::sound::Schema& schema ) { limen::sound::SurfaceSound sound; for ( const auto& wave : schema.waves ) sound.waves.emplace_back( wave ); sound.volume = { schema.volume, schema.volume }; return sound; };
+		for ( const auto& schema : schemas ) {
+			const limen::stl::string* event = nullptr; const limen::stl::string* who = nullptr; const limen::stl::string* material = nullptr; bool other = false;
+			for ( const auto& [ key, value ] : schema.tags ) {
+				if ( key == "event" ) event = &value; else if ( key == "creaturetype" ) who = &value; else if ( key == "material" ) material = &value; else other = true; // (landing, a second material)
+			}
+			if ( !event || *event != "footstep" || !who || who->find( "player" ) == limen::stl::string::npos || !material || other || schema.waves.empty() ) continue;
+			for ( const auto& one : limen::string::split( *material, "|" ) ) {
+				const auto name = limen::string::trim( one );
+				if ( name.empty() || surfaces.count( name ) ) continue;
+				surfaces[name]["stepleft"] = surfaces[name]["stepright"] = step( schema );
+			}
+		}
+		if ( const auto* plain = limen::sound::schemaTagged( schemas, "Event Footstep, CreatureType Player" ); plain && !plain->waves.empty() ) surfaces["default"]["stepleft"] = surfaces["default"]["stepright"] = step( *plain );
+		else if ( surfaces.count( "metal" ) ) surfaces["default"] = surfaces["metal"]; // (the station's floors are mostly metal)
+		if ( !surfaces.empty() ) limen::graph::builderOf( import ).set( "sound.surfaces", surfaces );
+		LIMEN_MSG_DEBUG_IN(Asset, "Footsteps: {} surfaces", surfaces.size());
 		LIMEN_MSG_DEBUG_IN(Asset, "Processed schema: {}", schemas.size());
 	}
 }

@@ -77,6 +77,7 @@ namespace {
 		// one item), and a recharging station, which recharges all powered weapons
 		HEAL = 1u << 23, HEAL_FULL = 1u << 24, BATTERY = 1u << 25, RECHARGER = 1u << 26,
 		APPARITION = 1u << 27, // a ghost: unseen until its scene fades it in (ApparBegin), out at its end (ApparEnd)
+		PICTURE = 1u << 28, // a picture frame: a frob shows its next picture (its TweqModels'), round
 	};
 	// dark's scripts, case-insensitive; unlisted ones have no role
 	struct Script { const char* name; uint32_t roles; };
@@ -98,6 +99,7 @@ namespace {
 		{ "trapmessage", MESSAGE | TAKES_USE },
 		{ "medpatchscript", HEAL }, { "medkitscript", HEAL_FULL }, { "battery", BATTERY }, { "energystation", RECHARGER | TAKES_USE },
 		{ "apparition", APPARITION },
+		{ "pictureswap", PICTURE | TAKES_USE },
 		// an egg opens (its model tweq) as it is turned on, its tripwire's: what it lets out, its own (LauncherBehavior)
 		{ "grubegg", TWEQ_TRAP }, { "swarmeregg", TWEQ_TRAP }, { "gooegg", TWEQ_TRAP },
 	};
@@ -344,8 +346,8 @@ bool ext::lgs::describeClass( limen::description::Builder& builder, const DarkOb
 		builder.set( "health.health", dark.vitals->health );
 		if ( dark.blood.w > 0.0f ) builder.set( "health.blood", dark.blood );
 		if ( !dark.vitals->takes.empty() ) builder.set( "health.takes", dark.vitals->takes );
-		// a creature's death: its motion, in no one's way as it falls, then a corpse where it lies (pushed, carried, shot, searched)
-		if ( !dark.vitals->death.empty() ) builder.set( "health.death.animation", dark.vitals->death ).set( "health.death.solid", false ).set( "health.death.corpse", true );
+		// a creature's death: its motion, then its body still where it fell, in no one's way (searched when it holds things: System Shock 2's)
+		if ( !dark.vitals->death.empty() ) builder.set( "health.death.animation", dark.vitals->death ).set( "health.death.solid", false );
 		// one that leaves something as it dies (a robot its explosion, a turret its wreck) is gone, what it leaves where it was; blows do not break it;
 		// as is a thing that breaks (a window), leaving nothing
 		if ( !dark.vitals->corpses.empty() || dark.vitals->breaks ) {
@@ -595,7 +597,8 @@ bool ext::lgs::describeClass( limen::description::Builder& builder, const DarkOb
 	const auto& own = dark.sound;
 	if ( runs( LIGHT ) && !::isSet( builder, "lightControl.lights" ) ) {
 		builder.set( "lightControl.lights", "children" );
-		builder.set( "lightControl.layer", dark.id );
+		builder.set( "lightControl.layer", dark.lightLayer >= 0 ? dark.lightLayer : dark.id ); // (the world's cells name an animated light by its index)
+		if ( dark.lightLayer >= 0 ) builder.set( "lightControl.on", dark.lightOn );
 		builder.set( "lightControl.use", frobScript );
 		builder.set( "lightControl.sound", ::tagged( tags, "Event Activate" ) );
 		builder.behavior( "LightControlBehavior" );
@@ -664,6 +667,7 @@ bool ext::lgs::describeClass( limen::description::Builder& builder, const DarkOb
 		builder.set( "flipbook.reverse", models.reverse );
 		builder.set( "flipbook.frame", std::max<int32_t>( 0, models.frame ) );
 		if ( runs( TWEQ_TRAP ) ) builder.set( "flipbook.signals", ( models.misc & 128 ) ? "inverted" : "forward" );
+		if ( runs( PICTURE ) ) builder.set( "flipbook.use", true );
 		builder.behavior( "FlipbookBehavior" );
 		wrote = true;
 	}

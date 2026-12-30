@@ -321,6 +321,22 @@ namespace impl {
 	};
 	static_assert( sizeof( PropertyParticleGroup ) == 324, "ParticleGroup is 324 bytes in the files" );
 	static_assert( offsetof( PropertyParticleGroup, size ) == 164 && offsetof( PropertyParticleGroup, bitmap ) == 256 && offsetof( PropertyParticleGroup, fixedScale ) == 148, "ParticleGroup's fields where the game wrote them" );
+	// P$AnimLight (litprops.h sAnimLightProp): an animated light; the world's cells name it by its light_data_index (animlgt.c AnimLightSetCellList),
+	// its mode (animlgte.h: 3 minimum, off; 4 maximum, on; 5 extinguished) and brightness its state as the mission was saved
+	struct PropertyAnimLight {
+		float brightness; pod::Vector3f offset;
+		int32_t refresh; uint16_t firstLightToCell, numCellsReached; int16_t lightDataIndex, mode; int32_t timeRising, timeFalling;
+		float minBrightness, maxBrightness, current; int32_t rising, countdown, inactive;
+		float radius; int32_t notifyScript, quad; float innerRadius;
+	};
+	static_assert( sizeof( PropertyAnimLight ) == 76, "AnimLight is 76 bytes in the files" );
+	// PGLaunchInfo (parttype.h ParticleLaunchInfo): where a launched particle starts (0 a box, 1 a sphere's shell between two radii, 2 a cylinder),
+	// how fast, how long it lives; in its object's axes unless unrotated
+	struct PropertyParticleLaunch {
+		int32_t type; pod::Vector3f locMin, locMax, velMin, velMax; float radiusMin, radiusMax, timeMin, timeMax; int32_t velUnrotated, locUnrotated;
+		uint8_t fixed[140 - 76];
+	};
+	static_assert( sizeof( PropertyParticleLaunch ) == 140, "PGLaunchInfo is 140 bytes in the files" );
 	// FrameAniConfig: a bitmap animation's frames a second
 	struct PropertyFrameAnimation { float fps; uint8_t clamp, bounce, kill, pad; };
 	static_assert( sizeof( PropertyFrameAnimation ) == 8, "FrameAniConfig is 8 bytes in the files" );
@@ -401,6 +417,13 @@ namespace impl {
 	struct PropertyPhysState {
 		pod::Vector3f location;
 		pod::Vector3f facing;
+		pod::Vector3f velocity;
+		pod::Vector3f rot_velocity;
+	};
+	// P$PhysContr (phprops.h cPhysControlProp): what physics controls of it; kCPT_Location (8) holds it where it is
+	struct PropertyPhysControl {
+		uint32_t types;
+		pod::Vector3f axis_velocity;
 		pod::Vector3f velocity;
 		pod::Vector3f rot_velocity;
 	};
@@ -681,11 +704,15 @@ namespace impl {
 			limen::stl::unordered_map<int32_t, PropertyTweqEmit> tweqEmit; // P$CfgTweqEm: what it sends out (a Delayed Explosion its DebrisExp, a turret's wreck its top)
 			limen::stl::unordered_map<int32_t, PropertyTweqScale> tweqScale; // P$CfgTweqSc: how it grows (an explosion's sprite: twice)
 			limen::stl::unordered_map<int32_t, PropertyParticleGroup> particleGroup; // P$ParticleG: the particles it is (not inherited)
+			limen::stl::unordered_map<int32_t, PropertyAnimLight> animLight; // P$AnimLight: its lightmap layer and state
+			limen::stl::unordered_map<int32_t, limen::stl::string> materialTag; // P$Material  (Material Tags): what it sounds as (a texture object's: Material Metal)
+			limen::stl::unordered_map<int32_t, PropertyParticleLaunch> particleLaunch; // P$PGLaunchI: how its particles are launched (not inherited)
 			limen::stl::unordered_map<int32_t, PropertyFrameAnimation> frameAnimation; // P$FrameAniC: a bitmap animation's rate
 			limen::stl::unordered_map<int32_t, PropertyPhysType> physType;
 			limen::stl::unordered_map<int32_t, PropertyPhysAttr> physAttr;
 			limen::stl::unordered_map<int32_t, PropertyPhysDims> physDims;
 			limen::stl::unordered_map<int32_t, PropertyPhysState> physState;
+			limen::stl::unordered_map<int32_t, PropertyPhysControl> physControl;
 			limen::stl::unordered_map<int32_t, PropertyAmbient> ambient;
 			limen::stl::unordered_map<int32_t, PropertySchPlayParams> schPlayParams;
 			limen::stl::unordered_map<int32_t, PropertySchLoopParams> schLoopParams;
@@ -861,6 +888,10 @@ namespace impl {
 	void loadObjects( limen::graph::ImportContext& import, impl::DarkContext& ctx );
 	// a weapon's or ammo's (System Shock 2's guns, melee weapons and clips) into its object (mis_weapons.cpp)
 	void bindWeapon( impl::DarkContext& ctx, int32_t objectID, ext::lgs::DarkObject& object );
+	// a colour of the game's palette (SHOCKPAL, by index), white without it (mis_weapons.cpp)
+	pod::Vector4f paletteColor( uint8_t index, float alpha );
+	// a placed object the game draws as particles (fx_particle): its ParticleGroup and PGLaunchInfo as the engine's emitter (mis_weapons.cpp)
+	void bindParticles( impl::DarkContext& ctx, int32_t id, limen::description::Builder& builder );
 	// a guard's (a camera's, a turret's) settings from its AI's properties, its model's joints (`skeleton`, jointed) and nodes (named after `node`)
 	void bindGuard( impl::DarkContext& ctx, int32_t objectID, ext::lgs::DarkObject& object, const ext::lgs::Skeleton& skeleton, const limen::stl::string& node, const limen::stl::string& model );
 	// a walker's AI settings (its senses as a guard's, how near it fights, its swing and its shot); its clips and speeds are its creature's (mis_objects.cpp)
