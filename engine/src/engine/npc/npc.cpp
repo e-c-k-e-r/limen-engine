@@ -79,9 +79,9 @@ limen::npc::Relation limen::npc::regard( limen::Object& self, limen::Object& oth
 			auto* io = limen::io::stateOf( self );
 			for ( const auto& r : relations ) {
 				if ( r.who.empty() ) continue;
-				// (one that holds while a quest bit is set, or until it is hurt by them)
+				// (one that holds while a quest bit is set, or until they provoke it)
 				if ( !r.quest.empty() && ( !io || limen::io::quest( *io, r.quest ) == 0 ) ) continue;
-				if ( r.provoked >= 0.0f && m.run.hurtBy == other.uid() && m.run.hurt >= 0.0 && limen::time::simulation::current - m.run.hurt <= r.provoked ) continue;
+				if ( r.provoked >= 0.0f && m.run.provokedBy == other.uid() && m.run.provoked >= 0.0 && limen::time::simulation::current - m.run.provoked <= r.provoked ) continue;
 				if ( r.who == name || r.who == id ) byName = &r;
 				else if ( isPlayer && ( r.who == "!player" || r.who == "player" ) ) byPlayer = &r;
 				else if ( ( !theirs.empty() && r.who == theirs ) || ( !kind.empty() && r.who == kind ) ) byFaction = &r;

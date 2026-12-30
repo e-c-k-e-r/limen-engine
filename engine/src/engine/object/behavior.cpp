@@ -217,6 +217,7 @@ void limen::ObjectBehavior::configure( pod::PhysicsBody& body, const limen::Obje
 	material.restitution = physics.restitution;
 	material.frictionCombine = (pod::CombineMode) physics.frictionCombine;
 	material.restitutionCombine = (pod::CombineMode) physics.restitutionCombine;
+	for ( auto* each = &body; each; each = each->next ) each->seeThrough = physics.seeThrough;
 	body.linearDamping = physics.linearDamping;
 	body.angularDamping = physics.angularDamping;
 	if ( !physics.inertia ) body.inverseInertiaTensor = { 0.0f, 0.0f, 0.0f };
@@ -393,6 +394,7 @@ const limen::property::Table& limen::ObjectBehavior::State::properties() {
 		LIMEN_PROPERTY( physics.asleep, "physics.asleep", "starts asleep where it is put, until something that moves wakes it (a painting on a wall)" ).effects( BODY ),
 		LIMEN_PROPERTY( physics.still, "physics.still", "held where it is with its mass until let move (EnableMotion)" ).effects( STILL ),
 		LIMEN_PROPERTY( physics.collides, "physics.collides", "it meets what it meets; off: nothing (DisableCollision)" ).effects( COLLIDES ),
+		LIMEN_PROPERTY( physics.seeThrough, "physics.see through", "NPCs see what is behind it (glass)" ).effects( BODY ),
 		LIMEN_PROPERTY( physics.friction, "physics.friction", "static friction (player: floor slowdown)" ).min( 0 ).effects( BODY ),
 		LIMEN_PROPERTY( physics.dynamicFriction, "physics.dynamicFriction", "sliding friction" ).min( 0 ).effects( BODY ),
 		LIMEN_PROPERTY( physics.rollingFriction, "physics.rollingFriction", "rolling friction" ).min( 0 ).effects( BODY ),

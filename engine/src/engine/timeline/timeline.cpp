@@ -61,9 +61,11 @@ namespace {
 			return;
 		}
 		auto* to = ::named( self, event.what );
-		// (a look: its aim at it, its head and body turned as far as they turn)
+		// (a look: its head turned toward it as long as the look lasts, where it has a head to turn; else its aim)
 		if ( event.kind == limen::timeline::Event::LOOK ) {
-			if ( to && one.hasComponent<limen::NpcBehavior::State>() && to->hasComponent<pod::Transform<>>() ) limen::npc::aim( one, limen::npc::Aim::AT, limen::npc::eyeOf( to->as<limen::Object>() ) );
+			if ( !to || !one.hasComponent<limen::NpcBehavior::State>() || !to->hasComponent<pod::Transform<>>() ) return;
+			if ( !one.getComponent<limen::NpcBehavior::State>().look.node.empty() ) limen::npc::look( one, to->uid(), std::max( 1.0f, event.end - event.start ) );
+			else limen::npc::aim( one, limen::npc::Aim::AT, limen::npc::eyeOf( to->as<limen::Object>() ) );
 			return;
 		}
 		if ( !to || !one.hasComponent<limen::PerformBehavior::State>() ) return;

@@ -13,6 +13,7 @@
 #include <limen/engine/property/entity.h>
 #include <limen/engine/sound/sound.h>
 #include <limen/engine/effect/effect.h>
+#include <limen/engine/damage/damage.h>
 #include <limen/utils/math/physics.h>
 #include <limen/utils/math/transform.h>
 #include <limen/utils/math/matrix.h>
@@ -122,16 +123,17 @@ namespace {
 		}
 		return 0;
 	}
-	// what hides one from an NPC's sight: the world and what moves, not another NPC nor the player (Source's MASK_BLOCKLOS; its fire holds for an
-	// ally in the way, limen::npc::allyInTheWay)
+	// what hides one from an NPC's sight: the world and what moves, not another NPC nor the player, nor what it sees through (glass) (Source's
+	// MASK_BLOCKLOS; its fire holds for an ally in the way, limen::npc::allyInTheWay)
 	constexpr uint32_t SIGHT = pod::Collider::CATEGORY_STATIC | pod::Collider::CATEGORY_DYNAMIC;
+	bool hides( const pod::PhysicsBody& body ) { return !body.seeThrough; }
 	// nothing that blocks sight between its eye and `point` but the one it looks for
 	bool clear( limen::Object& self, limen::Object& other, const pod::Vector3f& eye, const pod::Vector3f& point ) {
 		const auto to = point - eye;
 		const float distance = limen::vector::norm( to );
 		if ( distance < 1.0e-3f ) return true;
 		const auto* mine = self.hasComponent<pod::PhysicsBody>() ? &self.getComponent<pod::PhysicsBody>() : nullptr;
-		const auto hit = limen::physics::rayCast( pod::Ray{ eye, to / distance }, limen::physics::getWorld(), mine && mine->world ? mine : nullptr, distance, ::SIGHT );
+		const auto hit = limen::physics::rayCast( pod::Ray{ eye, to / distance }, limen::physics::getWorld(), mine && mine->world ? mine : nullptr, distance, ::SIGHT, &::hides );
 		return !hit.hit || hit.contact.penetration >= distance - 0.05f || ( hit.body && hit.body->object == &other );
 	}
 	// seen through an open portal: its image's place on this side (where to aim), when a way from its eye through the portal reaches it
@@ -287,6 +289,37 @@ namespace {
 	pod::Vector3f facing( limen::Object& self, const State& m ) {
 		return limen::quaternion::rotate( ::worldOf( self ).orientation, limen::NpcBehavior::directionOf( m.run.turned ) );
 	}
+	// its head toward what it looks at, over where its aim is turned (back to it once the look is over), a step at a time
+	template<typename F> void lookAbout( limen::Object& self, State& m, float dt, F&& toward ) {
+		auto& l = m.run.looking;
+		if ( m.look.node.empty() || ( !l.target && l.turned.x == 0.0f && l.turned.y == 0.0f ) ) return;
+		auto* root = ::rootOf( self );
+		auto* animator = root ? limen::animator::of( *root ) : nullptr;
+		if ( !animator ) return;
+		if ( !l.found ) {
+			l.found = true;
+			const auto& model = limen::graph::modelOf( *root );
+			l.node = ::nodeNamed( self, m.look.node );
+			if ( l.node < 0 ) return;
+			const float restYaw = m.aim.rest.x / DEGREES;
+			limen::animator::add( model, *animator, l.node );
+			l.yawAxis = ::underParent( animator, model, l.node, { 0, 1, 0 } );
+			l.pitchAxis = ::underParent( animator, model, l.node, { std::cos( restYaw ), 0, -std::sin( restYaw ) } );
+		}
+		if ( l.node < 0 ) return;
+		pod::Vector2f goal = {};
+		auto* target = l.target && ::now() < l.until ? ::find( l.target ) : nullptr;
+		if ( target && target->hasComponent<pod::Transform<>>() ) {
+			goal = toward( npc::eyeOf( *target ) ) - m.run.turned;
+			while ( goal.x > 180.0f ) goal.x -= 360.0f;
+			while ( goal.x < -180.0f ) goal.x += 360.0f;
+			goal = { std::clamp( goal.x, -m.look.limits.x, m.look.limits.x ), std::clamp( goal.y, -m.look.limits.y, m.look.limits.y ) };
+		} else l.target = 0;
+		const float most = m.look.speed * dt;
+		const auto step = [&]( float from, float to ) { return from < to ? std::min( to, from + most ) : std::max( to, from - most ); };
+		l.turned = { step( l.turned.x, goal.x ), step( l.turned.y, goal.y ) };
+		animator->turns[l.node] = limen::quaternion::multiply( limen::quaternion::axisAngle( l.yawAxis, l.turned.x / DEGREES ), limen::quaternion::axisAngle( l.pitchAxis, l.turned.y / DEGREES ) );
+	}
 	// where its aim goes now: its goal by what it aims at, then a step toward it
 	void turn( limen::Object& self, State& m, float dt ) {
 		const double at = ::now();
@@ -318,10 +351,11 @@ namespace {
 		// (from where it is turned, the shorter way)
 		while ( m.run.goal.x - m.run.turned.x > 180.0f ) m.run.turned.x += 360.0f;
 		while ( m.run.goal.x - m.run.turned.x < -180.0f ) m.run.turned.x -= 360.0f;
+		// (a share of the way left a second, `follow`, no faster than `speed`: Source's floor turret closes two thirds of the way a twentieth of a
+		// second, at most 240 degrees a second; either alone, or neither: at once)
 		const auto step = [&]( float from, float to ) {
-			if ( a.follow > 0.0f ) return from + ( to - from ) * std::min( 1.0f, a.follow * dt );
-			if ( a.speed <= 0.0f ) return to;
-			const float most = a.speed * dt;
+			float most = a.speed > 0.0f ? a.speed * dt : std::fabs( to - from );
+			if ( a.follow > 0.0f ) most = std::min( most, std::fabs( to - from ) * std::min( 1.0f, a.follow * dt ) );
 			return from < to ? std::min( to, from + most ) : std::max( to, from - most );
 		};
 		m.run.turned = { step( m.run.turned.x, m.run.goal.x ), step( m.run.turned.y, m.run.goal.y ) };
@@ -332,6 +366,7 @@ namespace {
 			if ( !a.parameters.yaw.empty() ) limen::animator::setParameter( *root, a.parameters.yaw, ( m.run.turned.x - a.rest.x ) * a.parameters.ways.x );
 			if ( !a.parameters.pitch.empty() ) limen::animator::setParameter( *root, a.parameters.pitch, ( m.run.turned.y - a.rest.y ) * a.parameters.ways.y );
 		}
+		::lookAbout( self, m, dt, toward );
 		if ( !::bones( self, m ) ) return;
 		auto* root = ::rootOf( self );
 		auto* animator = root ? limen::animator::of( *root ) : nullptr;
@@ -368,6 +403,20 @@ namespace {
 	}
 
 	// ---- its turn
+	// its glow where it is on it, while it is on and alive (held by its uid, moved with it each tick: a camera's lens turns)
+	void glow( limen::Object& self, State& m ) {
+		if ( m.glow.image.empty() || !m.on || m.run.dead ) {
+			if ( m.run.glowing ) { limen::effect::release( self.uid() ); m.run.glowing = false; }
+			return;
+		}
+		const auto at = limen::NpcBehavior::placeAt( self, m.glow.at.node.empty() ? m.eye : m.glow.at );
+		limen::effect::Sprite sprite;
+		sprite.image = m.glow.image; sprite.size = m.glow.size; sprite.texel = m.glow.texel; sprite.color = m.glow.color;
+		sprite.at = at - limen::transform::flatten( self.getComponent<pod::Transform<>>() ).position;
+		sprite.blend = limen::renderer::WorldSprite::ADDITIVE; sprite.glow = true;
+		limen::effect::hold( self.uid(), sprite );
+		m.run.glowing = true;
+	}
 	// its beam along its aim to what it meets, while it is on and alive (held by its uid: one a tick)
 	void beam( limen::Object& self, State& m ) {
 		if ( m.beam.image.empty() || !m.on || m.run.dead ) {
@@ -554,6 +603,13 @@ limen::Object* limen::npc::animatorOf( limen::Object& self ) {
 	limen::Object* root = nullptr;
 	return limen::graph::nodeOf( self, &root ) && root ? root : nullptr;
 }
+void limen::npc::look( limen::Object& self, size_t target, float seconds ) {
+	if ( !self.hasComponent<State>() ) return;
+	auto& l = this->getComponent<State>().run.looking;
+	l.target = target;
+	l.until = ::now() + std::max( 0.0f, seconds );
+	self.wake();
+}
 bool limen::npc::gesture( limen::Object& self, const limen::stl::string& clip ) {
 	auto* root = limen::npc::animatorOf( self );
 	const auto name = limen::npc::clipFor( self, clip );
@@ -729,8 +785,8 @@ void limen::NpcBehavior::sense( limen::Object& self, size_t uid, uint8_t level, 
 void limen::NpcBehavior::hurt( limen::Object& self, float amount, size_t attacker ) {
 	auto& m = this->getComponent<State>();
 	if ( m.run.dead || amount <= 0.0f ) return;
-	m.run.hurt = ::now();
-	m.run.hurtBy = attacker;
+	m.run.hurt = m.run.provoked = ::now();
+	m.run.hurtBy = m.run.provokedBy = attacker;
 	limen::npc::line( self, "hurt" );
 	auto* by = ::find( attacker );
 	if ( m.memory.hurts && by && by != &self && by->hasComponent<limen::ActorBehavior::State>() ) {
@@ -738,6 +794,19 @@ void limen::NpcBehavior::hurt( limen::Object& self, float amount, size_t attacke
 		sense( self, attacker, 3, at, false );
 		// (one that hurt it is known first hand: it may be its enemy)
 		if ( auto* k = ::knownOf( m, attacker ) ) if ( k->seen < 0.0 ) { k->seen = ::now(); k->aim = at; }
+		// (and to its allies that see it hurt, within its reach: provoked as it is, where the one that did it is known to them)
+		if ( m.memory.shared > 0.0f ) {
+			const auto centre = npc::centreOf( self );
+			for ( auto* other : npc::actors() ) {
+				if ( !other || other == &self || other == by || !other->hasComponent<State>() || !npc::noticeable( *other ) ) continue;
+				auto& o = other->getComponent<State>();
+				if ( !o.on || !o.memory.hurts || npc::regard( *other, self ).disposition != npc::LIKE || limen::vector::norm( npc::centreOf( *other ) - centre ) > m.memory.shared ) continue;
+				if ( !::clear( *other, self, npc::eyeOf( *other ), centre ) ) continue;
+				o.run.provoked = ::now(); o.run.provokedBy = attacker;
+				sense( *other, attacker, 2, at, false );
+				other->wake();
+			}
+		}
 	}
 	self.wake();
 }
@@ -791,6 +860,7 @@ void limen::NpcBehavior::tick( limen::Object& self ) {
 		// (its behaviours' own a last time; its beam put out)
 		for ( const auto& bidder : m.run.bidders ) if ( bidder.tick ) bidder.tick( self );
 		::beam( self, m );
+		::glow( self, m );
 		this->sleepAt( limen::scene::SLEEP_NPC, token );
 		return;
 	}
@@ -810,24 +880,41 @@ void limen::NpcBehavior::tick( limen::Object& self ) {
 		::decide( self, m );
 		::work( self, m );
 	}
+	// its skin for how alert it is, as that changes (once its model is in to take it)
+	if ( !m.skins.empty() && m.run.dressed != (int32_t) m.run.alert && self.hasComponent<limen::AnimatedBehavior::State>() ) {
+		const int32_t skin = m.skins[std::min<size_t>( m.run.alert, m.skins.size() - 1 )];
+		if ( skin < 0 || limen::AnimatedBehavior::setSkin( self, skin ) ) m.run.dressed = (int32_t) m.run.alert;
+	}
 	// its going, its aim each frame it turns; its behaviours' own each tick; its trigger as its aim allows
 	limen::NpcBehavior::locomote( self, dt );
 	::turn( self, m, dt );
 	for ( const auto& bidder : m.run.bidders ) if ( bidder.tick ) bidder.tick( self );
 	::beam( self, m );
+	::glow( self, m );
 	if ( auto* weapon = ::weaponOf( self ) ) limen::weapon::trigger( *weapon, 0, m.run.trigger && ( !m.run.aimedOnly || ( m.run.enemy && ::inCone( self, m ) && !( m.aim.spares && npc::allyInTheWay( self ) ) ) ) );
 	const bool turning = std::fabs( m.run.turned.x - m.run.goal.x ) > 0.01f || std::fabs( m.run.turned.y - m.run.goal.y ) > 0.01f || m.run.aiming == npc::Aim::SWEEP || m.run.aiming == npc::Aim::WILD || m.run.aiming == npc::Aim::ENEMY;
 	const double next = m.run.thought + ( m.run.alert > 0 || m.run.enemy || !m.run.bidder.empty() ? m.think : m.idle );
 	// (each tick while it goes, or its body still moves of its own going)
 	const bool going = m.run.move.status == npc::Going::GOING || ( !m.run.move.playing.empty() && self.hasComponent<pod::PhysicsBody>() && limen::vector::norm( pod::Vector3f{ self.getComponent<pod::PhysicsBody>().velocity.x, 0.0f, self.getComponent<pod::PhysicsBody>().velocity.z } ) > 0.05f );
 	if ( going ) { this->stayAwake( limen::scene::SLEEP_NPC ); return; }
+	// (its beam seen moving: each frame while it turns, as Source's client draws a turret's laser from its turning bones)
+	if ( turning && m.run.beaming ) { this->stayAwake( limen::scene::SLEEP_NPC ); return; }
 	this->sleepUntil( limen::scene::SLEEP_NPC, token, turning || m.run.trigger ? std::min( next, at + AIMING ) : next );
 }
 static limen::init::Registration NpcBehaviorSleeper( []{ limen::scene::registerSleeper( &limen::NpcBehavior::tick, limen::scene::SLEEP_NPC ); } );
 // `npc`: each NPC, how alert it is, its enemy, what it does; `npc <name or uid>`: and what it knows
 static limen::init::Registration NpcCommands( []{
-	limen::console::registerCommand( "npc", "the NPCs: npc [name or uid]", []( const limen::stl::vector<limen::stl::string>& args ) -> limen::stl::string {
+	limen::console::registerCommand( "npc", "the NPCs: npc [name or uid] | npc hurt <name or uid> <amount> (by the player)", []( const limen::stl::vector<limen::stl::string>& args ) -> limen::stl::string {
 		limen::stl::string out;
+		// (one hurt by the player, as a shot of its would)
+		if ( args.size() >= 3 && args[0] == "hurt" ) {
+			for ( auto* actor : limen::npc::actors() ) if ( actor && ( actor->name() == args[1] || std::to_string( actor->uid() ) == args[1] ) ) {
+				const size_t player = limen::scene::scenes.empty() ? 0 : limen::scene::current().getPlayer().uid();
+				limen::damage::apply( *actor, (float) std::atof( args[2].c_str() ), limen::damage::BULLET, player, player );
+				return FMT_FORMAT( "{} hurt {}", actor->uid(), args[2] );
+			}
+			return "no such NPC";
+		}
 		const auto named = args.empty() ? limen::stl::string() : args[0];
 		for ( auto* actor : limen::npc::actors() ) {
 			if ( !actor || !actor->hasComponent<State>() ) continue;
@@ -847,7 +934,10 @@ static limen::init::Registration NpcCommands( []{
 			if ( animator ) out += FMT_FORMAT( "  animating {} at {:.2f}s{}, {} queued, {} joints, {} skins, {} players{}\n", animator->timed.empty() ? limen::stl::string( "nothing" ) : animator->timed, animator->time,
 				animator->loop ? " looped" : "", animator->sequence.size(), animator->joints.size(), animator->skinned.size(), animator->players.size(), animator->ragdolled ? ", ragdolled" : "" );
 			const auto muzzleAt = m.muzzles.empty() ? limen::NpcBehavior::eyeAt( self ) : ::placeOf( self, m.muzzles.front() ), eyeAt = limen::NpcBehavior::eyeAt( self );
-			out += FMT_FORMAT( "  eye ({:.2f}, {:.2f}, {:.2f}) muzzle ({:.2f}, {:.2f}, {:.2f})\n", eyeAt.x, eyeAt.y, eyeAt.z, muzzleAt.x, muzzleAt.y, muzzleAt.z );
+			const auto facing = limen::NpcBehavior::facingOf( self );
+			out += FMT_FORMAT( "  eye ({:.2f}, {:.2f}, {:.2f}) facing ({:.3f}, {:.3f}, {:.3f}) muzzle ({:.2f}, {:.2f}, {:.2f})", eyeAt.x, eyeAt.y, eyeAt.z, facing.x, facing.y, facing.z, muzzleAt.x, muzzleAt.y, muzzleAt.z );
+			if ( !m.beam.image.empty() ) { const auto from = limen::NpcBehavior::placeAt( self, m.beam.from ); out += FMT_FORMAT( " beam from ({:.2f}, {:.2f}, {:.2f})", from.x, from.y, from.z ); }
+			out += "\n";
 			{
 				static const char* const GOING[] = { "still", "going", "arrived", "no way", "stuck" };
 				const auto& go = m.run.move;
@@ -979,6 +1069,7 @@ const limen::property::Table& limen::NpcBehavior::State::properties() {
 		LIMEN_PROPERTY( memory.most, "npc.memory.most", "the most aware of one it becomes; 0 it heeds none" ),
 		LIMEN_PROPERTY( memory.engage, "npc.memory.engage", "how aware of one it is to make it its enemy" ),
 		LIMEN_PROPERTY( memory.hurts, "npc.memory.hurts", "what hurts it is known to it" ),
+		LIMEN_PROPERTY( memory.shared, "npc.memory.shared", "metres within which an ally that sees it hurt knows who did, provoked as it is" ).min( 0 ),
 		LIMEN_PROPERTY( relations, "npc.relations", "how it regards some, over the factions' table: { who, disposition, priority }" ),
 		LIMEN_PROPERTY( eye, "npc.eye", "where it sees from: { node, offset }; none its actor eye" ),
 		LIMEN_PROPERTY( muzzles, "npc.muzzles", "where its shots leave by, in turn: { node, offset }" ),
@@ -987,8 +1078,11 @@ const limen::property::Table& limen::NpcBehavior::State::properties() {
 		LIMEN_PROPERTY( aim.parameters.yaw, "npc.aim.parameters.yaw", "its animator's parameter set to its yaw off its rest, degrees" ),
 		LIMEN_PROPERTY( aim.parameters.pitch, "npc.aim.parameters.pitch", "and to its pitch" ),
 		LIMEN_PROPERTY( aim.parameters.ways, "npc.aim.parameters.ways", "each times this" ),
+		LIMEN_PROPERTY( look.node, "npc.look.node", "the node its head's look turns (a scene's look at one); none: it looks with its aim" ),
+		LIMEN_PROPERTY( look.limits, "npc.look.limits", "how far its head turns off its aim: yaw, pitch, degrees" ),
+		LIMEN_PROPERTY( look.speed, "npc.look.speed", "degrees a second its head turns" ).min( 0 ),
 		LIMEN_PROPERTY( aim.speed, "npc.aim.speed", "degrees a second its aim turns; 0 at once" ).min( 0 ),
-		LIMEN_PROPERTY( aim.follow, "npc.aim.follow", "else the share of the way left it turns each second" ).min( 0 ),
+		LIMEN_PROPERTY( aim.follow, "npc.aim.follow", "the share of the way left it turns each second, no faster than its speed; 0: its speed alone" ).min( 0 ),
 		LIMEN_PROPERTY( aim.yawLimits, "npc.aim.yaw limits", "its least and most yaw off its rest, degrees" ),
 		LIMEN_PROPERTY( aim.pitchLimits, "npc.aim.pitch limits", "its least and most pitch off its rest, degrees" ),
 		LIMEN_PROPERTY( aim.rest, "npc.aim.rest", "where it faces with its nodes unturned, degrees yaw and pitch off its forward" ),
@@ -1007,12 +1101,18 @@ const limen::property::Table& limen::NpcBehavior::State::properties() {
 		LIMEN_PROPERTY( silent, "npc.silent", "it says none of its lines" ),
 		LIMEN_PROPERTY( frozen, "npc.frozen", "held: it neither senses nor moves, its scenes still performed (a stasis field)" ),
 		LIMEN_PROPERTY( death.skin, "npc.death.skin", "its skin once dead; -1 none" ),
+		LIMEN_PROPERTY( skins, "npc.skins", "its skin at each of its alertness, 0 to 3; -1 as it is" ),
 		LIMEN_PROPERTY( death.sound, "npc.death.sound", "as it dies" ),
 		LIMEN_PROPERTY( beam.image, "npc.beam.image", "its beam's picture; none: no beam" ),
 		LIMEN_PROPERTY( beam.width, "npc.beam.width", "metres across" ).min( 0 ),
 		LIMEN_PROPERTY( beam.range, "npc.beam.range", "metres it reaches" ).min( 0 ),
 		LIMEN_PROPERTY( beam.color, "npc.beam.color", "its colour" ),
 		LIMEN_PROPERTY( beam.from, "npc.beam.from", "where on it it starts: { node, offset }" ),
+		LIMEN_PROPERTY( glow.image, "npc.glow.image", "a glow on it while it is on and alive, its picture; none: none" ).file(),
+		LIMEN_PROPERTY( glow.size, "npc.glow.size", "metres across; 0: its picture's width times its texel" ).min( 0 ),
+		LIMEN_PROPERTY( glow.texel, "npc.glow.texel", "metres a texel of its picture, where its size is 0" ).min( 0 ),
+		LIMEN_PROPERTY( glow.color, "npc.glow.color", "its colour" ),
+		LIMEN_PROPERTY( glow.at, "npc.glow.at", "where on it: { node, offset }; none: its eye" ),
 		LIMEN_PROPERTY( falls, "npc.falls", "Ragdoll lets it fall" ),
 		LIMEN_PROPERTY( move.walk, "npc.move.walk", "its walk, metres a second" ).min( 0 ),
 		LIMEN_PROPERTY( move.run, "npc.move.run", "its run, metres a second" ).min( 0 ),

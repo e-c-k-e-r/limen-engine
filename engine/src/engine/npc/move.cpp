@@ -1,4 +1,5 @@
 #include <limen/engine/npc/behavior.h>
+#include <limen/engine/object/behavior.h>
 #include <limen/engine/animation/animator.h>
 #include <limen/engine/motor/motor.h>
 #include <limen/utils/math/physics.h>
@@ -39,13 +40,20 @@ namespace {
 			// (a body kept its width and a little off the corners it goes by: a game's own cells, Dark's, reach the walls)
 			const auto* body = m.move.motor == "path" ? nullptr : ::simulated( self );
 			// (a flyer's way is the floor's under it; where the floor goes nowhere near, it flies straight there: over a chasm)
-			const bool way = limen::NavBehavior::route( ::placeOf( self ) - pod::Vector3f{ 0, m.move.above + m.move.feet, 0 }, go.goal, path, body ? impl::radiusOf( *body ) + 0.05f : 0.0f ) && !path.steps.empty();
+			const bool way = limen::NavBehavior::route( ::placeOf( self ) - pod::Vector3f{ 0, m.move.above + m.move.feet, 0 }, go.goal, path, body ? impl::radiusOf( *body ) + 0.05f : 0.0f, body ) && !path.steps.empty();
 			// (as near as the navigation goes: near enough where it ends within a step of the goal)
 			const bool near = way && ( path.complete || ::across( path.steps.back().at - go.goal ) <= go.within + m.move.arrive );
-			if ( !near && m.move.above <= 0.0f ) return false;
+			if ( !near && m.move.above <= 0.0f ) {
+				LIMEN_MSG_DEBUG_IN( Scene, "npc {}: no way from {} {} {} to {} {} {} ({})", self.uid(), ::placeOf( self ).x, ::placeOf( self ).y, ::placeOf( self ).z, go.goal.x, go.goal.y, go.goal.z, !way ? ( path.from < 0 ? "its start is off the navigation" : "its goal is off the navigation" ) : "the navigation goes only part of the way" );
+				return false;
+			}
 			if ( !near ) path = {};
 		}
 		if ( path.steps.empty() || ::across( path.steps.back().at - go.goal ) > 0.05f ) path.steps.emplace_back( limen::nav::Step{ go.goal } );
+		// (a way planned again as it goes starts at the step it is nearest, which may be behind it: one it is past, nearer the next than that
+		// step is, is passed by, or it would turn round to it)
+		const auto here = ::placeOf( self );
+		while ( path.steps.size() >= 2 && ::across( path.steps[1].at - here ) <= ::across( path.steps[1].at - path.steps[0].at ) ) path.steps.erase( path.steps.begin() );
 		go.path = std::move( path );
 		return true;
 	}
@@ -82,6 +90,12 @@ namespace {
 		}
 		return wish;
 	}
+	// one who walks (an NPC, the player) ahead of its body within `reach`, the way it goes; none: NULL
+	const pod::PhysicsBody* walkerAhead( const pod::PhysicsBody& body, const pod::Vector3f& way, float reach = 0.3f ) {
+		if ( !body.world || limen::vector::norm( way ) < 1.0e-4f ) return nullptr;
+		const auto met = limen::physics::sweep( body, {}, limen::vector::normalize( way ) * reach, *body.world, (uint32_t) body.collider.mask, 0.01f );
+		return met.hit && met.body && ( (uint32_t) met.body->collider.category & ( (uint32_t) pod::Collider::CATEGORY_NPC | (uint32_t) pod::Collider::CATEGORY_PLAYER ) ) != 0 ? met.body : nullptr;
+	}
 	// its feet on the floor under a place: the navigation's, else what a ray down meets
 	bool floorUnder( limen::Object& self, const pod::Vector3f& at, float& y ) {
 		if ( limen::NavBehavior::floorAt( at, 0.6f, 1.5f, y ) ) return true;
@@ -116,7 +130,15 @@ limen::npc::Going limen::npc::moveTo( limen::Object& npc, const pod::Vector3f& a
 		return go.status;
 	}
 	go.goal = at;
-	if ( !::plan( npc, m ) ) { go.status = Going::NO_WAY; return go.status; }
+	// (a way planned again to the same goal that finds none now, from between a node graph's nodes: the way it had kept, tried again later)
+	auto had = go.status == Going::GOING && same && go.next < go.path.steps.size() ? go.path : limen::nav::Path{};
+	const size_t next = go.next;
+	if ( !::plan( npc, m ) ) {
+		if ( had.steps.empty() ) { go.status = Going::NO_WAY; return go.status; }
+		go.path = std::move( had ); go.next = next;
+		return go.status;
+	}
+	if ( go.status != Going::GOING || !same ) { go.reached = go.path.from; go.reroutes = 0; }
 	if ( go.status != Going::GOING ) { go.checked = ::now(); go.checkedAt = here; go.stalls = 0; }
 	go.status = Going::GOING;
 	npc.wake();
@@ -166,6 +188,7 @@ void limen::NpcBehavior::locomote( limen::Object& self, float dt ) {
 		while ( go.next < go.path.steps.size() ) {
 			const bool last = go.next + 1 == go.path.steps.size();
 			if ( ::across( go.path.steps[go.next].at - here ) > ( last ? go.within : m.move.arrive ) ) break;
+			if ( go.path.steps[go.next].area >= 0 ) go.reached = go.path.steps[go.next].area;
 			++go.next;
 		}
 		if ( go.next >= go.path.steps.size() ) go.status = Going::ARRIVED;
@@ -182,18 +205,51 @@ void limen::NpcBehavior::locomote( limen::Object& self, float dt ) {
 			const float got = ::across( here - go.checkedAt );
 			go.checked = ::now(); go.checkedAt = here;
 			if ( got >= 0.25f * m.move.walk * (float) CHECK ) go.stalls = 0;
-			else if ( ++go.stalls >= 2 ) go.status = Going::STUCK;
-			else if ( !::plan( self, m ) ) go.status = Going::NO_WAY;
+			else {
+				// (held by the world, not by one who walks: the link it was on, from the area it last reached into the next its way goes into, is
+				// not taken again a while, and the way goes round, Source's MarkCurWaypointFailedLink: a rail the game's node graph links across.
+				// Round it, a stall it was not: so as far as six times to a goal, a rail after a rail; none round it, the way it had, the link let be)
+				int32_t into = -1;
+				for ( size_t i = go.next; i < go.path.steps.size() && into < 0; ++i ) if ( go.path.steps[i].area >= 0 && go.path.steps[i].area != go.reached ) into = go.path.steps[i].area;
+				const bool world = body && into >= 0 && go.reached >= 0 && go.reroutes < 6 && !::walkerAhead( *body, wish );
+				if ( world ) limen::NavBehavior::block( go.reached, into, 10.0f );
+				auto had = go.path;
+				const size_t next = go.next;
+				const bool planned = ::plan( self, m );
+				if ( !planned ) {
+					if ( world ) limen::NavBehavior::block( go.reached, into, 0.0f );
+					go.path = std::move( had ); go.next = next;
+				}
+				if ( world && planned ) ++go.reroutes;
+				else if ( ++go.stalls >= 2 ) { go.status = Going::STUCK; LIMEN_MSG_DEBUG_IN( Scene, "npc {}: stuck at {} {} {} going to {} {} {} ({} m in {} s, twice)", self.uid(), here.x, here.y, here.z, go.goal.x, go.goal.y, go.goal.z, got, CHECK ); }
+			}
 		}
 		if ( go.status != Going::GOING ) { wish = {}; speed = 0.0f; go.path = {}; }
 	}
 	// its body: simulated (round what is in its way, its velocity toward its walk, over steps by limen::motor), else along its way with its feet
 	// on the floor
+	// one who stands in its way asked to make way, twice a second (Source's companions: a standing ally within a hull and a half of it,
+	// OnObstructionPreSteer); what it may not, it goes round
+	if ( body && speed > 0.0f && ::now() - go.asked >= 0.5 ) {
+		go.asked = ::now();
+		const auto* ahead = ::walkerAhead( *body, wish, 0.6f );
+		if ( ahead && ahead->object && ahead->object != &self ) limen::MakeWayBehavior::ask( *ahead->object, self, wish );
+	}
 	if ( body && speed > 0.0f ) wish = ::steer( *body, wish, 0.6f, m.move.step, limen::physics::settings.groundedThreshold, (uint32_t) body->collider.mask & ~(uint32_t) pod::Collider::CATEGORY_TRIGGER );
 	if ( body ) {
+		// (its feet drag on nothing as it walks, held to its way by its own walk: a stair's nosings its round foot rides held it to a crawl, Source's
+		// NPCs step and are not slid; standing, its own friction holds it on a slope)
+		if ( self.hasComponent<limen::ObjectBehavior::State>() ) {
+			const auto& physics = self.getComponent<limen::ObjectBehavior::State>().physics;
+			body->material.staticFriction = speed > 0.0f ? 0.0f : physics.friction;
+			body->material.dynamicFriction = speed > 0.0f ? 0.0f : physics.dynamicFriction;
+			body->material.frictionCombine = speed > 0.0f ? pod::CombineMode::MIN : (pod::CombineMode) physics.frictionCombine;
+		}
 		pod::Vector3f v = body->velocity;
 		const pod::Vector3f want = wish * speed, change = { want.x - v.x, 0.0f, want.z - v.z };
-		const float most = m.move.accel * dt * ( body->activity.grounded || go.stood ? 1.0f : 0.1f ), size = limen::vector::norm( change );
+		// (on its feet: on the ground, or not falling, as between a stair's step up and its tread; one thrown or falling has little of its walk)
+		const bool footing = body->activity.grounded || go.stood || std::fabs( v.y ) < 0.5f;
+		const float most = m.move.accel * dt * ( footing ? 1.0f : 0.1f ), size = limen::vector::norm( change );
 		v += size > most && size > 0.0f ? change * ( most / size ) : change;
 		body->velocity = v;
 		limen::motor::Walk walk;

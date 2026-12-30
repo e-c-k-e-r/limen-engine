@@ -116,6 +116,8 @@ namespace limen {
 		float LIMEN_API length( limen::Object& npc, const limen::stl::string& clip );
 		// what its clips play on: itself (a model of its own), else the graph it is a node of; NULL none
 		limen::Object* LIMEN_API animatorOf( limen::Object& npc );
+		// its head turned toward `target` (an entity's uid) for `seconds`, over its aim (its look's node); 0 none: back
+		void LIMEN_API look( limen::Object& npc, size_t target, float seconds );
 		// a gesture: a clip (or an activity's) laid over what it plays, once; false: none such
 		bool LIMEN_API gesture( limen::Object& npc, const limen::stl::string& clip );
 		// its enemy, NULL none

@@ -41,7 +41,8 @@ namespace limen {
 			static const limen::property::Table& properties();
 		};
 		// how it regards one (a name, a faction, "!player"), over the factions' table; only while the scene's quest bit `quest` is set (none: always,
-		// Source's env_global: a metrocop tolerates the player while gordon_precriminal is on), and not for `provoked` s after that one hurt it
+		// Source's env_global: a metrocop tolerates the player while gordon_precriminal is on), and not for `provoked` s after that one hurt it or an
+		// ally in its sight (memory.shared)
 		struct LIMEN_API Regard {
 			limen::stl::string who;
 			limen::stl::string disposition = "hate";
@@ -111,6 +112,7 @@ namespace limen {
 				uint8_t most = 3; // the most aware of one it becomes (Dark's AI_AlertCap: 0 its docile and posing ones, who heed none)
 				uint8_t engage = 3; // how aware of one it is to make it its enemy
 				bool hurts = true; // what hurts it is known to it at 3 (not Dark's cameras: AI_NoticeDmg)
+				float shared = 0.0f; // metres within which an ally that sees it hurt knows who did, and is provoked as it is (Source's squads share their enemies)
 			} memory;
 			limen::stl::vector<Regard> relations;
 			Place eye; // where it sees from (none: its actor eye)
@@ -120,21 +122,29 @@ namespace limen {
 				// its animator's parameters set to its turn off its rest (degrees), times `ways` (Source's aim_yaw, aim_pitch: its yaw the other way)
 				struct { limen::stl::string yaw, pitch; pod::Vector2f ways = { 1, 1 }; } parameters;
 				float speed = 120.0f; // degrees a second (0: at once)
-				float follow = 0.0f; // else: the share of the way left it turns each second (a rocket turret's ease)
+				float follow = 0.0f; // the share of the way left it turns each second, no faster than `speed` (a rocket turret's ease, a floor turret's)
 				pod::Vector2f yawLimits = { -60, 60 }, pitchLimits = { -15, 15 }; // its turns off its rest, degrees
 				pod::Vector2f rest = {}; // where it faces with its nodes unturned, degrees yaw and pitch off its forward (a gun that faces aside at rest)
 				float cone = 10.0f; // degrees off its enemy within which it fires
 				bool spares = true; // its fire holds while one it likes is in its way (Source's soldiers'; its turrets' does not)
 				pod::Vector2f sweep = { 60, 15 }, sweepRate = { 2, 1 }; // its search's reach to either side (degrees), and its rate (radians a second)
 			} aim;
+			// its head's look (a scene's: Source's LOOKAT): its `node` turned toward what it looks at, on top of its aim, as far as `limits` (yaw,
+			// pitch, degrees) at `speed` degrees a second
+			struct { limen::stl::string node; pod::Vector2f limits = { 70, 40 }; float speed = 240.0f; } look;
 			limen::stl::unordered_map<limen::stl::string, limen::stl::vector<limen::stl::string>> activities; // clips by activity (Source's ACT_*)
 			limen::stl::unordered_map<limen::stl::string, Line> lines; // what it says by what it comes to (limen::npc::line)
 			float apart = 0.0f; // metres within which it says nothing over an ally that is talking (Source's squads speak in turn); 0: it does
 			bool silent = false; // it says none of its lines (System Shock 2's Silent, until a scene lets it)
 			bool frozen = false; // held: it neither senses nor moves, its scenes still performed (System Shock 2's Frozen, a stasis field)
 			struct { int32_t skin = -1; limen::stl::string sound; } death; // as it dies: its skin (-1 none), its sound
+			limen::stl::vector<int32_t> skins; // its skin at each of its alertness, 0 to 3 (-1: as it is): Dark's CameraAlert's green, yellow, red
 			// a beam from a place on it along its aim to what it meets (Portal's turrets' lasers), while it is on and alive; no picture: none
 			struct { limen::stl::string image; float width = 0.02f, range = 208.0f; pod::Vector4f color = { 1, 1, 1, 1 }; Place from; } beam;
+			// a glow on it while it is on and alive (Portal's security camera's eye: sprites/glow1, red), drawn over what is before it while its
+			// middle is seen: its picture, metres across (0: its picture's width times `texel`, Source's sprite scale), its colour, where on it (none:
+			// its eye)
+			struct { limen::stl::string image; float size = 0.1f, texel = 0.0f; pod::Vector4f color = { 1, 1, 1, 1 }; Place at; } glow;
 			bool falls = false; // its input Ragdoll: it stops and falls (its body, held still, moves: Portal's camera)
 			float upset = 0.0f; // (degrees) off upright that tips it over; 0 never
 			bool drowns = false; // under water tips it too (Portal's turret)
@@ -164,6 +174,8 @@ namespace limen {
 				uint64_t conditions = 0;
 				double looked = -1.0, thought = -1.0, hurt = -1.0;
 				size_t hurtBy = 0;
+				double provoked = -1.0; size_t provokedBy = 0; // when and by whom it was last provoked: hurt, or an ally hurt in its sight (Regard::provoked)
+				int32_t dressed = -1; // the alertness its skin (`skins`) was last put on for, -1 none
 				limen::stl::vector<limen::npc::Bidder> bidders;
 				limen::stl::string bidder;
 				float bid = 0.0f;
@@ -188,15 +200,19 @@ namespace limen {
 				double talked = -1.0; // quiet until then
 				struct { limen::stl::string file; int32_t priority = 0; } saying; // the line it is saying (until `talked`): its file, its priority
 				limen::stl::unordered_map<limen::stl::string, double> said; // when each line may be said again
-				bool beaming = false;
+				bool beaming = false, glowing = false;
+				struct { size_t target = 0; double until = -1.0; pod::Vector2f turned = {}; int32_t node = -1; bool found = false; pod::Vector3f yawAxis = { 0, 1, 0 }, pitchAxis = { 1, 0, 0 }; } looking; // what its head looks at, until when
 				// where it is going: its way, the step it goes to, how it goes, how it is getting on, the activity it plays for it
 				struct {
 					pod::Vector3f goal = {}; limen::nav::Path path; size_t next = 0; float within = 0.0f;
 					bool running = false, stood = false;
 					limen::npc::Going status = limen::npc::Going::STILL;
 					double planned = -1.0, checked = -1.0; pod::Vector3f checkedAt = {}; uint8_t stalls = 0;
+					int32_t reached = -1; // the area of the last step it reached on its way to this goal (Source's GetLastNodeReached); -1 none
+					uint8_t reroutes = 0; // times its way to this goal went round a link it found blocked
 					limen::stl::string playing;
 					double doorsLooked = -1.0; limen::stl::unordered_map<size_t, double> opened; // (when each door was told to open)
+					double asked = -1.0; // when it last asked one standing in its way to make way
 				} move;
 			} run;
 
@@ -385,7 +401,7 @@ namespace limen {
 	// player (`self`: itself) come within `radius` m across and `height` up or down of its place (`at`, a name; none: its own) while it is at least
 	// `least` and at most `most` aware; then not again for `again` s (less than 0: once). Its steps, in turn: goto (`what` a name; `number` 1
 	// runs), teleport (to `what`, turned as it is), face (`what`), align (turns to face the way `what` faces), play (an activity or clip, as long
-	// as it lasts or `number` s of it, the rest played on), loop (plays `what` over and over: the scene holds there until it is cancelled), say (a sound), wait (`number` s), use (sends
+	// as it lasts or `number` s of it, the rest played on), loop (plays `what` over and over: the scene holds there until it is cancelled, or for `number` s), say (a sound), wait (`number` s), use (sends
 	// `what` its `value` input; none: Use where it takes it, a button's press, else TurnOn, a trap's), signal (tells `value`'s names, and those
 	// that perform within `number` m, to perform `what`), set (`on`'s property `what`, none its own, to `value`, JSON), link and unlink (`on`,
 	// none itself, gets or loses a link of relation `what` to `value`), forget (what it knows of others), enemy (knows `what` as its enemy),
@@ -466,6 +482,115 @@ namespace limen {
 		void LIMEN_API cancel( limen::Object& );
 		// `npc` given its scene again, from its start (all of it where it was begun, else its waiting): an NPC read back from a record mid-way
 		void LIMEN_API resume( limen::Object&, limen::Object& npc );
+	}
+	// a place an NPC keeps busy at (Source's act busy hint): the scene it performs there (its names "!cue" this place: its way there, its busy
+	// clips; its loop held `time` s, a time between the two, 0 until it is let go; then what follows it, its way out), held by one at a time
+	// (limen::BusyBehavior); or a way out (`exit`: Source's exit hint), where one sent off leaves the world
+	namespace BusySpotBehavior {
+		LIMEN_BEHAVIOR_DEFINE_TYPE();
+		EXT_BEHAVIOR_DEFINE_TRAITS();
+		EXT_BEHAVIOR_DEFINE_FUNCTIONS();
+		LIMEN_BEHAVIOR_DEFINE_STATE(
+			limen::PerformBehavior::Scene scene;
+			pod::Vector2f time = {};
+			bool exit = false;
+
+			// runtime state, not properties
+			// the NPC that holds it (0 none) and the busy goal that set it there; a way out's: those sent to it, by whom
+			struct { size_t taken = 0, goal = 0; limen::stl::vector<std::pair<size_t, size_t>> sent; } run;
+			static const limen::property::Table& properties();
+			void pack( limen::Object&, limen::record::Writer& );
+			void unpack( limen::Object&, limen::record::Reader& );
+		);
+	}
+	// it sets the NPCs it names (`who`: a name, else a kind) busy as it is activated (Source's ai_goal_actbusy): each to the nearest free busy
+	// spot within `within` m of it (0 anywhere), performing that spot's scene; Deactivate lets them go. `start`: activated as its scene starts.
+	// A queue (Source's ai_goal_actbusy_queue): its spots in `queue` (names, its front first) taken front first; MoveQueueUp sends its front
+	// one to its `exit` (OnNPCStartedLeavingQueue, OnNPCLeftQueue as it is there, it the activator) and the rest each a spot up (OnQueueMoved),
+	// by itself every `every` s (a time between the two; 0 not). ForceThisNPCToActBusy sets the one it is told of (its activator) busy, and
+	// ForceThisNPCToLeave sends it off to a way out within `within` m (BusySpotBehavior::exit) to leave the world (OnNPCLeft); one whose busy's
+	// time is up comes away (OnNPCFinishedBusy) and, unless sent off, is set busy again 10 to 20 s on while it is active
+	namespace BusyBehavior {
+		LIMEN_BEHAVIOR_DEFINE_TYPE();
+		EXT_BEHAVIOR_DEFINE_TRAITS();
+		EXT_BEHAVIOR_DEFINE_FUNCTIONS();
+		LIMEN_BEHAVIOR_DEFINE_STATE(
+			limen::stl::string who;
+			float within = 0.0f;
+			bool start = false;
+			limen::stl::vector<limen::stl::string> queue; // its spots in line, its front first
+			limen::stl::string exit; // where its front one goes as it leaves
+			pod::Vector2f every = {}; // seconds between its moving up by itself, a time between the two; 0 not
+
+			// runtime state, not properties
+			struct { bool on = false; limen::stl::vector<std::pair<size_t, size_t>> busy; uint32_t generation = 0; limen::stl::vector<size_t> leaving; } run; // each NPC it set busy and its spot; those it sent off
+			static const limen::property::Table& properties();
+			void pack( limen::Object&, limen::record::Writer& );
+			void unpack( limen::Object&, limen::record::Reader& );
+		);
+		// its NPCs set busy (those not yet); how many were
+		size_t LIMEN_API activate( limen::Object& );
+		// its NPCs let go of their spots
+		void LIMEN_API deactivate( limen::Object& );
+		// its queue's front one sent to its exit, the rest each a spot up; false: none at its front
+		bool LIMEN_API moveUp( limen::Object& );
+		// `npc` set busy at the nearest free spot it fits; false: none
+		bool LIMEN_API force( limen::Object&, limen::Object& npc );
+		// `npc` sent off to a way out, to leave the world there; false: none
+		bool LIMEN_API leave( limen::Object&, limen::Object& npc );
+	}
+	// it keeps near its `leader` (a name, "!player"; none: it follows none): beyond `near` m of it, it goes to it, running beyond `far`; a turn of
+	// its own over its idling, under a fight and a scene (Source's companions on ai_goal_follow)
+	namespace FollowBehavior {
+		LIMEN_BEHAVIOR_DEFINE_TYPE();
+		EXT_BEHAVIOR_DEFINE_TRAITS();
+		EXT_BEHAVIOR_DEFINE_FUNCTIONS();
+		LIMEN_BEHAVIOR_DEFINE_STATE(
+			limen::stl::string leader;
+			float near = 2.5f, far = 8.0f;
+			static const limen::property::Table& properties();
+			void pack( limen::Object&, limen::record::Writer& );
+			void unpack( limen::Object&, limen::record::Reader& );
+		);
+	}
+	// it makes way: standing, asked by one going its way that it is in the way of (a walker its body meets, the player walking into it), it steps
+	// `aside` m out of that way, stands there `wait` s while the other goes by, then goes back where it stood and faces as it did (Source's
+	// SCHED_MOVE_AWAY on COND_PLAYER_PUSHING and a companion's OnObstructionPreSteer; back: so an act busy NPC's loop goes on at its spot). Its
+	// turn bids over act busy (40), under a scripted scene (45) and a fight
+	namespace MakeWayBehavior {
+		LIMEN_BEHAVIOR_DEFINE_TYPE();
+		EXT_BEHAVIOR_DEFINE_TRAITS();
+		EXT_BEHAVIOR_DEFINE_FUNCTIONS();
+		LIMEN_BEHAVIOR_DEFINE_STATE(
+			float aside = 1.2f; // (Source's TASK_MOVE_AWAY_PATH: up to 120 units, no less than 36)
+			float wait = 1.5f;
+			bool player = true; // the player walking into it asks it
+			// runtime: since when it was asked, by whom, the way that one goes; where it stood and faced, where it steps to; how far along it is
+			// (0 none, 1 stepping aside, 2 standing aside, 3 going back) and since when
+			struct { double asked = -1.0, since = 0.0; size_t by = 0; pod::Vector3f way = {}, home = {}, facing = {}, aside = {}; uint8_t phase = 0; } run;
+			static const limen::property::Table& properties();
+			void pack( limen::Object&, limen::record::Writer& );
+			void unpack( limen::Object&, limen::record::Reader& );
+		);
+		// `npc` asked by `by`, going `way`, to make way: true if it will (it has this behaviour, stands, regards `by` as no enemy, and has a place
+		// out of that way to step to)
+		bool LIMEN_API ask( limen::Object& npc, limen::Object& by, const pod::Vector3f& way );
+	}
+	// it gives the NPCs it names (`who`: a name, else a kind) a leader to follow (`leader`; none: the player) as it is activated, and takes it back
+	// as it is deactivated (Source's ai_goal_follow); `start`: activated as its scene starts
+	namespace FollowGoalBehavior {
+		LIMEN_BEHAVIOR_DEFINE_TYPE();
+		EXT_BEHAVIOR_DEFINE_TRAITS();
+		EXT_BEHAVIOR_DEFINE_FUNCTIONS();
+		LIMEN_BEHAVIOR_DEFINE_STATE(
+			limen::stl::string who, leader;
+			bool start = false;
+			static const limen::property::Table& properties();
+			void pack( limen::Object&, limen::record::Writer& );
+			void unpack( limen::Object&, limen::record::Reader& );
+		);
+		// its NPCs given its leader (none: let go); how many
+		size_t LIMEN_API set( limen::Object&, bool on );
 	}
 	// hurt, it flinches: it stops where it is and plays its `activity` once (System Shock 2's ReceiveWound), then goes on with what it did; hurt
 	// again as it does, again after

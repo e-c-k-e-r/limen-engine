@@ -608,6 +608,7 @@ namespace pod {
 		pod::Transform<>* entityTransform = NULL;
 		pod::PhysicsBody* owner = NULL;
 		size_t spared = 0; // an entity (uid) whose bodies it never meets: a projectile its launcher's (Source's owner, Dark's launcher); 0 none
+		bool seeThrough = false; // what an NPC sees through, a shot still meets (Source's windows; Dark's objects but doors and AI_BlkVis ones)
 		pod::PhysicsBody* parent = NULL;
 		const pod::Transform<>* parentSeen = NULL;
 		uint32_t parentRevision = 0; // World::bodiesRevision at that lookup

@@ -63,6 +63,7 @@ namespace limen {
 				bool asleep = false; // it starts asleep where it is put, until something that moves wakes it (Source's Start Asleep)
 				bool still = false; // held where it is with its mass, as the physics gun freezes, until let move (Source's Motion Disabled, EnableMotion)
 				bool collides = true; // off: its body meets nothing, nothing meets it (Source's DisableCollision: an elevator's opened doors)
+				bool seeThrough = false; // NPCs see what is behind it, though it stops what moves and is shot (glass: Source's CONTENTS_WINDOW)
 				float friction = 0.5f, dynamicFriction = 0.3f, rollingFriction = 0.0f, spinningFriction = 0.0f, restitution = 0.2f;
 				uint8_t frictionCombine = 0, restitutionCombine = 1; // pod::CombineMode: average, min, multiply, max
 				float linearDamping = 0.0f, angularDamping = 0.02f;

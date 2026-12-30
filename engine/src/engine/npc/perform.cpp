@@ -126,7 +126,7 @@ namespace {
 		}
 		if ( step.kind == "loop" ) {
 			if ( first ) { if ( npc::walks( self ) ) npc::halt( self ); common::stand( self, step.what ); }
-			return npc::RUNNING; // (until it is cancelled)
+			return step.number > 0.0f && since >= step.number ? npc::DONE : npc::RUNNING; // (until it is cancelled, or its `number` s)
 		}
 		if ( step.kind == "say" ) { common::say( self, step.what ); return npc::DONE; }
 		if ( step.kind == "wait" ) return since >= step.number ? npc::DONE : npc::RUNNING;

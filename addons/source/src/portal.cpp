@@ -179,7 +179,8 @@ bool ext::valve::portal::describeClass( limen::graph::ImportContext& import, con
 		limen::NpcBehavior::Cone cone; cone.angle = 132.8f; cone.range = 1500.0f * impl::sourceToMeters;
 		b.set( "npc.sight.cones", limen::stl::vector<limen::NpcBehavior::Cone>{ cone } );
 		b.set( "npc.sight.pitch", 28.0f ).set( "npc.sight.near", 64.0f * impl::sourceToMeters );
-		b.set( "npc.aim.speed", 120.0f ).set( "npc.aim.yaw limits", pod::Vector2f{ -60, 60 } ).set( "npc.aim.pitch limits", pod::Vector2f{ -15, 15 } );
+		// (UpdateFacing: two thirds of the way a think, 0.05 s, at most 18 degrees of it: 240 a second)
+		b.set( "npc.aim.speed", 240.0f ).set( "npc.aim.follow", 13.33f ).set( "npc.aim.yaw limits", pod::Vector2f{ -60, 60 } ).set( "npc.aim.pitch limits", pod::Vector2f{ -15, 15 } );
 		b.set( "npc.aim.sweep", pod::Vector2f{ 20, 20 } ).set( "npc.aim.sweep rate", pod::Vector2f{ 2.5f, 1.5f } );
 		b.set( "npc.upset", 60.0f ).set( "npc.drowns", true );
 		b.set( "npc.upright.turn", 25.0f ).set( "npc.upright.fastest", 100.0f * impl::sourceToMeters ).set( "npc.upright.spin", 30.0f );

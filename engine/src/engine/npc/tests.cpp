@@ -506,7 +506,7 @@ TEST(Npc_AWordThatHoldsWhileAQuestBitIsSetAndUntilItIsHurt, {
 	EXPECT_EQ( limen::npc::regard( self, other ).disposition, limen::npc::HATE ); // (its bit clear)
 	limen::io::quest( *io, "zz_precriminal", 1 );
 	EXPECT_EQ( limen::npc::regard( self, other ).disposition, limen::npc::NEUTRAL );
-	m.run.hurt = 7300.0; m.run.hurtBy = other.uid();
+	m.run.provoked = 7300.0; m.run.provokedBy = other.uid();
 	clock.at( 7302.0 );
 	EXPECT_EQ( limen::npc::regard( self, other ).disposition, limen::npc::HATE ); // (provoked)
 	clock.at( 7306.0 );
@@ -515,4 +515,238 @@ TEST(Npc_AWordThatHoldsWhileAQuestBitIsSetAndUntilItIsHurt, {
 	EXPECT_EQ( limen::npc::regard( self, other ).disposition, limen::npc::HATE );
 	limen::npc::forget( "zz_a" ); limen::npc::forget( "zz_b" );
 	limen::io::detach( self ); limen::io::forget( key );
+})
+
+// one hurt by one its allies tolerate: those that see it within its `shared` reach are provoked as it is, and know where the one that did it is;
+// one past its reach is not
+TEST(Npc_AnAllyThatSeesItHurtIsProvokedAsItIs, {
+	Clock clock( 7400.0 );
+	const size_t key = 0x40B20009;
+	limen::npc::forget( "zz_a" ); limen::npc::forget( "zz_b" );
+	limen::npc::relate( "zz_a", "zz_b", { limen::npc::HATE, 0 } );
+	limen::Object self, near, far, attacker;
+	limen::NpcBehavior::Regard tolerated; tolerated.who = "zz_b"; tolerated.disposition = "neutral"; tolerated.provoked = 15.0f;
+	const std::pair<limen::Object*, float> placed[] = { { &self, 0.0f }, { &near, 5.0f }, { &far, 30.0f }, { &attacker, -10.0f } };
+	for ( const auto& [ e, x ] : placed ) {
+		e->setUid();
+		limen::io::attach( *e, key );
+		limen::ActorBehavior::initialize( *e );
+		e->getComponent<limen::ActorBehavior::State>().faction = e == &attacker ? "zz_b" : "zz_a";
+		e->getComponent<pod::Transform<>>().position = { x, 0, 0 };
+		if ( e == &attacker ) continue;
+		auto& m = e->getComponent<limen::NpcBehavior::State>();
+		m.on = true; m.relations = { tolerated }; m.memory.shared = 13.0f;
+	}
+	EXPECT_EQ( limen::npc::regard( near, attacker ).disposition, limen::npc::NEUTRAL );
+	limen::NpcBehavior::hurt( self, 5.0f, attacker.uid() );
+	EXPECT_EQ( limen::npc::regard( self, attacker ).disposition, limen::npc::HATE );
+	EXPECT_EQ( limen::npc::regard( near, attacker ).disposition, limen::npc::HATE );
+	EXPECT_EQ( limen::npc::regard( far, attacker ).disposition, limen::npc::NEUTRAL );
+	EXPECT_EQ( near.getComponent<limen::NpcBehavior::State>().run.known.size(), (size_t) 1 );
+	EXPECT_TRUE( far.getComponent<limen::NpcBehavior::State>().run.known.empty() );
+	EXPECT_EQ( near.getComponent<limen::NpcBehavior::State>().run.hurt, -1.0 ); // (provoked, not hurt)
+	clock.at( 7416.0 );
+	EXPECT_EQ( limen::npc::regard( near, attacker ).disposition, limen::npc::NEUTRAL );
+	for ( const auto& [ e, x ] : placed ) { limen::ActorBehavior::destroy( *e ); limen::io::detach( *e ); }
+	limen::npc::forget( "zz_a" ); limen::npc::forget( "zz_b" );
+	limen::io::forget( key );
+})
+
+// a busy goal sends the NPC it names to the nearest free busy spot within its reach that it has the clips of as it is activated, the spot's scene
+// given it by the spot;
+// deactivated, it lets it go and the spot is free again
+TEST(Npc_ABusyGoalSendsItsNpcToTheNearestFreeSpotAndLetsItGo, {
+	Clock clock( 7400.0 );
+	const size_t key = 0x40B20004;
+	const auto make = [&]( limen::Object& e, const char* json, const pod::Vector3f& at ) {
+		e.setUid();
+		ext::json::Value d; ext::json::decode( d, limen::stl::string( json ) ); limen::description::describe( e, d );
+		e.getComponent<pod::Transform<>>().position = at;
+		limen::io::attach( e, key );
+	};
+	limen::Object npc, near, far, goal;
+	make( npc, R"({ "io": { "name": "zz_busy_npc" } })", { 0, 0, 0 } );
+	npc.getComponent<limen::NpcBehavior::State>().move.motor = "none";
+	npc.getComponent<limen::NpcBehavior::State>().activities["zz_idle"] = { "zz_idle_clip" }; // (what it can be busy with)
+	limen::PerformBehavior::initialize( npc );
+	make( near, R"({ "busySpot": { "scene": { "name": "zz_lean", "priority": 40, "steps": [ { "kind": "loop", "what": "zz_idle" } ] } } })", { 2, 0, 0 } );
+	make( far, R"({ "busySpot": { "scene": { "name": "zz_far", "priority": 40, "steps": [ { "kind": "loop", "what": "zz_idle" } ] } } })", { 20, 0, 0 } );
+	limen::Object other;
+	make( other, R"({ "busySpot": { "scene": { "name": "zz_bench", "priority": 40, "steps": [ { "kind": "loop", "what": "zz_sit" } ] } } })", { 1, 0, 0 } ); // (nearer, but not its)
+	limen::BusySpotBehavior::initialize( other );
+	limen::BusySpotBehavior::initialize( near ); limen::BusySpotBehavior::initialize( far );
+	make( goal, R"({ "busy": { "who": "zz_busy_npc", "within": 10 } })", { 0, 0, 0 } );
+	limen::BusyBehavior::initialize( goal );
+	EXPECT_EQ( limen::BusyBehavior::activate( goal ), (size_t) 1 );
+	EXPECT_EQ( limen::PerformBehavior::cueOf( npc ), near.uid() );
+	EXPECT_EQ( near.getComponent<limen::BusySpotBehavior::State>().run.taken, npc.uid() );
+	EXPECT_EQ( limen::BusyBehavior::activate( goal ), (size_t) 0 ); // (busy already)
+	limen::BusyBehavior::deactivate( goal );
+	EXPECT_EQ( limen::PerformBehavior::cueOf( npc ), (size_t) 0 );
+	EXPECT_EQ( near.getComponent<limen::BusySpotBehavior::State>().run.taken, (size_t) 0 );
+	limen::PerformBehavior::destroy( npc );
+	for ( auto* e : { &npc, &near, &far, &other, &goal } ) limen::io::detach( *e );
+	limen::io::forget( key );
+})
+
+// one a busy goal is told of (ForceThisNPCToActBusy) is busy at the nearest free spot for the spot's time, then comes away (OnNPCFinishedBusy);
+// sent off (ForceThisNPCToLeave), it goes to a way out by its busy's way out, and is there (OnNPCLeft) before it leaves the world
+TEST(Npc_OneToldOfIsBusyForTheSpotsTimeThenSentOffToAWayOut, {
+	Clock clock( 7600.0 );
+	const size_t key = 0x40B2000A;
+	limen::stl::vector<limen::stl::string> log;
+	const auto make = [&]( limen::Object& e, const char* json, const pod::Vector3f& at ) {
+		e.setUid();
+		ext::json::Value d; ext::json::decode( d, limen::stl::string( json ) ); limen::description::describe( e, d );
+		e.getComponent<pod::Transform<>>().position = at;
+		limen::io::attach( e, key );
+	};
+	limen::Object npc, spot, way, goal;
+	make( npc, R"({ "io": { "name": "zz_busy2" } })", { 0, 0, 0 } );
+	auto& m = npc.getComponent<limen::NpcBehavior::State>();
+	m.think = m.idle = 0.1f; m.sight.cones.clear(); m.move.motor = "none";
+	m.activities["zz_idle"] = { "zz_idle_clip" };
+	limen::PerformBehavior::initialize( npc );
+	make( spot, R"({ "busySpot": { "time": [ 0.3, 0.3 ], "scene": { "name": "zz_lean", "priority": 40, "steps": [ { "kind": "loop", "what": "zz_idle" }, { "kind": "play", "what": "zz_out" } ] } } })", { 2, 0, 0 } );
+	make( way, R"({ "busySpot": { "exit": true } })", { 1, 0, 0 } ); // (nearer, but a way out)
+	limen::BusySpotBehavior::initialize( spot ); limen::BusySpotBehavior::initialize( way );
+	make( goal, R"({ "io": { "links": [ { "relation": "OnNPCFinishedBusy", "target": "!self", "data": { "input": "Logged", "parameter": "finished" } },
+		{ "relation": "OnNPCLeft", "target": "!self", "data": { "input": "Logged", "parameter": "left" } } ] }, "busy": { "who": "zz_nobody", "within": 10 } })", { 0, 0, 0 } );
+	limen::BusyBehavior::initialize( goal );
+	limen::io::declare( goal, limen::io::Input{ "Logged", limen::io::Kind::STRING, "", [&]( limen::Entity&, const limen::io::Message& msg ) { log.emplace_back( msg.parameter.text ); } } );
+	auto* io = limen::io::stateOf( npc );
+	double ioClock = 60.0;
+	io->clock = &ioClock;
+	const auto send = [&]( limen::Object& to, const char* input ) { limen::io::Message message; message.input = input; message.activator = npc.uid(); limen::io::input( to, message ); limen::io::tick( *io ); };
+	const auto step = [&]( double t ) { clock.at( t ); ioClock += 0.1; limen::NpcBehavior::tick( npc ); limen::io::tick( *io ); };
+	send( goal, "ForceThisNPCToActBusy" );
+	EXPECT_EQ( limen::PerformBehavior::cueOf( npc ), spot.uid() );
+	const auto& given = npc.getComponent<limen::PerformBehavior::State>().run.given.steps;
+	EXPECT_EQ( given.size(), (size_t) 3 );
+	EXPECT_NEAR( given.front().number, 0.3f, 1.0e-4f ); // (its loop for the spot's time)
+	EXPECT_EQ( given.back().value, limen::stl::string( "Finished" ) );
+	for ( double t = 7600.1; t < 7600.95; t += 0.1 ) step( t );
+	EXPECT_TRUE( log == limen::stl::vector<limen::stl::string>( { "finished" } ) );
+	EXPECT_EQ( spot.getComponent<limen::BusySpotBehavior::State>().run.taken, (size_t) 0 );
+	// sent off: to the way out, there told it is, then taken out (its last step)
+	send( goal, "ForceThisNPCToLeave" );
+	EXPECT_EQ( limen::PerformBehavior::cueOf( npc ), way.uid() );
+	const auto& away = npc.getComponent<limen::PerformBehavior::State>().run.given.steps;
+	EXPECT_EQ( away.size(), (size_t) 3 );
+	EXPECT_EQ( away.back().what, limen::stl::string( "!self" ) );
+	EXPECT_EQ( away.back().value, limen::stl::string( "Kill" ) );
+	EXPECT_EQ( way.getComponent<limen::BusySpotBehavior::State>().run.sent.size(), (size_t) 1 );
+	send( way, "Left" );
+	limen::io::tick( *io );
+	EXPECT_TRUE( log == limen::stl::vector<limen::stl::string>( { "finished", "left" } ) );
+	EXPECT_TRUE( goal.getComponent<limen::BusyBehavior::State>().run.leaving.empty() );
+	limen::PerformBehavior::destroy( npc );
+	for ( auto* e : { &npc, &spot, &way, &goal } ) limen::io::detach( *e );
+	limen::io::forget( key );
+})
+
+// a busy queue fills its spots front first; moved up, its front one leaves for its exit (its scene its goal's: OnNPCLeftQueue there) and the next
+// takes the front spot
+TEST(Npc_ABusyQueueFillsFrontFirstAndMovesUp, {
+	Clock clock( 7500.0 );
+	const size_t key = 0x40B20005;
+	const auto make = [&]( limen::Object& e, const limen::stl::string& json, const pod::Vector3f& at ) {
+		e.setUid();
+		ext::json::Value d; ext::json::decode( d, json ); limen::description::describe( e, d );
+		e.getComponent<pod::Transform<>>().position = at;
+		limen::io::attach( e, key );
+	};
+	limen::Object a, b, first, second, third, goal;
+	for ( auto* npc : { &a, &b } ) {
+		make( *npc, FMT_FORMAT( R"({{ "io": {{ "name": "zz_q{}" }} }})", npc == &a ? "a" : "b" ), { npc == &a ? 9.0f : 1.0f, 0, 0 } );
+		npc->getComponent<limen::NpcBehavior::State>().move.motor = "none";
+		npc->getComponent<limen::NpcBehavior::State>().activities["zz_wait"] = { "zz_wait_clip" };
+		limen::PerformBehavior::initialize( *npc );
+	}
+	int n = 0;
+	for ( auto* spot : { &first, &second, &third } ) {
+		make( *spot, FMT_FORMAT( R"({{ "io": {{ "name": "zz_spot{}" }}, "busySpot": {{ "scene": {{ "name": "zz_queue", "priority": 40, "steps": [ {{ "kind": "loop", "what": "zz_wait" }} ] }} }} }})", ++n ), { (float) n * 2.0f, 0, 0 } );
+		limen::BusySpotBehavior::initialize( *spot );
+	}
+	make( goal, R"({ "busy": { "who": "zz_q*", "queue": [ "zz_spot1", "zz_spot2", "zz_spot3" ], "exit": "zz_spot3" } })", { 0, 0, 0 } );
+	limen::BusyBehavior::initialize( goal );
+	EXPECT_EQ( limen::BusyBehavior::activate( goal ), (size_t) 2 );
+	EXPECT_TRUE( first.getComponent<limen::BusySpotBehavior::State>().run.taken != 0 );
+	EXPECT_TRUE( second.getComponent<limen::BusySpotBehavior::State>().run.taken != 0 );
+	EXPECT_EQ( third.getComponent<limen::BusySpotBehavior::State>().run.taken, (size_t) 0 );
+	const size_t front = first.getComponent<limen::BusySpotBehavior::State>().run.taken, next = second.getComponent<limen::BusySpotBehavior::State>().run.taken;
+	EXPECT_TRUE( limen::BusyBehavior::moveUp( goal ) );
+	auto* leaving = limen::Entity::find( front );
+	EXPECT_TRUE( leaving && limen::PerformBehavior::cueOf( leaving->as<limen::Object>() ) == goal.uid() ); // (off to its exit)
+	EXPECT_EQ( first.getComponent<limen::BusySpotBehavior::State>().run.taken, next );
+	EXPECT_EQ( second.getComponent<limen::BusySpotBehavior::State>().run.taken, (size_t) 0 );
+	for ( auto* npc : { &a, &b } ) limen::PerformBehavior::destroy( *npc );
+	for ( auto* e : { &a, &b, &first, &second, &third, &goal } ) limen::io::detach( *e );
+	limen::io::forget( key );
+})
+
+// a follow goal gives the NPC it names a leader (none: the player) and takes it back; an NPC with a leader beyond its reach bids to go to it
+TEST(Npc_AFollowGoalGivesALeaderAndItsNpcGoesToIt, {
+	Clock clock( 7600.0 );
+	const size_t key = 0x40B20006;
+	const auto make = [&]( limen::Object& e, const char* json, const pod::Vector3f& at ) {
+		e.setUid();
+		ext::json::Value d; ext::json::decode( d, limen::stl::string( json ) ); limen::description::describe( e, d );
+		e.getComponent<pod::Transform<>>().position = at;
+		limen::io::attach( e, key );
+	};
+	limen::Object npc, lead, goal;
+	make( npc, R"({ "io": { "name": "zz_follower" } })", { 0, 0, 0 } );
+	auto& m = npc.getComponent<limen::NpcBehavior::State>();
+	m.think = m.idle = 0.1f; m.sight.cones.clear(); m.move.motor = "path";
+	limen::FollowBehavior::initialize( npc );
+	make( lead, R"({ "io": { "name": "zz_lead" } })", { 10, 0, 0 } );
+	make( goal, R"({ "followGoal": { "who": "zz_follower", "leader": "zz_lead" } })", { 0, 0, 0 } );
+	limen::FollowGoalBehavior::initialize( goal );
+	limen::NpcBehavior::tick( npc );
+	EXPECT_TRUE( m.run.bidder != "follow.leader" ); // (none to follow yet)
+	EXPECT_EQ( limen::FollowGoalBehavior::set( goal, true ), (size_t) 1 );
+	EXPECT_EQ( npc.getComponent<limen::FollowBehavior::State>().leader, limen::stl::string( "zz_lead" ) );
+	clock.at( 7600.2 ); limen::NpcBehavior::tick( npc );
+	EXPECT_EQ( m.run.bidder, limen::stl::string( "follow.leader" ) );
+	lead.getComponent<pod::Transform<>>().position = { 1, 0, 0 }; // (within its reach)
+	clock.at( 7600.4 ); limen::NpcBehavior::tick( npc );
+	clock.at( 7600.6 ); limen::NpcBehavior::tick( npc );
+	EXPECT_TRUE( m.run.bidder != "follow.leader" );
+	limen::FollowGoalBehavior::set( goal, false );
+	EXPECT_TRUE( npc.getComponent<limen::FollowBehavior::State>().leader.empty() );
+	limen::FollowBehavior::destroy( npc );
+	for ( auto* e : { &npc, &lead, &goal } ) limen::io::detach( *e );
+	limen::io::forget( key );
+})
+
+// asked by one going its way, it steps out of that way to its side, stands there while the other goes by, then goes back where it stood
+TEST(Npc_ItMakesWayToItsSideThenGoesBackWhereItStood, {
+	Clock clock( 7700.0 );
+	limen::Object npc, walker;
+	npc.setUid(); walker.setUid();
+	auto& m = npc.getComponent<limen::NpcBehavior::State>();
+	m.think = m.idle = 0.05f; m.sight.cones.clear();
+	m.move.motor = "path"; m.move.walk = 2.0f; m.move.turn = 360.0f;
+	npc.getComponent<pod::Transform<>>().position = { 0, 0, 0 };
+	walker.getComponent<pod::Transform<>>().position = { 0, 0, -2 };
+	limen::MakeWayBehavior::initialize( npc );
+	auto& s = npc.getComponent<limen::MakeWayBehavior::State>();
+	s.wait = 0.5f;
+	EXPECT_TRUE( limen::MakeWayBehavior::ask( npc, walker, { 0, 0, 1 } ) );
+	EXPECT_NEAR( std::abs( s.run.aside.x ), s.aside, 1.0e-4f ); // (across the way the walker goes)
+	EXPECT_NEAR( s.run.aside.z, 0.0f, 1.0e-4f );
+	double t = 7700.0;
+	const auto run = [&]( double seconds ) { for ( double end = t + seconds; t < end; ) { clock.at( t += 1.0 / 60.0 ); limen::NpcBehavior::tick( npc ); } };
+	run( 0.2 );
+	EXPECT_EQ( m.run.bidder, limen::stl::string( "makeWay" ) );
+	run( 1.2 );
+	const auto& place = npc.getComponent<pod::Transform<>>().position;
+	EXPECT_NEAR( std::abs( place.x ), s.aside, m.move.arrive + 0.05f ); // (as near as it comes to where it goes)
+	EXPECT_EQ( s.run.phase, (uint8_t) 2 ); // (the walker not yet by)
+	walker.getComponent<pod::Transform<>>().position = { 0, 0, 3 }; // (gone by)
+	run( 2.5 );
+	EXPECT_EQ( s.run.phase, (uint8_t) 0 );
+	EXPECT_LT( std::abs( place.x ) + std::abs( place.z ), m.move.arrive + 0.05f );
+	limen::MakeWayBehavior::destroy( npc );
 })

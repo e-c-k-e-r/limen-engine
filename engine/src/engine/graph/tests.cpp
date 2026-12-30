@@ -303,7 +303,7 @@ namespace {
 			model.nodes.resize( 3 );
 			model.nodes[0].skin = 0;
 			model.nodes[1].parent = 0; model.nodes[2].parent = 1;
-			limen::graph::builderOf( holder.import, 2 ).position( { 0, 1, 0 } );
+			limen::graph::builderOf( holder.import, 2 ).position( { 0, 1, 0 } ).name( "zz_joint2" );
 			model.skins.emplace_back( "skin" );
 			skin = &holder.resources().skins["skin"];
 			skin->joints = { 1, 2 };
@@ -420,6 +420,29 @@ TEST(GraphPlayers_AClipThatMovesWhatPlaysItTakesItsNpcAlong, {
 	limen::time::simulation::current = 503.0; limen::NpcBehavior::locomote( c.body, 2.0f );
 	EXPECT_NEAR( transform.position.x, 4.0f, 1.0e-4f );
 	EXPECT_TRUE( m.run.carried.clip.empty() ); // (done)
+	limen::time::simulation::current = was;
+})
+
+// an NPC's head look (its look's node) turns that node toward what it looks at, over its aim, and back once the look is over
+TEST(GraphPlayers_AnNpcsHeadTurnsToWhatItLooksAt, {
+	Creature c;
+	c.skin->posed = true;
+	auto& animator = c.animator();
+	auto& m = c.body.getComponent<limen::NpcBehavior::State>();
+	m.move.motor = "none"; m.sight.cones.clear(); m.look.node = "zz_joint2"; m.look.speed = 10000.0f;
+	limen::Object target;
+	target.setUid();
+	target.getComponent<pod::Transform<>>().position = { 10, 0, 0 };
+	const double was = limen::time::simulation::current;
+	limen::time::simulation::current = 600.0;
+	limen::npc::look( c.body, target.uid(), 2.0f );
+	limen::time::simulation::current = 600.1; limen::NpcBehavior::tick( c.body );
+	limen::time::simulation::current = 600.2; limen::NpcBehavior::tick( c.body ); // (a step's time)
+	EXPECT_TRUE( animator.turns.count( 2 ) == 1 );
+	if ( animator.turns.count( 2 ) ) EXPECT_GT( std::fabs( animator.turns[2].y ), 0.1f ); // (turned about its up, toward +x)
+	limen::time::simulation::current = 603.0; limen::NpcBehavior::tick( c.body );
+	limen::time::simulation::current = 603.1; limen::NpcBehavior::tick( c.body );
+	if ( animator.turns.count( 2 ) ) EXPECT_NEAR( animator.turns[2].w, 1.0f, 1.0e-4f ); // (back: the look is over)
 	limen::time::simulation::current = was;
 })
 
