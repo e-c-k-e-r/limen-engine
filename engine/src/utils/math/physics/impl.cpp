@@ -97,6 +97,7 @@ namespace {
 		// nothing the world keeps may point at it any more
 		for ( auto* other : world.bodies ) {
 			if ( other->activity.referenceFrame == &body ) other->activity.referenceFrame = NULL;
+			if ( other->activity.emerging == &body ) other->activity.emerging = NULL;
 			if ( other->parent == &body ) { other->parent = NULL; other->parentSeen = NULL; }
 		}
 		auto references = [&]( const auto& pair ) { return pair.a == &body || pair.b == &body; };
@@ -213,7 +214,9 @@ namespace {
 	void moveEnded( pod::PhysicsBody& body ) {
 		if ( body.inverseMass != 0.0f ) return;
 		auto& moved = body.moved;
-		if ( moved.valid ) { body.velocity = moved.ownVelocity; body.angularVelocity = moved.ownAngularVelocity; }
+		// (its first step's too, where what carries it moved: an elevator button's model under its door as a save is read back mid-move kept its
+		// door's speed as its own, and went on up)
+		if ( moved.valid || limen::vector::magnitude( moved.velocity ) > 0.0f || limen::vector::magnitude( moved.angularVelocity ) > 0.0f ) { body.velocity = moved.ownVelocity; body.angularVelocity = moved.ownAngularVelocity; }
 		moved.position = body.transform->position;
 		moved.orientation = body.transform->orientation;
 		moved.velocity = moved.angularVelocity = {};
@@ -732,6 +735,11 @@ void limen::physics::step( limen::physics::World& world, float dt ) {
 			float deepest = 0.0f;
 			for ( const auto& c : probe.points ) deepest = std::max( deepest, c.penetration );
 			if ( deepest <= limen::physics::settings.startAsleepInside ) continue;
+			// (one sent off moving, a launcher's ball in its barrel's world, goes on out of it, meeting it again once it is out)
+			if ( limen::vector::norm( placed->velocity ) > pod::Activity::linearSleepEpsilon ) {
+				if ( !placed->activity.emerging ) placed->activity.emerging = placed == &a ? &b : &a;
+				continue;
+			}
 			impl::sleepBody( *placed );
 			putToSleep.emplace_back( placed );
 		}
@@ -748,12 +756,18 @@ void limen::physics::step( limen::physics::World& world, float dt ) {
 		auto ground = [carrier]( pod::PhysicsBody& a, pod::PhysicsBody& b, const pod::Manifold& manifold, bool carries ) {
 			for ( auto& c : manifold.points ) {
 				if ( std::fabs(limen::vector::dot(c.normal, pod::Vector3f{0,1,0})) <= limen::physics::settings.groundedThreshold ) continue;
+				const pod::Vector3f up = c.normal.y < 0.0f ? -c.normal : c.normal;
+				// (its ground's slant: the steepest it stands on, so one walking up a ramp from the floor goes up it)
+				const auto stands = [&]( pod::PhysicsBody& on ) {
+					if ( !on.activity.grounded || up.y < on.activity.groundNormal.y ) on.activity.groundNormal = up;
+					on.activity.grounded = true;
+				};
 				if ( a.inverseMass != 0.0f && c.point.y < impl::getPosition(a).y ) {
-					a.activity.grounded = true;
+					stands( a );
 					if ( carries && carrier( a, b ) ) a.activity.referenceFrame = &b;
 				}
 				if ( b.inverseMass != 0.0f && c.point.y < impl::getPosition(b).y ) {
-					b.activity.grounded = true;
+					stands( b );
 					if ( carries && carrier( b, a ) ) b.activity.referenceFrame = &a;
 				}
 			}
@@ -767,6 +781,13 @@ void limen::physics::step( limen::physics::World& world, float dt ) {
 			auto& b = *bodies[ib];
 			auto pairKey = impl::makePairKey( a, b );
 			if ( !putToSleep.empty() && sleptHere( a, b ) ) continue;
+			// what it was sent off inside of: not met while it is still in it
+			if ( a.activity.emerging == &b || b.activity.emerging == &a ) {
+				auto& out = a.activity.emerging == &b ? a : b;
+				pod::Manifold inside;
+				if ( impl::generateManifold( a, b, inside, dt ) && !inside.points.empty() ) continue;
+				out.activity.emerging = NULL;
+			}
 
 			pod::Manifold manifold;
 			// the contacts' buffer comes from last step's manifolds of this island and goes back if the pair isn't in contact, not allocated every step
@@ -1194,10 +1215,12 @@ void limen::physics::applyTorque( pod::PhysicsBody& body, const pod::Vector3f& t
 }
 void limen::physics::driveTo( pod::PhysicsBody& body, const pod::Vector3f& position, const pod::Quaternion<>& orientation, float arrive, float speed, float turn ) {
 	::activate( body );
-	body.drive = { .active = true, .position = position, .orientation = limen::quaternion::normalize( orientation ), .arrive = arrive, .speed = speed, .turn = turn };
+	const uint32_t across = body.drive.active ? body.drive.across : 0, holderPasses = body.drive.holderPasses;
+	body.drive = { .active = true, .position = position, .orientation = limen::quaternion::normalize( orientation ), .arrive = arrive, .speed = speed, .turn = turn, .across = across, .holderPasses = holderPasses };
 }
 void limen::physics::stopDriving( pod::PhysicsBody& body ) {
 	body.drive.active = false;
+	body.drive.across = 0;
 }
 void limen::physics::setVelocity( pod::PhysicsBody& body, const pod::Vector3f& v ) {
 	::activate( body );

@@ -28,6 +28,8 @@ namespace impl {
 	void queryOverlaps( const pod::BVH& bvhA, const pod::Transform<>& tA, const pod::BVH& bvhB, const pod::Transform<>& tB, pod::BVH::pairs_t& outPairs );
 	
 	void queryBVH( const pod::BVH& bvh, const pod::AABB& bounds, limen::stl::vector<pod::BVH::index_t>& outIndices );
+	// what is in a place, at rest too (asleep only spares the pairs, as for a ray): a sweep's
+	void queryBVHPlace( const pod::BVH& bvh, const pod::AABB& bounds, limen::stl::vector<pod::BVH::index_t>& outIndices );
 	void queryBVH( const pod::BVH& bvh, const pod::PhysicsBody& body, limen::stl::vector<pod::BVH::index_t>& outIndices );
 	void queryBVH( const pod::BVH& bvh, const pod::AABB& bounds, limen::stl::vector<pod::BVH::index_t>& outIndices, pod::BVH::index_t nodeID );
 	void queryBVH( const pod::BVH& bvh, const pod::Ray& ray, limen::stl::vector<pod::BVH::index_t>& outIndices, float maxDist = FLT_MAX );

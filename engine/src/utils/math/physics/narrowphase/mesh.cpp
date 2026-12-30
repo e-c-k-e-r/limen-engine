@@ -68,13 +68,33 @@ bool impl::meshSphere( const pod::PhysicsBody& a, const pod::PhysicsBody& b, pod
 	impl::queryBVH( bvh, bounds, candidates );
 
 	bool hit = false;
-	// do collision per triangle
+	// do collision per triangle, each contact's being on its face (its normal the face's) or on an edge or corner of it
+	const size_t first = manifold.points.size();
+	STATIC_THREAD_LOCAL(limen::stl::vector<uint8_t>, onFace);
+	onFace.clear();
 	for ( auto triID : candidates ) {
 		size_t previousCount = manifold.points.size();
 		auto tri = impl::fetchTriangle( meshData, triID, mesh ); // transform triangle to world space
 		if ( !impl::triangleSphere( tri, sphere, manifold ) ) continue;
 		hit = true;
-		for ( size_t i = previousCount; i < manifold.points.size(); ++i ) manifold.points[i].featureA = triID;
+		const auto face = impl::triangleNormal( tri );
+		for ( size_t i = previousCount; i < manifold.points.size(); ++i ) {
+			manifold.points[i].featureA = triID;
+			onFace.emplace_back( std::fabs( limen::vector::dot( manifold.points[i].normal, face ) ) > 0.9999f ? 1 : 0 ); // (however it is wound)
+		}
+	}
+	// an edge or corner it meets where a face beside it is met too, facing within 30 degrees, is an edge inside a surface (two triangles of one floor):
+	// its slanted normal is not the surface's, and would turn what rolls or bounces over the seam
+	bool anyFace = false;
+	for ( auto f : onFace ) anyFace |= f != 0;
+	if ( anyFace ) {
+		size_t kept = first;
+		for ( size_t i = first; i < manifold.points.size(); ++i ) {
+			bool inside = false;
+			if ( !onFace[i - first] ) for ( size_t j = first; j < manifold.points.size() && !inside; ++j ) inside = onFace[j - first] && limen::vector::dot( manifold.points[i].normal, manifold.points[j].normal ) > 0.866f;
+			if ( !inside ) manifold.points[kept++] = manifold.points[i];
+		}
+		manifold.points.resize( kept );
 	}
 
 	return hit;

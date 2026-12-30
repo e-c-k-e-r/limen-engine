@@ -214,10 +214,12 @@ bool impl::triangleSphere( const pod::TriangleWithNormal& tri, const pod::Physic
 	float dist = std::sqrt(dist2);
 
 	auto triNormal = impl::triangleNormal( tri );
-	auto contact = ( center + closest ) * 0.5f;
+	if ( limen::vector::dot( triNormal, delta ) < 0.0f ) triNormal = -triNormal; // (its face toward the sphere, however it is wound)
 	auto normal = ( dist > EPS ) ? ( delta / dist ) : triNormal;
 	float penetration = r - dist;
 	if ( limen::vector::dot( normal, triNormal ) > 0.98f ) normal = triNormal;
+	// (where they meet: midway through their overlap, at the triangle, not midway to the sphere's middle: what is past a portal's plane is told by it)
+	auto contact = closest - normal * ( penetration * 0.5f );
 
 #if REORIENT_NORMALS_ON_CONTACT
 	if ( limen::vector::dot( normal, delta ) < 0.0f ) normal = -normal;

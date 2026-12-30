@@ -99,10 +99,11 @@ namespace binds {
 		}
 
 		// where it is to be held from an eye: through the portals the eye looks through when it went through them
-		std::tuple<pod::Vector3f, pod::Quaternion<>> heldThrough( pod::PhysicsBody& self, const pod::Vector3f& eye, const pod::Vector3f& want, const pod::Quaternion<>& turn ) {
+		// (its holder's body: across the portal it went through without what it holds)
+		std::tuple<pod::Vector3f, pod::Quaternion<>> heldThrough( pod::PhysicsBody& self, const pod::Vector3f& eye, const pod::Vector3f& want, const pod::Quaternion<>& turn, pod::PhysicsBody& holder ) {
 			pod::Vector3f at = want;
 			pod::Quaternion<> turned = turn;
-			limen::physics::heldThrough( self, eye, at, turned );
+			limen::physics::heldThrough( self, &holder, eye, at, turned );
 			return std::make_tuple( at, turned );
 		}
 		std::tuple<limen::Object*, float> rayCast( pod::PhysicsBody& self, const pod::Vector3f& center, const pod::Vector3f& direction, sol::optional<uint32_t> mask ) {

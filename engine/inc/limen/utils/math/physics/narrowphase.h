@@ -11,6 +11,7 @@
 #include "narrowphase/mesh.h"
 #include "narrowphase/hull.h"
 #include "narrowphase/ray.h"
+#include "narrowphase/sweep.h"
 
 #include "narrowphase/gjk.h"
 #include "narrowphase/epa.h"

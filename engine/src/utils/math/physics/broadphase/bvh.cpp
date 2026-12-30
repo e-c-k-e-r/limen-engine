@@ -777,6 +777,32 @@ void impl::queryBVH( const pod::BVH& bvh, const pod::AABB& bounds, limen::stl::v
 		}
 	}
 }
+void impl::queryBVHPlace( const pod::BVH& bvh, const pod::AABB& bounds, limen::stl::vector<pod::BVH::index_t>& outIndices ) {
+	if ( !bvh.flatNodes.empty() ) {
+		const auto& nodes = bvh.flatNodes;
+		if ( !impl::aabbOverlap( bounds, bvh.rootBounds ) ) return;
+		const pod::qAABB query = impl::quantizeAABB( bounds, bvh.rootBounds, impl::computeQuantizeScale( bvh.rootBounds ) );
+		pod::BVH::index_t idx = 0;
+		while ( idx < nodes.size() ) {
+			const auto& node = nodes[idx];
+			if ( node.isUnloaded() || !impl::aabbOverlap( query, bvh.qBounds[idx] ) ) { idx = node.getSkipIndex( idx ); continue; }
+			for ( auto i = 0; i < node.getCount(); ++i ) outIndices.emplace_back( bvh.indices[node.start + i] );
+			++idx;
+		}
+		return;
+	}
+	if ( bvh.nodes.empty() ) return;
+	static thread_local limen::stl::vector<pod::BVH::index_t> stack;
+	stack.clear();
+	stack.emplace_back( 0 );
+	while ( !stack.empty() ) {
+		const auto idx = stack.back(); stack.pop_back();
+		const auto& node = bvh.nodes[idx];
+		if ( !impl::aabbOverlap( bounds, bvh.bounds[idx] ) ) continue;
+		if ( node.getCount() > 0 ) for ( auto i = 0; i < node.getCount(); ++i ) outIndices.emplace_back( bvh.indices[node.start + i] );
+		else { stack.emplace_back( node.left ); stack.emplace_back( node.right ); }
+	}
+}
 void impl::queryBVH( const pod::BVH& bvh, const pod::PhysicsBody& body, limen::stl::vector<pod::BVH::index_t>& outIndices ) {
 	return impl::queryBVH( bvh, body.bounds, outIndices );
 }

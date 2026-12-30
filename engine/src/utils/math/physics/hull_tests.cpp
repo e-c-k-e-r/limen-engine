@@ -1,6 +1,7 @@
 // Convex hulls (a mesh whose triangles are the faces of one convex shape) against a mesh floor, the way a ragdoll's limbs are when they use their model's solids (run with `test Hull`)
 #include <limen/utils/math/physics/impl.h>
 #include <limen/utils/math/physics/common.h>
+#include <limen/utils/math/physics/constraints/contact.h>
 #include <limen/engine/object/object.h>
 #include <limen/utils/tests/tests.h>
 #if LIMEN_USE_MESHOPT
@@ -240,3 +241,48 @@ TEST(Strips_ABoxRestsOnAFloorOfStrips, {
 	EXPECT_NEAR( normalY, 1.0f, 1.0e-3f );
 })
 #endif
+
+// a hull of two pieces (one draw each, as a model's solids: an elevator's floor and its wall): a capsule standing on the one and into the other meets
+// both, the wall pushing it back across, not the floor's contact alone (run with `test Hull_ACapsule`)
+TEST(Hull_ACapsuleOnOnePieceMeetsTheOtherItIsIn, {
+	auto saved = limen::physics::settings;
+	{
+		limen::physics::World world;
+		world.gravity = { 0, -9.81f, 0 };
+		// a floor slab 4 x 0.1 x 4 under y = 0 and a wall slab across x = 1 .. 1.2, 3 high
+		const auto box = []( const pod::Vector3f& lo, const pod::Vector3f& hi, limen::stl::vector<pod::Vertex_3F>& vertices, limen::stl::vector<uint32_t>& indices, limen::Mesh& mesh ) {
+			pod::DrawCommand draw;
+			draw.indexID = (uint32_t) indices.size(); draw.vertexID = (uint32_t) vertices.size(); draw.indices = 36; draw.vertices = 8; draw.instances = 1;
+			for ( int i = 0; i < 8; ++i ) vertices.emplace_back( pod::Vertex_3F{ pod::Vector3f{ ( i & 1 ) ? hi.x : lo.x, ( i & 2 ) ? hi.y : lo.y, ( i & 4 ) ? hi.z : lo.z } } );
+			indices.insert( indices.end(), { 0, 2, 3, 0, 3, 1, 4, 5, 7, 4, 7, 6, 0, 4, 6, 0, 6, 2, 1, 3, 7, 1, 7, 5, 0, 1, 5, 0, 5, 4, 2, 6, 7, 2, 7, 3 } );
+			mesh.insertIndirect( draw );
+		};
+		limen::Mesh pieces;
+		pieces.bindIndirect<pod::DrawCommand>();
+		pieces.bind<pod::Vertex_3F, uint32_t>();
+		limen::stl::vector<pod::Vertex_3F> vertices;
+		limen::stl::vector<uint32_t> indices;
+		box( { -2.0f, -0.1f, -2.0f }, { 2.0f, 0.0f, 2.0f }, vertices, indices, pieces );
+		box( { 1.0f, 0.0f, -2.0f }, { 1.2f, 3.0f, 2.0f }, vertices, indices, pieces );
+		pieces.insertVertices<pod::Vertex_3F>( vertices );
+		pieces.insertIndices<uint32_t>( indices );
+		pieces.updateDescriptor();
+		limen::Object hullObject, capsuleObject;
+		auto& hull = limen::physics::create( world, hullObject, 0.0f, pod::Vector3f{} );
+		limen::physics::initialize( hull, pieces, true );
+		auto& capsule = limen::physics::create( world, capsuleObject, 80.0f, pod::Vector3f{} );
+		limen::physics::initialize( capsule, pod::Capsule{ 0.4f, pod::Vector3f{ 0.0f, 0.5f, 0.0f } } );
+		// standing on the floor (its foot 0.9 under its middle), a tenth into the wall
+		capsule.transform->position = { 1.0f - 0.4f + 0.1f, 0.9f - 0.005f, 0.0f };
+		limen::physics::update( hull ); limen::physics::update( capsule );
+		pod::Manifold manifold;
+		EXPECT_TRUE( impl::generateManifold( capsule, hull, manifold, 1.0f / 60.0f ) );
+		bool floor = false, wall = false;
+		for ( const auto& c : manifold.points ) { floor |= std::fabs( c.normal.y ) > 0.9f; wall |= std::fabs( c.normal.x ) > 0.9f && c.penetration > 0.05f; }
+		EXPECT_TRUE( floor );
+		EXPECT_TRUE( wall );
+		limen::physics::destroy( capsuleObject );
+		limen::physics::destroy( hullObject );
+	}
+	limen::physics::settings = saved;
+})

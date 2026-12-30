@@ -416,8 +416,10 @@ namespace pod {
 		bool kinematic = false;
 		bool frozen = false;
 		bool settled = false; // it has had a step (or was woken): what it came inside of is behind it
+		const PhysicsBody* emerging = NULL; // what still it was sent off inside of (a launcher's ball in its barrel): not met until it is out of it
 		float frozenInverseMass = 0.0f;
 		pod::PhysicsBody* referenceFrame = NULL;
+		pod::Vector3f groundNormal = { 0, 1, 0 }; // where it is grounded: the steepest of the ground under it that it stands on (a ramp's, not the floor's at its foot)
 		uint16_t constraints = 0;
 		float sleepTimer = 0.0f;
 		int32_t islandID = -1;
@@ -563,6 +565,9 @@ namespace pod {
 			float arrive = 0.0f; // (s) a step at least
 			float speed = 0.0f; // (m/s) 0: any
 			float turn = 0.0f; // (rad/s) 0: any
+			// held across a portal (Portal's held object on the opposite side): the one on its holder's side it is held through, 0 none; toggled as
+			// it or its holder passes one (its holder's passes as last seen: limen::physics::heldThrough)
+			uint32_t across = 0, holderPasses = 0;
 		} drive;
 
 		// what the entity was last given and holds, in its transform's local space
@@ -611,6 +616,7 @@ namespace pod {
 		uint32_t portal = 0;
 		pod::Quaternion<> portalTurn = { 0, 0, 0, 1 };
 		uint32_t portalPasses = 0;
+		uint32_t portalFrom = 0, portalTo = 0; // the last it went into and the one it came out of
 		bool portalCut = false;
 	};
 }

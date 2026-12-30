@@ -94,11 +94,15 @@ namespace {
 			each->angularVelocity = limen::quaternion::rotate( t.orientation, each->angularVelocity );
 			each->bounds = impl::computeAABB( *each );
 		}
-		// a driven one is driven to where it was to go, carried through (until its holder says again: heldThrough)
+		// a driven one is driven to where it was to go, carried through (until its holder says again: heldThrough); held across the one it went
+		// into from its holder's side, or back to it
 		if ( body.drive.active ) {
 			body.drive.position = applied( t, body.drive.position );
 			body.drive.orientation = limen::quaternion::multiply( t.orientation, body.drive.orientation );
+			body.drive.across = body.drive.across ? 0 : from.self.id;
 		}
+		body.portalFrom = from.self.id;
+		body.portalTo = to.id;
 		body.activity.grounded = false;
 		body.activity.referenceFrame = NULL;
 		body.portal = to.id;
@@ -161,33 +165,59 @@ limen::stl::vector<pod::PortalPass> limen::physics::takePortalPasses( limen::phy
 	taken.swap( world.portals.passes );
 	return taken;
 }
-void limen::physics::heldThrough( const pod::PhysicsBody& body, const pod::Vector3f& eye, pod::Vector3f& want, pod::Quaternion<>& turn ) {
-	if ( !body.world || !body.world->portals.count.load() ) return;
+void limen::physics::heldThrough( pod::PhysicsBody& body, const pod::PhysicsBody* holder, const pod::Vector3f& eye, pod::Vector3f& want, pod::Quaternion<>& turn ) {
+	auto& drive = body.drive;
+	// its holder went through one since: held across the one it came out of, or back on its side (Portal's ToggleHeldObjectOnOppositeSideOfPortal)
+	if ( holder ) {
+		if ( drive.holderPasses != holder->portalPasses && drive.active ) drive.across = drive.across ? 0 : holder->portalTo;
+		drive.holderPasses = holder->portalPasses;
+	}
+	if ( !body.world || !body.world->portals.count.load() ) { drive.across = 0; return; }
 	limen::stl::vector<impl::OpenPortal> open;
 	impl::openPortals( *body.world, open );
 	const float distance = limen::vector::norm( want - eye );
-	if ( open.empty() || distance <= 1.0e-4f ) return;
+	if ( open.empty() || distance <= 1.0e-4f ) { drive.across = 0; return; }
 	pod::Ray ray; ray.origin = eye; ray.direction = ( want - eye ) / distance;
+	// across one: what the eye wants, through it; not looking into it and farther from it than it is held out, pulled into its partner, to come
+	// out of it (Portal's grab controller); it closed or leads nowhere, held as any
+	if ( drive.across ) {
+		const impl::OpenPortal* portal = NULL;
+		for ( const auto& p : open ) if ( p.self.id == drive.across && p.leads ) portal = &p;
+		if ( portal ) {
+			float at = 0.0f;
+			const bool looking = impl::portalEntered( { *portal }, ray, 1.0e4f, at ) != NULL;
+			if ( !looking && limen::vector::norm( eye - portal->self.position ) > distance ) {
+				const auto& partner = portal->partner;
+				want = partner.position - limen::quaternion::rotate( partner.orientation, pod::Vector3f{ 0, 0, 1 } ) * 0.05f;
+			} else want = applied( portal->through, want );
+			turn = limen::quaternion::multiply( portal->through.orientation, turn );
+			return;
+		}
+		drive.across = 0;
+	}
 	float left = distance;
 	pod::Transform<> total;
-	bool through = false;
+	uint32_t first = 0;
 	for ( int passed = 0; passed < 4; ++passed ) {
 		float at = 0.0f;
 		const auto* portal = impl::portalEntered( open, ray, left, at );
 		if ( !portal ) break;
+		if ( !first ) first = portal->self.id;
 		total.position = applied( portal->through, total.position );
 		total.orientation = limen::quaternion::multiply( portal->through.orientation, total.orientation );
 		ray.origin = applied( portal->through, ray.origin + ray.direction * at );
 		ray.direction = limen::quaternion::rotate( portal->through.orientation, ray.direction );
 		left -= at;
-		through = true;
 	}
-	if ( !through ) return;
+	if ( !first ) return;
 	const auto carried = applied( total, want );
-	const auto& at = body.transform ? body.transform->position : body.sim.position;
+	// (on the side its last hold was, which a pass carries through: not the nearer of the two, which in a room with both portals of a pair may be either)
+	const auto& at = drive.active ? drive.position : body.transform ? body.transform->position : body.sim.position;
 	if ( limen::vector::norm( at - carried ) >= limen::vector::norm( at - want ) ) return;
 	want = carried;
 	turn = limen::quaternion::multiply( total.orientation, turn );
+	// (held across the first it looks into, from now: its holder or it going through toggles it)
+	if ( drive.active ) drive.across = first;
 }
 pod::Transform<> limen::physics::through( const pod::Portal& from, const pod::Portal& to ) {
 	static const pod::Quaternion<> halfTurn = { 0, 1, 0, 0 }; // (about +y)
@@ -236,9 +266,11 @@ void impl::portalStep( limen::physics::World& world, const limen::stl::vector<im
 			if ( !portal.leads && had != p.id ) continue;
 			pod::Vector3f middle, half;
 			::boxIn( p, bounds, middle, half );
-			// over the opening, reaching its plane, not wholly past its depth
+			// over the opening, reaching its plane (or reaching it this step: what would be met there ahead of it, a bounce off what is behind the plane
+			// before it gets there, is not), not wholly past its depth
 			if ( std::fabs( middle.x ) > p.half.x + half.x || std::fabs( middle.y ) > p.half.y + half.y ) continue;
-			if ( middle.z - half.z > ON_PLANE || middle.z + half.z < -p.depth ) continue;
+			const float closing = std::max( 0.0f, -limen::vector::dot( body.velocity, normalOf( p ) ) ) * dt;
+			if ( middle.z - half.z > ON_PLANE + closing || middle.z + half.z < -p.depth ) continue;
 			// its middle is past the plane: only what came in from in front (in it last step, or past it within this one) is in it; out of the partner
 			// if it is within the opening, else still in it (tipped into its edge, held by the lining)
 			if ( middle.z < 0.0f ) {
@@ -250,6 +282,8 @@ void impl::portalStep( limen::physics::World& world, const limen::stl::vector<im
 			break;
 		}
 		for ( auto* each = &body; each; each = each->next ) each->portal = in;
+		// (one at rest that an opening comes under, a portal put beneath a cube in a pit, falls in)
+		if ( in && !had && !body.activity.awake ) { impl::wakeBody( body ); if ( body.object ) body.object->wake(); }
 		if ( !in || !body.object ) continue;
 		for ( const auto& portal : open ) if ( portal.self.id == in && portal.leads ) inside.emplace_back( pod::PortalPass{ body.object->uid(), in, portal.partner.id } );
 	}

@@ -44,6 +44,7 @@ void impl::updateActivity( pod::PhysicsBody& body, float dt ) {
 	bool wasGrounded = body.activity.grounded;
 	body.activity.grounded = false;
 	body.activity.referenceFrame = NULL;
+	body.activity.groundNormal = { 0, 1, 0 };
 
 	// update bounds
 	body.bounds = impl::computeAABB( body );

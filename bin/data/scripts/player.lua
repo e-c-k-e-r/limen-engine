@@ -156,7 +156,7 @@ local function tickHands( transform, axes )
 	local target = holdPoint( eye, physics )
 	local want = facingOf( eye ):multiply( hands.turn )
 	local origin
-	origin, want = physics:heldThrough( eye.position, target - want:rotate( hands.inside ), want ) -- (gone through a portal the eye looks through: held past it)
+	origin, want = physics:heldThrough( eye.position, target - want:rotate( hands.inside ), want, physicsBody ) -- (gone through a portal the eye looks through, or across one either went through: held past it)
 	physics:driveTo( origin, want, 0, 1000 * UNIT, math.rad( 3600 ) )
 	local now = time.current()
 	if now - hands.since > 1 then

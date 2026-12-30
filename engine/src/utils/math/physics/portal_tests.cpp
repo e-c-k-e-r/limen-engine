@@ -383,3 +383,91 @@ TEST(Portal_WhatIsPastThePartnerStopsWhatComesOut, {
 	}
 	limen::physics::settings = saved;
 })
+
+// a ball that bounces, gravity off, sent straight down onto the floor's portal goes in (its meeting the floor ahead of it, which carving stops, is past
+// the plane: a sphere's contact is where it meets the triangle) and out of the wall's: Portal's energy ball
+TEST(Portal_ABouncingBallSentDownGoesIn, {
+	auto saved = limen::physics::settings;
+	{
+		Rooms rooms;
+		limen::Object ballObject;
+		auto& ball = limen::physics::create( rooms.world, ballObject, 1.0f, pod::Vector3f{} );
+		limen::physics::initialize( ball, pod::Sphere{ 0.3f } );
+		ball.gravity = {};
+		ball.material.restitution = 1.0f; ball.material.restitutionCombine = pod::CombineMode::MAX; ball.material.staticFriction = ball.material.dynamicFriction = 0.0f; ball.material.frictionCombine = pod::CombineMode::MIN;
+		place( ballObject, ball, { 0.05f, 2.0f, 0.08f } );
+		limen::physics::setVelocity( ball, { 0.0f, -5.0f, 0.0f } );
+		rooms.run( 1.0f );
+		EXPECT_EQ( ball.portalPasses, 1u );
+		EXPECT_TRUE( ball.transform->position.x < 29.5f ); // (out of the wall's, along -x)
+		limen::physics::destroy( ballObject );
+	}
+	limen::physics::settings = saved;
+})
+// one sent off moving from inside something still (a launcher's ball in its barrel's world) goes on out of it, not put asleep in it; and meets it once out
+TEST(Portal_OneSentOffInsideSomethingStillGoesOut, {
+	auto saved = limen::physics::settings;
+	{
+		Rooms rooms( false, true );
+		limen::Object slabObject, ballObject;
+		auto& slab = limen::physics::create( rooms.world, slabObject, 0.0f, pod::Vector3f{} );
+		limen::physics::initialize( slab, pod::OBB{ .center = {}, .extent = { 1.0f, 0.1f, 1.0f } } );
+		place( slabObject, slab, { 3.0f, 3.0f, 3.0f } );
+		auto& ball = limen::physics::create( rooms.world, ballObject, 1.0f, pod::Vector3f{} );
+		limen::physics::initialize( ball, pod::Sphere{ 0.3f } );
+		ball.gravity = {};
+		ball.material.restitution = 1.0f; ball.material.restitutionCombine = pod::CombineMode::MAX; ball.material.staticFriction = ball.material.dynamicFriction = 0.0f; ball.material.frictionCombine = pod::CombineMode::MIN;
+		place( ballObject, ball, { 3.0f, 3.0f, 3.0f } );
+		limen::physics::setVelocity( ball, { 0.0f, -4.0f, 0.0f } );
+		float lowest = 3.0f, highest = -1.0f;
+		bool rose = false;
+		rooms.run( 1.5f, [&]{ lowest = std::min( lowest, ball.transform->position.y ); if ( ball.velocity.y > 0.0f ) { rose = true; highest = std::max( highest, ball.transform->position.y ); } } );
+		EXPECT_TRUE( lowest < 0.5f ); // (out of the slab, down to the floor)
+		EXPECT_TRUE( rose ); // (and back up off it)
+		EXPECT_TRUE( highest < 2.7f + 0.05f ); // (where it meets the slab from under it)
+		limen::physics::destroy( ballObject );
+		limen::physics::destroy( slabObject );
+	}
+	limen::physics::settings = saved;
+})
+// a ball dropped onto a seam of a mesh floor (two triangles, one surface) bounces straight back up, not turned by the edge between them
+TEST(Portal_ABallOnAFloorsSeamBouncesStraight, {
+	auto saved = limen::physics::settings;
+	{
+		Rooms rooms( false );
+		limen::Object ballObject;
+		auto& ball = limen::physics::create( rooms.world, ballObject, 1.0f, pod::Vector3f{} );
+		limen::physics::initialize( ball, pod::Sphere{ 0.3f } );
+		ball.gravity = {};
+		ball.material.restitution = 1.0f; ball.material.restitutionCombine = pod::CombineMode::MAX; ball.material.staticFriction = ball.material.dynamicFriction = 0.0f; ball.material.frictionCombine = pod::CombineMode::MIN;
+		place( ballObject, ball, { 3.79f, 1.5f, 3.79f } ); // (beside a square's seam, x + z = 7.5, its two triangles', away from its corners and the portal)
+		limen::physics::setVelocity( ball, { 0.0f, -5.0f, 0.0f } );
+		rooms.run( 0.6f );
+		EXPECT_TRUE( ball.velocity.y > 4.0f );
+		EXPECT_NEAR( ball.velocity.x, 0.0f, 0.2f );
+		EXPECT_NEAR( ball.velocity.z, 0.0f, 0.2f );
+		limen::physics::destroy( ballObject );
+	}
+	limen::physics::settings = saved;
+})
+// a box asleep on the floor is woken by a portal opening under it, and falls in
+TEST(Portal_OneAsleepFallsInAsAnOpeningComesUnderIt, {
+	auto saved = limen::physics::settings;
+	{
+		Rooms rooms( false );
+		limen::Object boxObject;
+		auto& box = limen::physics::create( rooms.world, boxObject, 5.0f, pod::Vector3f{} );
+		limen::physics::initialize( box, pod::OBB{ .center = {}, .extent = { 0.2f, 0.2f, 0.2f } } );
+		place( boxObject, box, { 0.1f, 0.2f, 0.2f } );
+		rooms.run( 3.0f );
+		EXPECT_FALSE( box.activity.awake ); // (at rest on the portal that leads nowhere)
+		pod::Portal a, b;
+		EXPECT_TRUE( limen::physics::getPortal( rooms.world, rooms.down, a ) && limen::physics::getPortal( rooms.world, rooms.out, b ) );
+		a.partner = rooms.out; limen::physics::setPortal( rooms.world, a );
+		b.partner = rooms.down; limen::physics::setPortal( rooms.world, b );
+		rooms.run( 2.0f );
+		EXPECT_EQ( box.portalPasses, 1u );
+		limen::physics::destroy( boxObject );
+	}
+	limen::physics::settings = saved;
+})

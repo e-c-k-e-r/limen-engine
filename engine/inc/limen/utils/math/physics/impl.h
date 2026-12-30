@@ -73,8 +73,9 @@ namespace limen {
 		// who is halfway through a portal (as of the last step): its uid, the opening it is in, the partner it leads to
 		limen::stl::vector<pod::PortalPass> LIMEN_API getPortalOccupants( const limen::physics::World& );
 		// where a body held from an eye is to be held (a gun's drive): `want` (a place) and `turn` as the eye wants them, carried through the portals the way
-		// from the eye to `want` goes into, when the body is nearer there than here (it went through; Portal's held object on the far side)
-		void LIMEN_API heldThrough( const pod::PhysicsBody& body, const pod::Vector3f& eye, pod::Vector3f& want, pod::Quaternion<>& turn );
+		// from the eye to `want` goes into, when the body is nearer there than here (it went through; Portal's held object on the far side), and held
+		// across the portal its holder (if given) or it went through without the other, until one goes back (drive.across)
+		void LIMEN_API heldThrough( pod::PhysicsBody& body, const pod::PhysicsBody* holder, const pod::Vector3f& eye, pod::Vector3f& want, pod::Quaternion<>& turn );
 		// what passing `from` into `to` does to a place, a turn or a direction: from's frame undone, half a turn about its up, into to's
 		pod::Transform<> LIMEN_API through( const pod::Portal& from, const pod::Portal& to );
 

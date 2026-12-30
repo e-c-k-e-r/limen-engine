@@ -71,3 +71,30 @@ TEST(Offset_AStillBodyUnderOneThatMovesGoesWithIt, {
 	}
 	limen::physics::settings = saved;
 })
+
+// one made under a body already moving (a model come in under its door as a save is read back mid-move): carried from its first step, it keeps
+// none of that as its own once its carrier stops
+TEST(Offset_OneMadeUnderAMovingBodyKeepsNoneOfItsSpeed, {
+	auto saved = limen::physics::settings;
+	{
+		limen::physics::World world;
+		world.gravity = { 0, -9.81f, 0 };
+		limen::Object doorObject, topObject;
+		auto& door = limen::physics::create( world, doorObject, 0.0f, pod::Vector3f{} );
+		limen::physics::initialize( door, pod::OBB{ .center = {}, .extent = { 0.5f, 0.1f, 0.5f } } );
+		for ( int i = 0; i < 10; ++i ) { limen::physics::setVelocity( door, { 0, 2.5f, 0 } ); limen::physics::tick( world, 1.0f / 60.0f ); }
+		auto& top = limen::physics::create( world, topObject, 0.0f, pod::Vector3f{} );
+		limen::physics::initialize( top, pod::OBB{ .center = {}, .extent = { 0.4f, 0.05f, 0.4f } } );
+		topObject.getComponent<pod::Transform<>>().reference = &doorObject.getComponent<pod::Transform<>>();
+		topObject.getComponent<pod::Transform<>>().position = { 0, 0.2f, 0 };
+		for ( int i = 0; i < 5; ++i ) { limen::physics::setVelocity( door, { 0, 2.5f, 0 } ); limen::physics::tick( world, 1.0f / 60.0f ); }
+		for ( int i = 0; i < 30; ++i ) { limen::physics::setVelocity( door, {} ); limen::physics::tick( world, 1.0f / 60.0f ); }
+		const float doorY = limen::transform::flatten( doorObject.getComponent<pod::Transform<>>() ).position.y;
+		const float topY = limen::transform::flatten( topObject.getComponent<pod::Transform<>>() ).position.y;
+		EXPECT_NEAR( topY - doorY, 0.2f, 1.0e-3f );
+		EXPECT_NEAR( limen::vector::norm( top.velocity ), 0.0f, 1.0e-4f );
+		limen::physics::destroy( topObject );
+		limen::physics::destroy( doorObject );
+	}
+	limen::physics::settings = saved;
+})

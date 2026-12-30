@@ -158,7 +158,7 @@ ent:bind( "tick", function( self )
 		grab.turn = eye.orientation:inverse():multiply( want ) -- (as it is let go of to +use's turning)
 		origin = hold - want:rotate( grab.offset )
 	end
-	origin, want = physics:heldThrough( eye.position, origin, want ) -- (gone through a portal the eye looks through: held past it)
+	origin, want = physics:heldThrough( eye.position, origin, want, holder:getComponent( "PhysicsBody" ) ) -- (gone through a portal the eye looks through, or across one either went through: held past it)
 	physics:driveTo( origin, want, ragdoll and 0.1 or 0.05, 5000 * 0.0254, math.rad( 5000 ) )
 	beam( eye, transform.position + transform.orientation:rotate( grab.offset ), grab.distance )
 end )

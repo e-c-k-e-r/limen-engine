@@ -238,8 +238,9 @@ bool impl::generateClippingManifold( const pod::PhysicsBody& a, const pod::Physi
 	impl::getSupportFace(a, normal, polyA, countA);
 	impl::getSupportFace(b, -normal, polyB, countB);
 
+	// (its own contact whatever the manifold holds already: a compound's other pieces' (a wall beside the floor stood on) are not this one's)
 	if ( countA < 3 || countB < 3 ) {
-		if ( manifold.points.empty() ) manifold.points.emplace_back(contact);
+		manifold.points.emplace_back(contact);
 		return true;
 	}
 
@@ -296,7 +297,7 @@ bool impl::generateClippingManifold( const pod::PhysicsBody& a, const pod::Physi
 	}
 
 	impl::reduceContacts( manifold.points, firstPoint );
-	if ( manifold.points.empty() ) manifold.points.emplace_back(contact);
+	if ( manifold.points.size() == firstPoint ) manifold.points.emplace_back(contact);
 	return true;
 }
 
@@ -350,6 +351,19 @@ void impl::reduceContacts( limen::stl::vector<pod::Contact>& points, size_t firs
 		}
 		if ( best >= candidates.size() ) break;
 		take( best );
+	}
+	// each way it is pushed keeps its deepest whatever the area of the rest (a compound's pieces: the wall beside the floor stood on, whose contact the
+	// floor's corners would leave out, and it walked through)
+	limen::stl::vector<size_t> ways;
+	for ( size_t i = 0; i < candidates.size(); ++i ) {
+		auto way = std::find_if( ways.begin(), ways.end(), [&]( size_t w ) { return limen::vector::dot( candidates[w].normal, candidates[i].normal ) > 0.866f; } );
+		if ( way == ways.end() ) ways.emplace_back( i );
+		else if ( candidates[i].penetration > candidates[*way].penetration ) *way = i;
+	}
+	if ( ways.size() > 1 ) for ( const size_t w : ways ) {
+		bool covered = false;
+		for ( const auto& k : kept ) covered |= limen::vector::dot( k.normal, candidates[w].normal ) > 0.866f && k.penetration >= candidates[w].penetration;
+		if ( !covered && !taken[w] ) take( w );
 	}
 	points.erase( points.begin() + first, points.end() );
 	for ( auto& k : kept ) points.emplace_back( k );
