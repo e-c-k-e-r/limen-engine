@@ -81,12 +81,16 @@ namespace impl {
 			}
 
 			// its look: unlit, see-through, self-lit, which its model's mesh and materials are made for; one not rendered (or the editor's alone) has none
+			// (an apparition, allobjs.osm's Apparition, is in no place the game draws until it appears, then as see-through as 0.85 at the most)
 			ext::lgs::Look look;
 			int32_t renderType = impl::PropertyRenderTypeEnum::RENDER_NORMALLY;
+			bool apparition = false;
+			for ( const auto& script : ctx.scriptsOf( objectID ) ) apparition = apparition || limen::string::lowercase( script ) == "apparition";
 			{
 				ctx.findInheritedProperty( objectID, ctx.properties.renderType, renderType );
 				look.unlit = renderType == impl::PropertyRenderTypeEnum::RENDER_UNLIT;
 				ctx.findInheritedProperty( objectID, ctx.properties.renderAlpha, look.alpha );
+				if ( apparition ) look.alpha = 0.85f;
 				float illumination = 0.0f;
 				if ( ctx.findInheritedProperty( objectID, ctx.properties.selfIllum, illumination ) ) look.illumination = illumination;
 			}
@@ -116,7 +120,7 @@ namespace impl {
 			limen::stl::string modelName, meshPath;
 			int32_t refs = 1;
 			const bool rendered = renderType != impl::PropertyRenderTypeEnum::RENDER_NOT_AT_ALL && renderType != impl::PropertyRenderTypeEnum::RENDER_EDITOR_ONLY
-				&& !( ctx.findInheritedProperty( objectID, ctx.properties.hasRefs, refs ) && refs == 0 ); // (no refs: the game draws it nowhere)
+				&& ( apparition || !( ctx.findInheritedProperty( objectID, ctx.properties.hasRefs, refs ) && refs == 0 ) ); // (no refs: the game draws it nowhere)
 			if ( rendered && ctx.findInheritedProperty( objectID, ctx.modelNames, modelName ) && !modelName.empty() ) node.mesh = meshOf( modelName, meshPath );
 			// one drawn nearer than it is (Z-Bias: a sign, a decal on a wall, made flat on it): lifted off it along the way its faces look, half a
 			// centimetre a step (the game's depth bias, rendobj.cpp's lgd3d_push_zbias_i, as a decal's lift: Source's overlays are laid off their faces)
@@ -126,6 +130,18 @@ namespace impl {
 					auto& transform = builder.draft().transform;
 					const auto way = limen::quaternion::rotate( transform.orientation, limen::vector::normalize( found->second ) );
 					builder.position( transform.position + way * ( 0.005f * (float) std::min( bias, 16 ) ) );
+				}
+			}
+
+			// a camera's looks by how alert it is: its CameraAlert script sets its ModelName camgrn at 0 and 1, camyel at 2, camred at 3 (allobjs.osm);
+			// and broken, its Camera Corpse's camdam
+			bool alerts = false;
+			for ( const auto& script : ctx.scriptsOf( objectID ) ) alerts = alerts || limen::string::lowercase( script ) == "cameraalert";
+			if ( alerts && node.mesh >= 0 ) {
+				for ( const char* name : { "camgrn", "camyel", "camred", "camdam" } ) {
+					limen::stl::string key;
+					if ( meshOf( name, key ) < 0 ) { object.alertModels.clear(); break; }
+					object.alertModels.emplace_back( key );
 				}
 			}
 
@@ -231,6 +247,25 @@ namespace impl {
 			}
 			// bind a weapon's or ammo's (System Shock 2's)
 			impl::bindWeapon( ctx, objectID, object );
+			// a grub or a swarm (an AI with no creature: a model or particles that crawl or fly at what they hunt) as a walker
+			if ( const auto set = limen::string::lowercase( object.ai ); ( set == "grub" || set == "swarmer" ) && object.vitals ) impl::bindWalker( ctx, objectID, object );
+			// what an AI performs (its watches, its signal responses)
+			if ( const auto set = limen::string::lowercase( object.ai ); !set.empty() && set != "null" ) impl::bindScenes( ctx, objectID, object );
+			// an AI signal trap's signal (TrapSignal: what it tells the AIs it is linked to as it is turned on)
+			for ( const auto& script : object.scripts ) if ( limen::string::lowercase( script ) == "trapsignal" ) ctx.findInheritedProperty( objectID, ctx.properties.signalType, object.signal );
+			// an egg lets out its grub or swarm as it is turned on (its script's, SwarmerEgg, GrubEgg: the archetype it makes, by name); a goo egg the
+			// goo it spits (GooEgg's Egg Goo Emitter) and its cloud of venom (EggGooCloud)
+			const auto archetypeNamed = [&]( const char* name ) { for ( const auto& [ id, named ] : ctx.archetypes ) if ( id < 0 && named == name ) return id; return 0; };
+			for ( const auto& script : object.scripts ) {
+				const auto lower = limen::string::lowercase( script );
+				if ( lower == "gooegg" ) {
+					if ( const int32_t spits = archetypeNamed( "Egg Goo Emitter" ) ) object.hatches = FMT_FORMAT( "dark-object://corpse/{}.json", spits );
+					if ( const int32_t cloud = archetypeNamed( "EggGooCloud" ) ) object.hatchesToo.emplace_back( FMT_FORMAT( "dark-object://corpse/{}.json", cloud ) );
+					continue;
+				}
+				const char* made = lower == "swarmeregg" ? "Swarm" : lower == "grubegg" ? "Grub" : nullptr;
+				if ( const int32_t id = made ? archetypeNamed( made ) : 0 ) object.hatches = FMT_FORMAT( "dark-object://ai/{}.json", id );
+			}
 
 			// bind physics
 			PropertyPhysType physType;
@@ -246,6 +281,10 @@ namespace impl {
 				} else {
 					physics.set( "physics.type", "mesh" );
 				}
+				// (seen through by an AI but where it is a door that blocks vision or Blocks AI Vision: Dark's AISightCast meets the world and those)
+				int32_t blocks = 0;
+				const bool hides = ( isDoor && doorProp.vision_blocking ) || ( ctx.findInheritedProperty( objectID, ctx.properties.blocksVision, blocks ) && blocks );
+				if ( !hides ) physics.set( "physics.see through", true );
 
 				PropertyPhysAttr physAttr;
 				if ( ctx.findInheritedProperty( objectID, ctx.properties.physAttr, physAttr ) ) {
@@ -387,7 +426,8 @@ namespace impl {
 					// (a walker's joints named its own: walkers alike are many, its NPC finds its head by name)
 					static const char* const WALKERS[] = { "melee", "ranged", "rangedmelee", "rangedexplode", "protocol" };
 					const auto set = limen::string::lowercase( object.ai );
-					const bool walking = living && hasSaved && std::any_of( std::begin( WALKERS ), std::end( WALKERS ), [&]( const char* name ) { return set == name; } );
+					// (an apparition performs its scenes: a walker that does not fight)
+					const bool walking = ( living && hasSaved && std::any_of( std::begin( WALKERS ), std::end( WALKERS ), [&]( const char* name ) { return set == name; } ) ) || ( hasSaved && apparition );
 					const auto prefix = walking ? FMT_FORMAT( "{}#{}", limen::graph::nameOf( import, (int32_t) nodeID ), objectID ) : limen::stl::string();
 					impl::buildCreature( import, (int32_t) nodeID, ctx.skeletons.at( meshPath ), rotations, prefix );
 					if ( !idle.empty() && !clip.rotations.empty() ) impl::playCreature( import, (int32_t) nodeID, ctx.skeletons.at( meshPath ), clip, idle, (float) ( objectID % 97 ) * 0.173f );
@@ -399,17 +439,29 @@ namespace impl {
 						auto& walker = *object.walker;
 						const auto& skeleton = ctx.skeletons.at( meshPath );
 						const int32_t type = ctx.creatures.at( objectID ).type, actor = impl::actorOfCreature( type );
-						// its eye its head joint's (AI_VisJoint: kCJ_Head, by its creature type's joint map: shkcrhum.cpp, shkcrmky.cpp...)
-						static const int32_t HEADS[] = { 19, -1, -1, 19, 17, -1, 0, 19, 0, -1 };
-						const int32_t head = 0 <= type && type < (int32_t) std::size( HEADS ) ? HEADS[type] : -1;
-						for ( size_t k = 0; head >= 0 && k < skeleton.ids.size(); ++k ) if ( skeleton.ids[k] == head && skeleton.fractions[k] >= 1.0f ) walker.eye = k < skeleton.names.size() ? FMT_FORMAT( "{}_{}", prefix, skeleton.names[k] ) : FMT_FORMAT( "{}_joint{}", prefix, skeleton.ids[k] );
+						// its creature joints (kCJ_*: 1 its head, 12 its right fingers...) as its skeleton's, by its creature type's joint map (shkcrhum.cpp,
+						// shkcrdrd.cpp, shkcrara.cpp...: the humanoid's is the rumbler's, the monkey's, SHODAN's; the arachnids' a head alone; none the overlord's)
+						static const int32_t HUMANOID[] = { -1, 19, 9, 18, 8, 10, 11, 12, 13, 14, 15, 16, 17, 6, 7, 4, 5, 2, 3, 0, 1, -1 };
+						static const int32_t DROID[] = { -1, 17, 10, 9, 8, 11, 12, 13, 14, 15, 16, -1, -1, 6, 7, 4, 5, 2, 3, 0, 1, -1 };
+						static const int32_t ARACHNID[] = { -1, 0, -1, -1, 0, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1 };
+						static const int32_t* const MAPS[] = { HUMANOID, nullptr, nullptr, HUMANOID, DROID, nullptr, ARACHNID, HUMANOID, ARACHNID, HUMANOID };
+						const auto nodeOf = [&]( int32_t joint ) -> limen::stl::string {
+							const int32_t* map = 0 <= type && type < (int32_t) std::size( MAPS ) ? MAPS[type] : nullptr;
+							const int32_t id = map && 0 < joint && joint < (int32_t) std::size( HUMANOID ) ? map[joint] : -1;
+							for ( size_t k = 0; id >= 0 && k < skeleton.ids.size(); ++k ) if ( skeleton.ids[k] == id && skeleton.fractions[k] >= 1.0f ) return k < skeleton.names.size() ? FMT_FORMAT( "{}_{}", prefix, skeleton.names[k] ) : FMT_FORMAT( "{}_joint{}", prefix, skeleton.ids[k] );
+							return "";
+						};
+						// its eye its head's (AI_VisJoint: kCJ_Head); its shots leave from its AIProjectile's joint
+						walker.eye = nodeOf( 1 );
+						walker.muzzle = nodeOf( walker.launch );
 						limen::stl::string tags;
 						ctx.findInheritedProperty( objectID, ctx.properties.motActorTags, tags );
 						float warp = 1.0f;
 						ctx.findInheritedProperty( objectID, ctx.properties.timeWarp, warp );
 						if ( !( warp > 0.0f ) ) warp = 1.0f;
 						if ( !idle.empty() ) walker.clips["stand"] = FMT_FORMAT( "dark:creature:{}:{}", nodeID, idle );
-						const auto clipOf = [&]( const char* activity, const char* more, bool joined ) -> int32_t {
+						for ( size_t k = 0; k < skeleton.ids.size(); ++k ) if ( skeleton.fractions[k] >= 1.0f ) walker.feet = std::max( walker.feet, -skeleton.positions[k].z * impl::darkToMeters );
+						const auto clipOf = [&]( const char* activity, const char* more, bool joined, impl::Rooted rooted = impl::Rooted::IN_PLACE ) -> int32_t {
 							const int32_t schema = ctx.motions.schema( actor, tags.empty() ? limen::stl::string( more ) : tags + ", " + more );
 							const auto motions = ctx.motions.motionsOf( schema );
 							impl::MotionClip whole;
@@ -426,7 +478,7 @@ namespace impl {
 							}
 							if ( whole.frames < 2 ) return -1;
 							whole.fps /= ctx.motions.slowedOf( schema, warp );
-							const auto name = impl::clipCreature( import, (int32_t) nodeID, skeleton, whole, motions.front(), false, FMT_FORMAT( "dark:creature:{}:{}", nodeID, activity ) );
+							const auto name = impl::clipCreature( import, (int32_t) nodeID, skeleton, whole, motions.front(), rooted, FMT_FORMAT( "dark:creature:{}:{}", nodeID, activity ) );
 							if ( !name.empty() ) walker.clips[activity] = name;
 							return schema;
 						};
@@ -434,10 +486,18 @@ namespace impl {
 						// (a normal swing: Direction 0, aicbhtoh.cpp; a melee one's flinch is its combat's, Direction 7)
 						clipOf( "swing", "MeleeCombat 0, Attack 0, Direction 0", false );
 						clipOf( "shoot", "RangedCombat 0", false );
+						if ( walker.explodes ) clipOf( "explode", "Explode 0", false );
 						if ( clipOf( "flinch", "MeleeCombat 0, ReceiveWound 0, Direction 7", false ) < 0 ) clipOf( "flinch", "ReceiveWound 0", false );
+						// what its scenes play: their motion tags' clips (a cut scene's: cs 191), by activity "scene:<tags>", carrying it as they move it
+						// (the game moves a creature by its motion); none, none
+						for ( auto& scene : object.scenes ) for ( auto& step : scene.steps ) if ( step.kind == "play" && step.what.starts_with( "tags:" ) ) {
+							const auto tags = step.what.substr( 5 ), activity = "scene:" + tags;
+							if ( !walker.clips.count( activity ) ) clipOf( activity.c_str(), tags.c_str(), false, impl::Rooted::CARRIED );
+							step.what = walker.clips.count( activity ) ? activity : limen::stl::string();
+						}
 						if ( const float speed = ctx.motions.speedOf( walks, warp ) * impl::darkToMeters; speed > 0.1f ) walker.walk = speed;
 						if ( const float speed = ctx.motions.speedOf( runs, warp ) * impl::darkToMeters; speed > 0.1f ) walker.run = speed;
-						LIMEN_MSG_DEBUG_IN( Asset, "Walker {} ({}, {}): walks {:.2f} m/s, runs {:.2f}, {} clips, swing #{}, shot #{}", objectID, builder.draft().name, walker.set, walker.walk, walker.run, walker.clips.size(), walker.swing, walker.shot );
+						LIMEN_MSG_DEBUG_IN( Asset, "Walker {} ({}, {}): walks {:.2f} m/s, runs {:.2f}, {} clips, swing #{}, shot #{} from {}, patrols {} markers", objectID, builder.draft().name, walker.set, walker.walk, walker.run, walker.clips.size(), walker.swing, walker.shot, walker.muzzle.empty() ? limen::stl::string( "its eye" ) : walker.muzzle, walker.route.size() );
 					}
 					// one that can die and leaves nothing: its death, the game's for its tags and Crumple, Die (aideath.cpp), falling as the motion moves its root
 					if ( object.vitals && object.vitals->corpses.empty() && hasSaved ) {
@@ -445,7 +505,7 @@ namespace impl {
 						impl::MotionClip dying;
 						ctx.findInheritedProperty( objectID, ctx.properties.motActorTags, tags );
 						tags += tags.empty() ? "crumple, die" : ", crumple, die";
-						if ( ctx.motions.find( impl::actorOfCreature( ctx.creatures.at( objectID ).type ), tags, death ) && impl::readClip( death, dying ) ) object.vitals->death = impl::clipCreature( import, (int32_t) nodeID, ctx.skeletons.at( meshPath ), dying, death, true );
+						if ( ctx.motions.find( impl::actorOfCreature( ctx.creatures.at( objectID ).type ), tags, death ) && impl::readClip( death, dying ) ) object.vitals->death = impl::clipCreature( import, (int32_t) nodeID, ctx.skeletons.at( meshPath ), dying, death, impl::Rooted::POSED );
 					}
 					limen::graph::builderOf( import ).set( "graph.renderer.skinned", true );
 				} else {

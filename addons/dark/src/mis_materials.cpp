@@ -176,7 +176,9 @@ namespace impl {
 					if ( !findTexture( ctx.fileDatabase, ctx.families, matName, targetPath, family ) || !decodeTexture( targetPath, family, ctx.palettes, image ) ) {
 						LIMEN_MSG_DEBUG_IN(Asset, "Could not load material: {}", matName);
 						limen::image::load( image, missing_pixels, { 2, 2 }, 8, 4 );
-					} else {
+					} else if ( imageName.find( '/' ) != limen::stl::string::npos || imageName.ends_with( '_' ) ) {
+						// (a world texture, of a family, with any frames beside it; a model's only where it names itself `<name>_`: one naming
+						// `green` keeps its own, though `green_1` is beside it, anim_txt.c's ectsAnimTxtCheckLoad)
 						animateFrames( import, ctx, imageName, targetPath, family );
 					}
 					textureID = (int32_t) model.textures.size();

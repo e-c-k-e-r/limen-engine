@@ -9,12 +9,12 @@
 #include <cstdlib>
 
 namespace impl {
-	void parseEnvSoundTree(
+	void walkTagTree(
 		limen::stl::reader& reader,
 		const limen::stl::unordered_map<int32_t, limen::stl::string>& tagMap,
 		const limen::stl::unordered_map<int32_t, limen::stl::string>& valueMap,
-		limen::stl::string currentTags,
-		impl::DarkContext& ctx
+		const limen::stl::string& currentTags,
+		const std::function<void( int32_t, float, const limen::stl::string& )>& each
 	) {
 		const auto* dataSize = reader.read<int32_t>();
 		if (!dataSize) return;
@@ -22,7 +22,7 @@ namespace impl {
 		for (int i = 0; i < *dataSize; ++i) {
 			const auto* data = reader.read<sTagDBData>();
 			if (!data) return;
-			ctx.properties.classTag[data->objId] = currentTags;
+			each( data->objId, data->weight, currentTags );
 		}
 
 		const auto* branchSize = reader.read<int32_t>();
@@ -58,7 +58,7 @@ namespace impl {
 				newTags += FMT_FORMAT("{} [{}-{}]", tagName, key->minVal, key->maxVal);
 			}
 
-			parseEnvSoundTree(reader, tagMap, valueMap, newTags, ctx);
+			walkTagTree(reader, tagMap, valueMap, newTags, each);
 		}
 	}
 

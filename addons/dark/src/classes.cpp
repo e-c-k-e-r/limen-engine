@@ -40,6 +40,16 @@ namespace {
 	}
 	// a schema query by its class tags
 	limen::stl::string tagged( const limen::stl::string& tags, const char* rest ) { return "tags:" + ( tags.empty() ? limen::stl::string( rest ) : tags + ", " + rest ); }
+	// what an AI says, its voice's lines as the engine's: quiet a couple of seconds after each (the game waits for its schema to end: a line of
+	// its runs a second or two)
+	limen::stl::unordered_map<limen::stl::string, limen::NpcBehavior::Line> linesOf( const ext::lgs::DarkObject::Guard& g ) {
+		limen::stl::unordered_map<limen::stl::string, limen::NpcBehavior::Line> lines;
+		for ( const auto& [ event, from ] : g.lines ) {
+			auto& line = lines[event];
+			line.sounds = from.sounds; line.quiet = 2.0f; line.again = { from.again[0], from.again[1] }; line.priority = from.priority;
+		}
+		return lines;
+	}
 
 	// the game's teams as NPC factions (aiteams.h: 0 good, the player's; 1 neutral; 2-6 bad 1-5): any two teams that are not neutral and not the
 	// same are opponents (AITeamCompare), told as the add-on comes and forgotten as it goes
@@ -66,6 +76,7 @@ namespace {
 		// System Shock 2's: what a use of an item does (the manual's: a med hypo heals ten, a medical kit to full, a portable battery fully replenishes
 		// one item), and a recharging station, which recharges all powered weapons
 		HEAL = 1u << 23, HEAL_FULL = 1u << 24, BATTERY = 1u << 25, RECHARGER = 1u << 26,
+		APPARITION = 1u << 27, // a ghost: unseen until its scene fades it in (ApparBegin), out at its end (ApparEnd)
 	};
 	// dark's scripts, case-insensitive; unlisted ones have no role
 	struct Script { const char* name; uint32_t roles; };
@@ -78,7 +89,7 @@ namespace {
 		{ "trapdestroyer", REMOVE }, { "trapdestroy", REMOVE }, { "trapterminator", REMOVE | TAKES_USE }, { "destroyallbyname", REMOVE_BY_NAME | TAKES_USE },
 		{ "trapteleport", TELEPORT | TAKES_USE },
 		{ "trapqbset", QUEST | RELAY }, { "trapquestbitsimple", QUEST },
-		{ "relaytrap", RELAY }, { "traprouter", RELAY }, { "elevatorbutton", RELAY }, { "rerouteelevatorbutton", RELAY },
+		{ "relaytrap", RELAY }, { "traprouter", RELAY }, { "elevatorbutton", RELAY }, { "rerouteelevatorbutton", RELAY }, { "trapsignal", RELAY },
 		{ "trapemail", RELAY }, // its email is the game's, not shown; the traps it leads to go on
 		{ "oncerouter", RELAY | ONCE }, { "trapdelay", RELAY | DELAY }, { "trapinverter", RELAY | INVERT }, { "requirealltrap", RELAY | REQUIRE_ALL },
 		{ "trapqbfilter", RELAY | REQUIRE_QUEST }, { "trapqbnegfilter", RELAY | REQUIRE_NOT_QUEST },
@@ -86,6 +97,9 @@ namespace {
 		{ "trapsound", SOUND_TRAP }, { "trapsoundamb", SOUND_TRAP },
 		{ "trapmessage", MESSAGE | TAKES_USE },
 		{ "medpatchscript", HEAL }, { "medkitscript", HEAL_FULL }, { "battery", BATTERY }, { "energystation", RECHARGER | TAKES_USE },
+		{ "apparition", APPARITION },
+		// an egg opens (its model tweq) as it is turned on, its tripwire's: what it lets out, its own (LauncherBehavior)
+		{ "grubegg", TWEQ_TRAP }, { "swarmeregg", TWEQ_TRAP }, { "gooegg", TWEQ_TRAP },
 	};
 	uint32_t rolesOf( const limen::stl::vector<limen::stl::string>& scripts ) {
 		uint32_t roles = 0;
@@ -125,7 +139,14 @@ bool ext::lgs::describeClass( limen::description::Builder& builder, const DarkOb
 		wrote = true;
 	}
 	if ( !dark.links.empty() && !::isSet( builder, "io.links" ) ) {
-		builder.set( "io.links", ::linked( dark.links ) );
+		auto links = ::linked( dark.links );
+		// (an AI signal trap tells the AIs it switches to perform its signal as it passes on: TrapSignal's)
+		if ( !dark.signal.empty() ) for ( const auto& from : dark.links ) if ( from.flavor == "SwitchLink" && from.object ) {
+			limen::io::Link told;
+			told.relation = "OnTrigger"; told.target = FMT_FORMAT( "#{}", *from.object ); told.input = "Perform"; told.parameter = dark.signal;
+			links.emplace_back( told );
+		}
+		builder.set( "io.links", links );
 		wrote = true;
 	}
 	if ( !dark.from.empty() && !::isSet( builder, "io.from" ) ) {
@@ -167,8 +188,17 @@ bool ext::lgs::describeClass( limen::description::Builder& builder, const DarkOb
 		builder.set( "npc.eye", limen::NpcBehavior::Place{ "", pod::Vector3f{ 0, g.eye, 0 } } ).set( "actor.eye", pod::Vector3f{ 0, g.eye, 0 } ); // (its eye at its place: the game's zOffset)
 		builder.set( "npc.memory.moderate", g.moderate ).set( "npc.memory.reaction", g.reaction ).set( "npc.memory.alerted", g.reaction ).set( "npc.memory.near", g.near );
 		builder.set( "npc.memory.decay", g.decay ).set( "npc.memory.free", g.free ).set( "npc.memory.forget", 120.0f );
-		builder.set( "npc.memory.floor", g.floor ).set( "npc.memory.engage", g.engage ).set( "npc.memory.hurts", !g.camera ); // (cameras: AI_NoticeDmg false)
+		builder.set( "npc.memory.floor", g.floor ).set( "npc.memory.most", g.most ).set( "npc.memory.engage", g.engage ).set( "npc.memory.hurts", !g.camera ); // (cameras: AI_NoticeDmg false)
 		builder.set( "npc.hearing.reach", g.hearing );
+		// (a camera's: camto1..3 as it comes up, cambak as it calms, camat2..3 while it stays; only those, as cAICamera::OnAlertness says them: it
+		// says nothing as it loses sight of one, still on its guard until it calms)
+		if ( !g.lines.empty() ) {
+			auto lines = ::linesOf( g );
+			if ( g.camera ) for ( const char* quiet : { "found", "lost", "active", "hurt", "die" } ) lines.erase( quiet );
+			builder.set( "npc.lines", lines );
+		}
+		if ( g.silent ) builder.set( "npc.silent", true );
+		if ( g.frozen ) builder.set( "npc.frozen", true );
 		if ( !g.yaw.empty() ) builder.set( "npc.aim.yaw", g.yaw );
 		// (a Dark model faces its +x: the engine's +x, a quarter turn off its forward)
 		builder.set( "npc.aim.speed", g.turn ).set( "npc.aim.yaw limits", pod::Vector2f{ -180, 180 } ).set( "npc.aim.rest", pod::Vector2f{ 90, 0 } );
@@ -177,8 +207,15 @@ bool ext::lgs::describeClass( limen::description::Builder& builder, const DarkOb
 			builder.set( "npc.aim.pitch limits", pod::Vector2f{ -90, 90 } );
 			builder.set( "npc.aim.sweep", pod::Vector2f{ half, 0 } ).set( "npc.aim.sweep rate", pod::Vector2f{ g.scanSpeed / half, 0 } );
 			builder.set( "alarm.follows", (uint8_t) 2 ).set( "alarm.hold", std::max( 0.5f, g.free ) ).set( "alarm.signals", true );
-			builder.set( "alarm.levels", limen::stl::vector<limen::stl::string>{ "schema:cambak", "schema:camto1", "schema:camto2", "schema:camto3" } );
 			builder.set( "patrol.idle", limen::stl::string( "sweep" ) );
+			// (green calm and at 1, yellow at 2, red at 3: its CameraAlert script's models, its skins; broken once dead)
+			if ( dark.alertModels.size() == 4 ) {
+				builder.behavior( "AnimatedBehavior" ).set( "animated.skins", dark.alertModels ).set( "animated.skin", (int32_t) 0 );
+				builder.set( "npc.skins", limen::stl::vector<int32_t>{ 0, 0, 1, 2 } ).set( "npc.death.skin", (int32_t) 3 );
+			}
+			// its death: its class's (camdie: CreatureType Camera, Event Death) and its sparks
+			if ( !dark.tags.empty() ) builder.set( "health.death.sound", ::tagged( dark.tags, "Event Death" ) );
+			builder.set( "health.death.flash", pod::Vector4f{ 1.0f, 0.85f, 0.5f, 1.0f } );
 		} else {
 			builder.set( "npc.aim.pitch limits", pod::Vector2f{ -g.pitch, g.pitch } ).set( "npc.aim.cone", g.cone ).set( "npc.aim.sweep", pod::Vector2f{ 0, 0 } );
 			// (it opens at 3 where it pops up, looks about while over 1)
@@ -202,7 +239,9 @@ bool ext::lgs::describeClass( limen::description::Builder& builder, const DarkOb
 	if ( dark.walker ) {
 		const auto& w = *dark.walker;
 		const auto& g = w.senses;
-		builder.behavior( "ActorBehavior" ).behavior( "NpcBehavior" ).behavior( "AttackBehavior" ).behavior( "SearchBehavior" ).behavior( "PatrolBehavior" );
+		const bool apparition = ( ::rolesOf( dark.scripts ) & APPARITION ) != 0;
+		builder.behavior( "ActorBehavior" ).behavior( "NpcBehavior" );
+		if ( !apparition ) builder.behavior( "AttackBehavior" ).behavior( "SearchBehavior" ).behavior( "PatrolBehavior" );
 		builder.set( "actor.faction", ::factionOf( g.team ) ).set( "actor.class", w.set );
 		limen::stl::vector<limen::NpcBehavior::Cone> cones;
 		for ( const auto& c : g.cones ) { limen::NpcBehavior::Cone cone; cone.angle = c.angle; cone.height = c.height; cone.range = c.range; cone.level = 3; cone.alerts = c.alerts; cone.behind = c.behind; cones.emplace_back( cone ); }
@@ -211,29 +250,92 @@ bool ext::lgs::describeClass( limen::description::Builder& builder, const DarkOb
 		builder.set( "npc.eye", limen::NpcBehavior::Place{ w.eye, pod::Vector3f{ 0, w.eye.empty() ? g.eye : 0.0f, 0 } } ).set( "actor.eye", pod::Vector3f{ 0, g.eye, 0 } );
 		builder.set( "npc.memory.moderate", g.moderate ).set( "npc.memory.reaction", g.reaction ).set( "npc.memory.alerted", g.reaction ).set( "npc.memory.near", g.near );
 		builder.set( "npc.memory.decay", g.decay ).set( "npc.memory.free", g.free ).set( "npc.memory.forget", 120.0f );
-		builder.set( "npc.memory.floor", g.floor ).set( "npc.memory.engage", g.engage ).set( "npc.memory.hurts", true );
+		builder.set( "npc.memory.floor", g.floor ).set( "npc.memory.most", g.most ).set( "npc.memory.engage", g.engage ).set( "npc.memory.hurts", true );
 		builder.set( "npc.hearing.reach", g.hearing );
+		if ( !g.lines.empty() ) builder.set( "npc.lines", ::linesOf( g ) );
+		if ( g.silent ) builder.set( "npc.silent", true );
+		if ( g.frozen ) builder.set( "npc.frozen", true );
 		// (a Dark model faces its +x: the engine's +x, a quarter turn off its forward)
 		builder.set( "npc.aim.rest", pod::Vector2f{ 90, 0 } ).set( "npc.aim.yaw limits", pod::Vector2f{ -60, 60 } ).set( "npc.aim.pitch limits", pod::Vector2f{ -60, 60 } );
 		builder.set( "npc.aim.speed", 180.0f ).set( "npc.aim.cone", 15.0f );
 		builder.set( "npc.move.motor", limen::stl::string( "body" ) ).set( "npc.move.walk", w.walk ).set( "npc.move.run", w.run ).set( "npc.move.turn", 180.0f );
+		// one that flies (an overlord, a swarm: AI_MoveZOffset) goes along its way as high over the floor, its body carried (massless: it does not fall)
+		if ( w.above > 0.0f ) builder.set( "npc.move.motor", limen::stl::string( "path" ) ).set( "npc.move.above", w.above ).set( "physics.mass", 0.0f );
+		else if ( w.mass > 0.0f ) builder.set( "physics.mass", w.mass ).set( "physics.linearFactor", pod::Vector3f{ 1, 1, 1 } ); // (a grub at rest in its mission: a body that walks has weight, and goes every way)
+		// a grub leaps at what it hunts; a swarm draws back after it strikes, and closes in again
+		if ( w.leap.reach > 0.0f ) builder.set( "attack.leap.reach", w.leap.reach ).set( "attack.leap.speed", w.leap.forward ).set( "attack.leap.every", pod::Vector2f{ w.leap.least, w.leap.most } );
+		if ( w.withdraw > 0.0f ) builder.set( "attack.withdraw", w.withdraw );
+		// (a swarm is a cloud of bugs: shot, in no one's way)
+		if ( w.set == "swarmer" ) builder.set( "physics.category", limen::stl::string( "loot" ) ).set( "physics.mask", limen::stl::string( "none" ) );
+		// an apparition (a ghost, a creature with no body: NonPhysCreature) goes through all, unseen by NPCs, until its scene fades it in: its
+		// script's, as see-through as it is drawn, 0.05 more each tenth of a second, saying its sound (ObjSoundName) and looping its class's
+		// (Event StateChange, LoopState Loop) until it fades out
+		if ( apparition ) {
+			builder.set( "npc.move.motor", limen::stl::string( "path" ) ).set( "npc.move.feet", w.feet ).set( "physics.mass", 0.0f );
+			builder.set( "physics.category", limen::stl::string( "loot" ) ).set( "physics.mask", limen::stl::string( "none" ) );
+			builder.set( "actor.hidden", true );
+			builder.behavior( "VisibilityBehavior" );
+			builder.set( "visibility.shown", false ).set( "visibility.rate", 0.5f / 0.85f );
+			if ( !dark.sound.empty() ) builder.set( "visibility.sound", "schema:" + dark.sound );
+			builder.set( "visibility.loop", ::tagged( dark.tags, "Event StateChange, LoopState Loop" ) );
+		}
 		limen::stl::unordered_map<limen::stl::string, limen::stl::vector<limen::stl::string>> activities;
 		for ( const auto& [ activity, clip ] : w.clips ) activities[activity] = { clip };
 		builder.set( "npc.activities", activities );
 		builder.set( "npc.move.standing", limen::stl::string( "stand" ) ).set( "npc.move.wary", limen::stl::string( "stand" ) );
 		builder.set( "npc.move.walking", limen::stl::string( "walk" ) ).set( "npc.move.running", limen::stl::string( "run" ) );
-		// how it fights: one of a ranged set shoots (rangedmelee too: its swing up close is not yet), the rest swing
-		const bool shoots = w.shot && w.set != "melee";
-		if ( shoots || w.swing ) {
+		// how it fights: one of a ranged set shoots, the rest swing, a rangedmelee one both (its swing within its `close`); its swing or its shot
+		// played as its weapon has it (weapon.activities), at its weapon's rate
+		const bool shoots = w.shot && w.set != "melee", swings = w.swing && ( !shoots || w.close > 0.0f );
+		limen::stl::vector<limen::stl::string> weapons;
+		if ( shoots ) weapons.emplace_back( FMT_FORMAT( "dark-object://shot/{}.json", w.shot ) );
+		if ( swings ) weapons.emplace_back( FMT_FORMAT( "dark-object://swing/{}.json", w.swing ) );
+		if ( !weapons.empty() ) {
 			builder.behavior( "InventoryBehavior" );
-			builder.set( "inventory.items", limen::stl::vector<limen::stl::string>{ shoots ? FMT_FORMAT( "dark-object://shot/{}.json", w.shot ) : FMT_FORMAT( "dark-object://swing/{}.json", w.swing ) } );
-			builder.set( "inventory.held", (int32_t) 0 ).set( "inventory.takes", false );
-			builder.set( "attack.reach", shoots ? w.shoots : w.reach );
-			if ( w.clips.count( shoots ? "shoot" : "swing" ) ) builder.set( "attack.activities", limen::stl::vector<limen::stl::string>{ shoots ? "shoot" : "swing" } );
-			builder.set( "attack.fire.burst", 1u ).set( "attack.fire.pause", shoots ? 1.5f : 0.6f );
+			builder.set( "inventory.items", weapons ).set( "inventory.held", (int32_t) 0 ).set( "inventory.takes", false );
+			builder.set( "attack.reach", shoots ? w.shoots : w.reach ).set( "attack.activities", limen::stl::vector<limen::stl::string>{ "attack" } );
+			if ( shoots && swings ) builder.set( "attack.close", w.close );
 		}
+		// one that blows up: it runs at its enemy and within its reach plays its Explode once and dies, its death its blast (its corpse)
+		if ( w.explodes ) builder.set( "attack.reach", w.reach ).set( "attack.dies", true ).set( "attack.activities", limen::stl::vector<limen::stl::string>{ "explode" } );
+		if ( !w.muzzle.empty() ) builder.set( "npc.muzzles", limen::stl::vector<limen::NpcBehavior::Place>{ limen::NpcBehavior::Place{ w.muzzle, pod::Vector3f{} } } );
 		builder.set( "attack.lost", 1.5f ).set( "attack.grace.player", 0.3f ).set( "attack.grace.other", 0.2f );
 		builder.set( "search.time", 10.0f ).set( "patrol.idle", limen::stl::string( "post" ) );
+		if ( w.clips.count( "flinch" ) ) builder.behavior( "FlinchBehavior" ); // (its ReceiveWound: "flinch")
+		if ( !w.route.empty() ) {
+			limen::stl::vector<limen::stl::string> route;
+			for ( const int32_t marker : w.route ) route.emplace_back( FMT_FORMAT( "#{}", marker ) );
+			builder.set( "patrol.route", route ).set( "patrol.pause", 0.0f );
+		}
+		wrote = true;
+	}
+	// what an AI performs (its watches' and signal responses' pseudo-scripts): its scenes, their steps the engine has (a play of a motion its body
+	// has no clip of passed by)
+	if ( ( dark.walker || dark.guard ) && !dark.scenes.empty() && !::isSet( builder, "perform.scenes" ) ) {
+		limen::stl::vector<limen::PerformBehavior::Scene> scenes;
+		for ( const auto& from : dark.scenes ) {
+			limen::PerformBehavior::Scene scene;
+			scene.name = from.name; scene.priority = from.priority; scene.again = from.again;
+			scene.watch.radius = from.radius; scene.watch.height = from.height; scene.watch.at = from.at; scene.watch.least = from.least; scene.watch.most = from.most; scene.watch.self = from.self;
+			for ( const auto& step : from.steps ) {
+				if ( step.kind == "play" && ( step.what.empty() || step.what.starts_with( "tags:" ) ) ) continue;
+				limen::PerformBehavior::Step one;
+				one.kind = step.kind; one.what = step.what; one.value = step.value; one.on = step.on; one.number = step.number;
+				scene.steps.emplace_back( one );
+			}
+			if ( !scene.steps.empty() ) scenes.emplace_back( std::move( scene ) );
+		}
+		if ( !scenes.empty() ) {
+			builder.behavior( "PerformBehavior" );
+			builder.set( "perform.scenes", scenes );
+			wrote = true;
+		}
+	}
+	// an egg (SwarmerEgg, GrubEgg, GooEgg): turned on (its tripwire's), it lets out what it hatches where it is, once (a grub, a swarm, a cloud of venom)
+	if ( !dark.hatches.empty() && !::isSet( builder, "launcher.what" ) ) {
+		builder.behavior( "LauncherBehavior" );
+		builder.set( "launcher.what", dark.hatches ).set( "launcher.on", false ).set( "launcher.count", 0u ).set( "launcher.respawn", -1.0f ).set( "launcher.speed", 0.0f );
+		if ( !dark.hatchesToo.empty() ) builder.set( "launcher.more", dark.hatchesToo );
 		wrote = true;
 	}
 	// what can be hurt: its health, what it takes of each kind of damage (its vulnerability)
@@ -243,8 +345,9 @@ bool ext::lgs::describeClass( limen::description::Builder& builder, const DarkOb
 		if ( !dark.vitals->takes.empty() ) builder.set( "health.takes", dark.vitals->takes );
 		// a creature's death: its motion, in no one's way as it falls, then a corpse where it lies (pushed, carried, shot, searched)
 		if ( !dark.vitals->death.empty() ) builder.set( "health.death.animation", dark.vitals->death ).set( "health.death.solid", false ).set( "health.death.corpse", true );
-		// one that leaves something as it dies (a robot its explosion, a turret its wreck) is gone, what it leaves where it was; blows do not break it
-		if ( !dark.vitals->corpses.empty() ) {
+		// one that leaves something as it dies (a robot its explosion, a turret its wreck) is gone, what it leaves where it was; blows do not break it;
+		// as is a thing that breaks (a window), leaving nothing
+		if ( !dark.vitals->corpses.empty() || dark.vitals->breaks ) {
 			limen::stl::vector<limen::stl::string> leaves;
 			for ( const int32_t corpse : dark.vitals->corpses ) leaves.emplace_back( FMT_FORMAT( "dark-object://corpse/{}.json", corpse ) );
 			builder.behavior( "BreakableBehavior" );
@@ -290,9 +393,9 @@ bool ext::lgs::describeClass( limen::description::Builder& builder, const DarkOb
 			builder.set( "item.view.model", weapon.hand );
 			builder.set( "item.view.offset", weapon.offset );
 			builder.set( "item.view.orientation", limen::quaternion::multiply( limen::quaternion::axisAngle( pod::Vector3f{ 0, 1, 0 }, -1.5707963f ), weapon.turn ) );
-			// a melee one's arm, as its motions move it (mis.cpp's arm: its swing whether it hits or not)
+			// a melee one's arm, as its motions move it (mis.cpp's arm: wound up as it is held, its swing as it is let go, whether it hits or not)
 			if ( weapon.melee ) builder.set( "item.view.animations", limen::stl::unordered_map<limen::stl::string, limen::stl::vector<limen::stl::string>>{
-				{ "idle", { "idle" } }, { "draw", { "draw" } }, { "fire", { "fire" } }, { "hit", { "fire" } }, { "miss", { "fire" } } } );
+				{ "idle", { "idle" } }, { "draw", { "draw" } }, { "windup", { "windup" } }, { "fire", { "fire" } } } );
 			// its muzzle: its flash's vhot on the hand model (the model's node is its file's name)
 			if ( weapon.muzzled ) { builder.set( "item.view.muzzle.node", limen::io::basename( weapon.hand ) ); builder.set( "item.view.muzzle.offset", weapon.muzzle ); }
 		}
@@ -303,8 +406,16 @@ bool ext::lgs::describeClass( limen::description::Builder& builder, const DarkOb
 			builder.set( "weapon.primary.damage", weapon.damage );
 			builder.set( "weapon.primary.hurts", (uint32_t) limen::damage::CLUB );
 			builder.set( "weapon.primary.range", 1.6f );
-			builder.set( "weapon.primary.rate", 0.8f );
-			builder.set( "weapon.primary.sound", ::tagged( dark.tags, "PlyrMelee 2, PlyrMeleeSwing 1, Event Motion" ) ); // (a swing's schema: swing_wrench1)
+			// held, it winds up; let go, it swings (shkmelee.cpp), striking where its swing makes the weapon physical, ready again as the swing ends;
+			// the eye carried 0.8 feet ahead over 0.6 s, back over 0.8 (kMoWeaponSwing, then its rest's: phmodata.c)
+			builder.set( "weapon.primary.windsUp", true );
+			builder.set( "weapon.primary.charge.animation", limen::stl::string( "fire" ) );
+			builder.set( "weapon.primary.charge.sound", ::tagged( dark.tags, "PlyrMelee 2, PlyrMeleeSwing 1, Event Motion" ) ); // (a swing's schema: swing_wrench1)
+			builder.set( "weapon.primary.charge.delay", weapon.strike );
+			builder.set( "weapon.primary.rate", weapon.swing > weapon.strike ? weapon.swing - weapon.strike : 0.8f );
+			builder.set( "weapon.primary.lunge.by", 0.8f * 0.3048f );
+			builder.set( "weapon.primary.lunge.out", 0.6f );
+			builder.set( "weapon.primary.lunge.back", 0.8f );
 			// what it hits: flesh (hit_wre_flesh); the world as metal on metal (hmetmet: the station's walls; its textures' own materials are not read yet)
 			builder.set( "weapon.primary.hit", ::tagged( dark.tags, "Material Flesh, Event Collision" ) );
 			builder.set( "weapon.primary.hitWorld", ::tagged( dark.tags, "Material Metal, Material2 Metal, Event Collision" ) );

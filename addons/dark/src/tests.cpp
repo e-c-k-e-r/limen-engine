@@ -583,6 +583,65 @@ TEST(Lgs_AMessagesTextIsTheGamesForItsName, {
 	EXPECT_EQ( impl::useMessage( strings, "blah: \"you suck\"" ), limen::stl::string( "you suck" ) );
 	EXPECT_EQ( impl::useMessage( strings, "Nothing" ), limen::stl::string( "" ) );
 })
+// what medsci1's AIs perform: the hybrid that shoots the crawling crewman (613: its watch on crawlscene, 8 ft round, once its steps are
+// done: a wait of 3 s, a run to Ogspot, its shot, a run to crawlrun, a wait, a press of killcrawl), Dingo going on patrol as it is signalled
+// SwitchOn (its route set, its hearing back), the signal trap that tells two hybrids killdorian
+TEST(Lgs_Medsci1sAIsPerformTheirWatchesAndSignals, {
+	if ( !limen::vfs::exists( "game://Data/MEDSCI1.MIS" ) || !limen::vfs::exists( "game://Data/SHOCK2.GAM" ) ) return;
+	impl::DarkContext ctx;
+	impl::loadGam( ctx, "game://Data/SHOCK2.GAM" );
+	if ( !limen::io::readAsBuffer( ctx.buffer, "game://Data/MEDSCI1.MIS" ) ) return;
+	impl::readInventory( ctx, *reinterpret_cast<const impl::DarkDBHeader*>( ctx.buffer.data() ) );
+	ext::lgs::DarkObject shooter;
+	impl::bindScenes( ctx, 613, shooter );
+	EXPECT_EQ( shooter.scenes.size(), (size_t) 1 );
+	if ( !shooter.scenes.empty() ) {
+		const auto& scene = shooter.scenes[0];
+		EXPECT_NEAR( scene.radius, 8.0f * impl::darkToMeters, 1.0e-3f );
+		EXPECT_EQ( scene.at, limen::stl::string( "#612" ) );
+		EXPECT_TRUE( scene.again < 0.0f );
+		limen::stl::vector<limen::stl::string> kinds;
+		for ( const auto& step : scene.steps ) kinds.emplace_back( step.kind );
+		EXPECT_EQ( limen::string::join( kinds, "," ), limen::stl::string( "wait,goto,say,play,goto,wait,use" ) );
+		if ( scene.steps.size() == 7 ) {
+			EXPECT_EQ( scene.steps[1].what, limen::stl::string( "Ogspot" ) );
+			EXPECT_NEAR( scene.steps[1].number, 1.0f, 1.0e-6f ); // (fast: it runs)
+			EXPECT_EQ( scene.steps[3].what, limen::stl::string( "tags:Grunt, shotgun, RangedCombat" ) );
+		}
+	}
+	int32_t dingo = 0;
+	for ( const auto& [ id, named ] : ctx.archetypes ) if ( id > 0 && named == "Dingo" ) dingo = id;
+	ext::lgs::DarkObject walker;
+	impl::bindScenes( ctx, dingo, walker );
+	EXPECT_EQ( walker.scenes.size(), (size_t) 1 );
+	if ( !walker.scenes.empty() ) {
+		EXPECT_EQ( walker.scenes[0].name, limen::stl::string( "SwitchOn" ) );
+		bool route = false, hearing = false;
+		for ( const auto& step : walker.scenes[0].steps ) {
+			route = route || ( step.kind == "set" && step.what == "patrol.route" && step.value.size() > 2 );
+			hearing = hearing || ( step.kind == "set" && step.what == "npc.hearing.reach" && step.value == "1" );
+		}
+		EXPECT_TRUE( route && hearing );
+	}
+	limen::stl::string signal;
+	EXPECT_TRUE( ctx.findInheritedProperty( 1255, ctx.properties.signalType, signal ) );
+	EXPECT_EQ( signal, limen::stl::string( "killdorian" ) );
+	// the running apparition (1326): its watch of its ectoplasm, 10 ft round and 5 up or down, signals itself; its signal response puts it at its
+	// ApparStart marker, fades it in, plays its three cut scene motions, fades it out
+	ext::lgs::DarkObject ghost;
+	impl::bindScenes( ctx, 1326, ghost );
+	EXPECT_EQ( ghost.scenes.size(), (size_t) 2 );
+	if ( ghost.scenes.size() == 2 ) {
+		EXPECT_NEAR( ghost.scenes[0].radius, 10.0f * impl::darkToMeters, 1.0e-3f );
+		EXPECT_NEAR( ghost.scenes[0].height, 5.0f * impl::darkToMeters, 1.0e-3f );
+		EXPECT_EQ( ghost.scenes[0].at, limen::stl::string( "#1321" ) );
+		limen::stl::vector<limen::stl::string> kinds;
+		for ( const auto& step : ghost.scenes[1].steps ) kinds.emplace_back( step.kind + ( step.value.empty() ? "" : " " + step.value ) );
+		EXPECT_EQ( limen::string::join( kinds, "," ), limen::stl::string( "teleport,use FadeIn,play,play,play,use FadeOut" ) );
+		if ( !ghost.scenes[1].steps.empty() ) EXPECT_EQ( ghost.scenes[1].steps[0].what, limen::stl::string( "#1327" ) );
+	}
+})
+
 // medsci1 with its game: 605's donors in order, scripts concatenated (1940) or not inherited (1891), an object whose first MetaProp link was a
 // metaproperty has its archetype (734)
 TEST(Lgs_Medsci1sObjectsHaveTheirDonorsInOrder, {
@@ -604,10 +663,12 @@ TEST(Lgs_Medsci1sObjectsHaveTheirDonorsInOrder, {
 	EXPECT_GE( odd, (size_t) 1 );
 })
 // System Shock 2's weapons as the game has them: the pistol's settings (its clip, a standard bullet's 4, a burst of 3 from any setting's projectile, its
-// ammo the standard clips'), the shotgun's slugs (8; 16 doubled), the wrench's bash, a small AP clip's kind and rounds; a shot of the pistol's heard;
-// what stacks; the grenade launcher's grenade and its explosion
+// ammo the standard clips'), the shotgun's slugs (8; 16 doubled), the wrench's bash and its swing (leftswing: 31 frames at 30 a second, its weapon
+// made physical at the 20th), a small AP clip's kind and rounds; a shot of the pistol's heard; what stacks; the grenade launcher's grenade and its
+// explosion
 TEST(Lgs_ShockWeaponsAreTheGamesOwn, {
-	if ( !limen::vfs::exists( "game://Data/MEDSCI1.MIS" ) || !limen::vfs::exists( "game://Data/SHOCK2.GAM" ) ) return;
+	if ( !limen::vfs::exists( "game://Data/MEDSCI1.MIS" ) || !limen::vfs::exists( "game://Data/SHOCK2.GAM" ) || !limen::vfs::exists( "game://Data/res/MOTIONS.CRF" ) ) return;
+	auto motion = limen::vfs::mount( ext::zlib::createZipMount( "MOT://", "game://Data/res/MOTIONS.CRF", 1000 ), true );
 	impl::DarkContext ctx;
 	impl::loadGam( ctx, "game://Data/SHOCK2.GAM" );
 	if ( !limen::io::readAsBuffer( ctx.buffer, "game://Data/MEDSCI1.MIS" ) ) return;
@@ -634,7 +695,7 @@ TEST(Lgs_ShockWeaponsAreTheGamesOwn, {
 		EXPECT_EQ( shotgun.weapon->settings[0].ammo, limen::stl::string( "RifledSlug" ) );
 	}
 	EXPECT_TRUE( wrench.weapon.has_value() && wrench.weapon->melee );
-	if ( wrench.weapon ) EXPECT_NEAR( wrench.weapon->damage, 6.0f, 1.0e-4f );
+	if ( wrench.weapon ) { EXPECT_NEAR( wrench.weapon->damage, 6.0f, 1.0e-4f ); EXPECT_NEAR( wrench.weapon->strike, 20.0f / 30.0f, 1.0e-4f ); EXPECT_NEAR( wrench.weapon->swing, 31.0f / 30.0f, 1.0e-4f ); }
 	EXPECT_TRUE( clip.stack.has_value() );
 	if ( clip.stack ) { EXPECT_EQ( clip.stack->kind, limen::stl::string( "APClip" ) ); EXPECT_EQ( clip.stack->count, 6 ); }
 	// a med hypo and nanites stack by what they combine with
@@ -693,6 +754,77 @@ TEST(Lgs_TheGamesOwnFileTagsItsSchemasAndFliesWhatIsSeen, {
 	ext::json::decode( pistol, impl::itemDescription( ctx, idOf( "Pistol" ) ) );
 	EXPECT_EQ( laser["metadata"]["weapon"]["primary"]["kind"].as<limen::stl::string>( "" ), limen::stl::string( "projectile" ) );
 	EXPECT_EQ( pistol["metadata"]["weapon"]["primary"]["kind"].as<limen::stl::string>( "" ), limen::stl::string( "hitscan" ) );
+})
+
+// what an AI says is its voice's (SpchVoice, Speech_DB): a once-grunt's (voncegrunt, or one of the voices under it) as it comes up to 1, spots
+// the player, attacks, at the game's delays and the domain's priorities, its concepts' schemas that need no tags; a camera's (vcamera) as it
+// comes back to calm
+TEST(Lgs_WhatAnAISaysIsItsVoices, {
+	if ( !limen::vfs::exists( "game://Data/SHOCK2.GAM" ) ) return;
+	impl::DarkContext ctx;
+	impl::loadGam( ctx, "game://Data/SHOCK2.GAM" );
+	EXPECT_GE( ctx.speech.voices.size(), size_t( 10 ) );
+	EXPECT_TRUE( std::find( ctx.speech.concepts.begin(), ctx.speech.concepts.end(), "spotplayer" ) != ctx.speech.concepts.end() );
+	const auto idOf = [&]( const char* name ) { for ( const auto& [ id, named ] : ctx.archetypes ) if ( named == name && id < 0 ) return id; return 0; };
+	ext::lgs::DarkObject pipe;
+	impl::bindWalker( ctx, idOf( "OG-Pipe" ), pipe );
+	EXPECT_TRUE( pipe.walker.has_value() );
+	if ( !pipe.walker ) return;
+	const auto& lines = pipe.walker->senses.lines;
+	for ( const char* event : { "alert 1", "found", "active", "die", "at 0" } ) EXPECT_TRUE( lines.count( event ) );
+	if ( lines.count( "found" ) && lines.count( "alert 1" ) ) {
+		const auto& found = lines.at( "found" );
+		EXPECT_FALSE( found.sounds.empty() );
+		if ( !found.sounds.empty() ) EXPECT_TRUE( found.sounds[0].starts_with( "schema:og" ) );
+		EXPECT_NEAR( found.again[0], 10.0f, 1.0e-4f ); EXPECT_NEAR( found.again[1], 20.0f, 1.0e-4f );
+		EXPECT_GT( found.priority, lines.at( "alert 1" ).priority ); // (spotting the player cuts short its coming up to 1)
+	}
+	ext::lgs::DarkObject camera;
+	camera.ai = "Camera";
+	impl::bindGuard( ctx, idOf( "Security Camera" ), camera, ext::lgs::Skeleton{}, "zz", "" );
+	EXPECT_TRUE( camera.guard.has_value() );
+	if ( camera.guard ) {
+		EXPECT_TRUE( camera.guard->lines.count( "calm" ) );
+		if ( camera.guard->lines.count( "calm" ) ) EXPECT_TRUE( camera.guard->lines.at( "calm" ).sounds == limen::stl::vector<limen::stl::string>{ "schema:cambak" } );
+	}
+})
+
+// what an egg lets out is made from its archetype alone: a swarm flies 5 ft up, a cloud in no one's way, backs off 10 ft after it stings (its own
+// stimulus its swing); a grub crawls at its AI_MoveSpeed, has weight, leaps within 15 ft; an overlord flies 10 ft up, at its AI_MoveSpeed
+TEST(Lgs_AnEggsSwarmOrGrubIsMadeFromItsArchetype, {
+	if ( !limen::vfs::exists( "game://Data/SHOCK2.GAM" ) ) return;
+	impl::DarkContext ctx;
+	impl::loadGam( ctx, "game://Data/SHOCK2.GAM" );
+	const auto idOf = [&]( const char* name ) { for ( const auto& [ id, named ] : ctx.archetypes ) if ( named == name && id < 0 ) return id; return 0; };
+	ext::json::Value swarm, grub;
+	ext::json::decode( swarm, impl::aiDescription( ctx, idOf( "Swarm" ) ) );
+	ext::json::decode( grub, impl::aiDescription( ctx, idOf( "Grub" ) ) );
+	auto& s = swarm["metadata"];
+	EXPECT_EQ( s["npc"]["move"]["motor"].as<limen::stl::string>( "" ), limen::stl::string( "path" ) );
+	EXPECT_NEAR( s["npc"]["move"]["above"].as<float>( 0.0f ), 5.0f * impl::darkToMeters, 1.0e-3f );
+	EXPECT_NEAR( s["attack"]["withdraw"].as<float>( 0.0f ), 10.0f * impl::darkToMeters, 1.0e-3f );
+	EXPECT_EQ( s["physics"]["category"].as<limen::stl::string>( "" ), limen::stl::string( "loot" ) );
+	EXPECT_FALSE( s["sprite"]["image"].as<limen::stl::string>( "" ).empty() );
+	auto& g = grub["metadata"];
+	EXPECT_EQ( g["npc"]["move"]["motor"].as<limen::stl::string>( "" ), limen::stl::string( "body" ) );
+	EXPECT_NEAR( g["attack"]["leap"]["reach"].as<float>( 0.0f ), 15.0f * impl::darkToMeters, 1.0e-3f );
+	EXPECT_NEAR( g["npc"]["move"]["run"].as<float>( 0.0f ), 1.5f * 2.0f * impl::darkToMeters, 1.0e-3f );
+	EXPECT_GT( g["physics"]["mass"].as<float>( 0.0f ), 0.0f );
+	EXPECT_TRUE( impl::aiDescription( ctx, idOf( "OG-Pipe" ) ).empty() ); // (a creature's body is its mission's)
+	// a goo egg's spits: its emitter a launcher of four Goo Projectiles, a tenth of a second apart
+	ext::json::Value spits;
+	ext::json::decode( spits, impl::corpseDescription( ctx, idOf( "Egg Goo Emitter" ) ) );
+	auto& launcher = spits["metadata"]["launcher"];
+	EXPECT_EQ( launcher["count"].as<uint32_t>( 0 ), 4u );
+	EXPECT_NEAR( launcher["every"].as<float>( 0.0f ), 0.1f, 1.0e-4f );
+	EXPECT_EQ( launcher["what"].as<limen::stl::string>( "" ), FMT_FORMAT( "dark-object://{}.json", idOf( "Goo Projectile" ) ) );
+	ext::lgs::DarkObject overlord;
+	impl::bindWalker( ctx, idOf( "Overlord" ), overlord );
+	EXPECT_TRUE( overlord.walker.has_value() );
+	if ( overlord.walker ) {
+		EXPECT_NEAR( overlord.walker->above, 10.0f * impl::darkToMeters, 1.0e-3f );
+		EXPECT_NEAR( overlord.walker->run, 1.4f * 2.0f * impl::darkToMeters, 1.0e-3f );
+	}
 })
 
 TEST(Lgs_AShockArchetypeIsAnItemToGive, {
@@ -1006,6 +1138,11 @@ TEST(DarkClass_TweqModelsAreFlipbooksTrapTweqDrivesThemAndTrapEmailPassesOn, {
 	auto email = object( R"({ "id": 638, "scripts": [ "TrapEmail" ] })" );
 	EXPECT_TRUE( ::describeClass( email ) );
 	EXPECT_TRUE( lists( email, "RelayBehavior" ) );
+	// an egg opens as it is turned on, its tripwire's (GrubEgg, SwarmerEgg, GooEgg): its model tweq stepped forward, no button of it
+	auto egg = object( R"({ "id": 627, "scripts": [ "GrubEgg" ], "models": { "meshes": [ "OBJ://eggcl.bin", "OBJ://eggop.bin" ], "halt": 2, "animation": 0, "misc": 1 } })" );
+	EXPECT_TRUE( ::describeClass( egg ) );
+	EXPECT_EQ( egg.key( "flipbook.signals" ).as<limen::stl::string>( "" ), limen::stl::string( "forward" ) );
+	EXPECT_FALSE( egg.has( "button" ) );
 })
 // a tripwire (an edge trigger's body) is a Trigger of its TripFlags; destroying and teleporting traps take out or move what their links point at (`test DarkClass`)
 TEST(DarkClass_TripwiresAreTriggersAndTrapsRemoveOrTeleportWhatTheyLinkTo, {
@@ -1193,6 +1330,20 @@ TEST(DarkClass_StackedScriptsAreEachTheirClassesOnce, {
 	EXPECT_TRUE( lists( light, "LightControlBehavior" ) && lists( light, "AmbientSoundBehavior" ) );
 	EXPECT_EQ( light.behaviors().size(), (size_t) 3 );
 })
+// a camera with its CameraAlert script's models looks as alert as it is: its skins green, yellow and red, green calm and at 1, yellow at 2, red at 3;
+// broken once dead
+TEST(DarkClass_ACamerasLooksAreItsAlertModels, {
+	auto dark = ::darkOf( R"({ "id": 69, "ai": "camera", "scripts": [ "basemonster", "cameraalert" ] })" );
+	dark.guard.emplace(); dark.guard->camera = true;
+	dark.alertModels = { "OBJ://camgrn.bin", "OBJ://camyel.bin", "OBJ://camred.bin", "OBJ://camdam.bin" };
+	Object camera( dark );
+	::describeClass( camera );
+	EXPECT_TRUE( lists( camera, "AnimatedBehavior" ) && lists( camera, "AlarmBehavior" ) );
+	EXPECT_EQ( camera.key( "animated.skins" ).size(), (size_t) 4 );
+	EXPECT_EQ( camera.key( "npc.death.skin" ).as<int32_t>( -1 ), 3 ); // (broken: camdam)
+	const auto skins = camera.key( "npc.skins" );
+	EXPECT_TRUE( skins.size() == 4 && skins[2].as<int32_t>( -1 ) == 1 && skins[3].as<int32_t>( -1 ) == 2 );
+})
 // an AI's frob (a creature's, a camera's, a turret's) is its AI's: no Button of none; nor is a door's, which is a Mover with the classes of its other scripts
 TEST(DarkClass_AnAIsOrADoorsFrobIsNoButton, {
 	auto camera = object( R"({ "id": 68, "ai": "camera", "scripts": [ "basemonster", "cameradeath", "cameraalert" ], "frob": { "world": 2 } })" );
@@ -1233,7 +1384,7 @@ TEST(Lgs_AMissionsSkyIsItsFamilysSixFacesAsTheGraphsCube, {
 	if ( images.count( "skyhw/sky" ) ) EXPECT_TRUE( images.at( "skyhw/sky" ).data.pixels[0] == 0 && images.at( "skyhw/sky" ).data.pixels[1] == 0 && images.at( "skyhw/sky" ).data.pixels[2] == 0 );
 })
 // a texture with frames beside it, `<name>_1`, `<name>_2`...: its graph animates it, at its texture object's AnimTex (eng_3/goo's 125 ms), a model's
-// `<name>_` at 250 ms; the sky's polygons are not drawn
+// `<name>_` at 250 ms, a model's plain `green` not (its `green_1` is another light); the sky's polygons are not drawn
 TEST(Lgs_ATextureWithFramesBesideItIsAnimatedAtItsTextureObjectsRate, {
 	if ( !limen::vfs::exists( "game://Data/res/FAM.CRF" ) || !limen::vfs::exists( "game://Data/SHOCK2.GAM" ) ) return;
 	limen::graph::ImportContext import;
@@ -1242,7 +1393,7 @@ TEST(Lgs_ATextureWithFramesBesideItIsAnimatedAtItsTextureObjectsRate, {
 	ctx.fileDatabase = game->fileDatabase;
 	impl::loadGam( ctx, "game://Data/SHOCK2.GAM" );
 	ctx.families = { "eng_3" };
-	limen::graph::ownModel( import ).materials = { "eng_3/goo", "p0020_@a1.00e1.00", "medsci_2/white", impl::SKY_MATERIAL };
+	limen::graph::ownModel( import ).materials = { "eng_3/goo", "p0020_@a1.00e1.00", "medsci_2/white", "green", impl::SKY_MATERIAL };
 	impl::loadMaterials( import, ctx );
 	EXPECT_EQ( ctx.animations.size(), size_t(2) );
 	for ( const auto& animation : ctx.animations ) {
@@ -1387,3 +1538,20 @@ TEST_WHEN(Lgs_ALoadedMissionsTextureIsReadAlone, ::medsciLoaded(), {
 	if ( !had ) limen::asset::remove( uri );
 })
 #endif
+
+// COMMAND2's protocol droid 2401 stands in stasis (its Frozen metaproperty) until its signal (monkeybrain) takes Frozen off it
+TEST(Lgs_AFrozenAIIsHeldUntilItsSignalLetsItGo, {
+	if ( !limen::vfs::exists( "game://Data/COMMAND2.MIS" ) || !limen::vfs::exists( "game://Data/SHOCK2.GAM" ) ) return;
+	impl::DarkContext ctx;
+	impl::loadGam( ctx, "game://Data/SHOCK2.GAM" );
+	if ( !limen::io::readAsBuffer( ctx.buffer, "game://Data/COMMAND2.MIS" ) ) return;
+	impl::readInventory( ctx, *reinterpret_cast<const impl::DarkDBHeader*>( ctx.buffer.data() ) );
+	ext::lgs::DarkObject droid;
+	droid.ai = "protocol";
+	impl::bindWalker( ctx, 2401, droid );
+	EXPECT_TRUE( droid.walker.has_value() && droid.walker->senses.frozen );
+	impl::bindScenes( ctx, 2401, droid );
+	bool lets = false;
+	for ( const auto& scene : droid.scenes ) for ( const auto& step : scene.steps ) lets = lets || ( step.kind == "set" && step.what == "npc.frozen" && step.value == "false" );
+	EXPECT_TRUE( lets );
+})

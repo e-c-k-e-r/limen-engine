@@ -45,6 +45,20 @@ namespace impl {
 		}
 	}
 
+	// (as they are: a property of its own size, AI_SigRsp's eight or sixteen steps)
+	template<>
+	void extractProperty( impl::DarkContext& ctx, const limen::stl::string& propName, limen::stl::unordered_map<int32_t, limen::stl::vector<uint8_t>>& map, size_t prefixSkip ) {
+		auto fullName = FMT_FORMAT("P${}", propName).substr(0, 11);
+		if (ctx.inventory.count(fullName) == 0) return;
+		const auto& item = ctx.inventory.at(fullName);
+		limen::stl::reader reader( ctx.buffer, item.start(), item.len());
+		while ( !reader.eof() ) {
+			const auto* entry = reader.read<PropertyEntry>();
+			if ( !entry ) break;
+			const auto* data = entry->size > 0 ? reader.read< uint8_t >( entry->size ) : nullptr;
+			if ( data && entry->objectId != 0 ) map[entry->objectId].assign( data, data + entry->size );
+		}
+	}
 	template<>
 	void extractProperty( impl::DarkContext& ctx, const limen::stl::string& propName, limen::stl::unordered_map<int32_t, limen::stl::string>& map, size_t prefixSkip ) {
 		auto fullName = FMT_FORMAT("P${}", propName).substr(0, 11);
@@ -246,7 +260,7 @@ namespace impl {
 		}
 	}
 
-	limen::stl::unordered_map<int32_t, limen::stl::string> parseNameMap( limen::stl::reader& reader ) {
+	limen::stl::unordered_map<int32_t, limen::stl::string> parseNameMap( limen::stl::reader& reader, int32_t* slots, int32_t* lowest ) {
 		limen::stl::unordered_map<int32_t, limen::stl::string> map;
 
 		const auto* upperBound = reader.read<int32_t>();
@@ -254,6 +268,8 @@ namespace impl {
 		const auto* size = reader.read<int32_t>();
 
 		if (!upperBound || !lowerBound || !size) return map;
+		if ( slots ) *slots = *size;
+		if ( lowest ) *lowest = *lowerBound;
 
 		for (int i = 0; i < *size; ++i) {
 			const auto* flag = reader.read< char >();
@@ -275,7 +291,8 @@ namespace impl {
 			const auto& item = inventory["Speech_DB"];
 			limen::stl::reader speechReader(ctx.buffer, item.start(), item.len());
 
-			auto concepts = impl::parseNameMap(speechReader);
+			int32_t slots = 0, lowest = 0;
+			auto concepts = impl::parseNameMap(speechReader, &slots, &lowest);
 			auto tags = impl::parseNameMap(speechReader);
 			auto values = impl::parseNameMap(speechReader);
 
@@ -286,9 +303,24 @@ namespace impl {
 				const auto* numRequiredTags = envReader.read<int32_t>();
 				if ( numRequiredTags ) {
 					envReader.skip(*numRequiredTags);
-					impl::parseEnvSoundTree(envReader, tags, values, "", ctx);
+					impl::walkTagTree( envReader, tags, values, "", [&]( int32_t id, float, const limen::stl::string& tagged ) { ctx.properties.classTag[id] = tagged; } );
 				}
 			}
+			// the domain's concepts' priorities, its tags' flags, then its voices: a tag database for each concept slot (cSpeechVoice::Load)
+			auto& speech = ctx.speech;
+			speech = {}; // (a file's own, the last read: the game's)
+			speech.concepts.assign( std::max( 0, slots ), "" );
+			for ( const auto& [ index, name ] : concepts ) if ( 0 <= index - lowest && index - lowest < slots ) speech.concepts[index - lowest] = limen::string::lowercase( name );
+			const auto* priorities = speechReader.read<int32_t>();
+			for ( int32_t i = 0; priorities && i < *priorities && i < 4096; ++i ) if ( const auto* p = speechReader.read<int32_t>() ) speech.priorities.emplace_back( *p );
+			const auto* flags = speechReader.read<int32_t>();
+			if ( flags && *flags >= 0 && *flags < 4096 ) speechReader.skip( *flags * sizeof( int32_t ) );
+			const auto* voices = speechReader.read<int32_t>();
+			for ( int32_t v = 0; voices && v < *voices && v < 1024; ++v ) {
+				auto& voice = speech.voices.emplace_back( speech.concepts.size() );
+				for ( auto& said : voice ) impl::walkTagTree( speechReader, tags, values, "", [&]( int32_t id, float weight, const limen::stl::string& tagged ) { said.emplace_back( impl::DarkSpeech::Said{ id, weight, tagged } ); } );
+			}
+			LIMEN_MSG_DEBUG_IN( Asset, "Speech_DB: {} concepts, {} voices", speech.concepts.size(), speech.voices.size() );
 		}
 	}
 	void readInventory( impl::DarkContext& ctx, const impl::DarkDBHeader& header ) {
@@ -364,6 +396,16 @@ namespace impl {
 		impl::extractProperty( ctx, "AIRCRanges", 		ctx.properties.aiRanges );
 		impl::extractProperty( ctx, "TimeWarp", 		ctx.properties.timeWarp );
 		impl::extractProperty( ctx, "AI_Patrol", 		ctx.properties.aiPatrol );
+		impl::extractProperty( ctx, "ProtocolExpl", 	ctx.properties.protocolExplode );
+		impl::extractProperty( ctx, "SpchVoice", 		ctx.properties.speechVoice, 0 );
+		impl::extractProperty( ctx, "VoiceIdx", 		ctx.properties.voiceIndex );
+		impl::extractProperty( ctx, "AI_MoveSpeed", 	ctx.properties.aiMoveSpeed );
+		impl::extractProperty( ctx, "AI_MoveZOffset", 	ctx.properties.aiMoveZOffset );
+		impl::extractProperty( ctx, "AI_BcstSet", 		ctx.properties.aiBroadcast );
+		impl::extractProperty( ctx, "AI_Grub_Combat", 	ctx.properties.aiGrubCombat );
+		impl::extractProperty( ctx, "AI_Swarm", 		ctx.properties.aiSwarm );
+		impl::extractProperty( ctx, "AI_SigRsp", 		ctx.properties.aiSignalResponse );
+		impl::extractProperty( ctx, "SignalType", 		ctx.properties.signalType, 4 );
 		impl::extractProperty( ctx, "BaseGunDesc", 		ctx.properties.baseGunDesc );
 		impl::extractProperty( ctx, "PlayerGunDesc", 	ctx.properties.playerGun );
 		impl::extractProperty( ctx, "GunKick", 			ctx.properties.gunKick );
@@ -373,6 +415,7 @@ namespace impl {
 		impl::extractProperty( ctx, "Melee Type", 		ctx.properties.meleeType );
 		impl::extractProperty( ctx, "Z-Bias", 			ctx.properties.zBias );
 		impl::extractProperty( ctx, "HasRefs", 			ctx.properties.hasRefs );
+		impl::extractProperty( ctx, "AI_BlkVis", 		ctx.properties.blocksVision );
 		impl::extractProperty( ctx, "InvLimbModel", 	ctx.properties.limbModel, 0 );
 		impl::extractProperty( ctx, "MotPlyrLimbOff", 	ctx.properties.limbOffsets );
 		impl::extractProperty( ctx, "HitPoints", 		ctx.properties.hitPoints );
@@ -403,6 +446,14 @@ namespace impl {
 				impl::parseMetaPropPriorities( ctx, item );
 			} else if ( name == "LD$Projecti" ) {
 				impl::parseLinkData( ctx, item, sizeof( impl::LinkProjectile ), [&]( uint32_t id, const uint8_t* data ) { limen::stl::memcpy( &ctx.projectileLinks[id], data, sizeof( impl::LinkProjectile ) ); } );
+			} else if ( name == "LD$AIWatchO" ) {
+				// sAIWatchPoint (aiwtctyp.h): its settings, then its steps (System Shock 2's eight, Thief 2's sixteen): its own size, its leading word
+				limen::stl::reader sizing( ctx.buffer, item.start(), item.len() );
+				const auto* leading = sizing.read<uint32_t>();
+				const uint32_t size = leading ? *leading : 0;
+				if ( size >= 116 && size < 65536 ) impl::parseLinkData( ctx, item, size, [&]( uint32_t id, const uint8_t* data ) { ctx.aiWatchLinks[id].assign( data, data + size ); } );
+			} else if ( name == "LD$AIProjec" ) {
+				impl::parseLinkData( ctx, item, sizeof( impl::LinkAIProjectile ), [&]( uint32_t id, const uint8_t* data ) { limen::stl::memcpy( &ctx.aiProjectileLinks[id], data, sizeof( impl::LinkAIProjectile ) ); } );
 			} else if ( name == "LD$Receptro" ) {
 				// sReceptron: its order, trigger (min, max, flags), its reaction's name (32), its objects (2), its parameter (sDamageParam: amount, kind,
 				// coeff, use_stim); its leading word is not its size, which is 88
@@ -740,24 +791,9 @@ namespace {
 		limen::stl::unordered_map<int32_t, pod::Vector4f> pose;
 		if ( !found.count( "idle" ) || !impl::readPose( found["idle"], 0.0f, pose ) ) { LIMEN_MSG_DEBUG_IN( Asset, "{}: the player's arm, but its ready motion ({}) did not read", limen::graph::nameOf( import, nodeID ), found.count( "idle" ) ? found["idle"] : "none" ); return; }
 		impl::buildCreature( import, nodeID, skeleton, pose );
+		// (its windup played as its trigger is held, its swing as it is let go: the weapon's windsUp)
 		size_t clips = 0;
-		limen::stl::unordered_map<limen::stl::string, impl::MotionClip> read;
-		for ( const auto& [ name, motion ] : found ) if ( impl::MotionClip clip; impl::readClip( motion, clip ) ) read[name] = std::move( clip );
-		// its swing as the game makes it, wound up then let go (PlyrMelee 1 into 2): the windup's frames before the swing's, each joint's track joined
-		if ( read.count( "windup" ) && read.count( "fire" ) ) {
-			auto& swing = read["fire"];
-			const auto& windup = read["windup"];
-			for ( auto& [ joint, frames ] : swing.rotations ) {
-				const auto before = std::find_if( windup.rotations.begin(), windup.rotations.end(), [&]( const auto& t ) { return t.first == joint; } );
-				limen::stl::vector<pod::Vector4f> joined;
-				if ( before != windup.rotations.end() ) joined = before->second;
-				else joined.assign( windup.frames, frames.empty() ? pod::Vector4f{ 0, 0, 0, 1 } : frames.front() );
-				joined.insert( joined.end(), frames.begin(), frames.end() );
-				frames = std::move( joined );
-			}
-			swing.frames += windup.frames;
-		}
-		for ( const auto& [ name, clip ] : read ) if ( !impl::clipCreature( import, nodeID, skeleton, clip, found[name], false, name ).empty() ) ++clips;
+		for ( const auto& [ name, motion ] : found ) if ( impl::MotionClip clip; impl::readClip( motion, clip ) && !impl::clipCreature( import, nodeID, skeleton, clip, motion, impl::Rooted::IN_PLACE, name ).empty() ) ++clips;
 		limen::graph::builderOf( import ).set( "graph.renderer.skinned", true );
 		LIMEN_MSG_DEBUG_IN( Asset, "{}: the player's arm, {} of its motions ({})", limen::graph::nameOf( import, nodeID ), clips, found.count( "fire" ) ? found["fire"] : "no swing" );
 	}
@@ -839,17 +875,18 @@ namespace {
 		return ext::json::encode( json );
 	}
 	// <id>.json an archetype as a projectile; corpse/<id>.json as what something leaves as it dies (a Corpse link's); item/<id>.json as an item to give;
-	// gun/<id>.json as an AI's gun, held (a turret's); swing/<id>.json and shot/<id>.json an AI walker's melee weapon and projectile, held
+	// gun/<id>.json as an AI's gun, held (a turret's); swing/<id>.json and shot/<id>.json an AI walker's melee weapon and projectile, held; ai/<id>.json
+	// an AI as the game makes one (an egg's grub or swarm)
 	limen::stl::string objectText( const limen::stl::string& path ) {
 		auto name = path;
 		while ( !name.empty() && name.front() == '/' ) name.erase( name.begin() );
-		const bool corpse = name.starts_with( "corpse/" ), item = name.starts_with( "item/" ), gun = name.starts_with( "gun/" ), swing = name.starts_with( "swing/" ), shot = name.starts_with( "shot/" );
-		const int32_t id = ::archetypeOf( corpse ? name.substr( 7 ) : item ? name.substr( 5 ) : gun ? name.substr( 4 ) : swing ? name.substr( 6 ) : shot ? name.substr( 5 ) : name );
+		const bool corpse = name.starts_with( "corpse/" ), item = name.starts_with( "item/" ), gun = name.starts_with( "gun/" ), swing = name.starts_with( "swing/" ), shot = name.starts_with( "shot/" ), ai = name.starts_with( "ai/" );
+		const int32_t id = ::archetypeOf( corpse ? name.substr( 7 ) : item ? name.substr( 5 ) : gun ? name.substr( 4 ) : swing ? name.substr( 6 ) : shot ? name.substr( 5 ) : ai ? name.substr( 3 ) : name );
 		if ( id >= 0 ) return ""; // (archetypes only)
 		std::lock_guard<std::mutex> lock( ::gamesysMutex );
 		auto* ctx = ::gamesys();
 		if ( !ctx ) return "";
-		return ::withSchemas( *ctx, corpse ? impl::corpseDescription( *ctx, id ) : item ? impl::itemDescription( *ctx, id ) : gun ? impl::gunDescription( *ctx, id ) : swing ? impl::swingDescription( *ctx, id ) : shot ? impl::shotDescription( *ctx, id ) : impl::projectileDescription( *ctx, id ) );
+		return ::withSchemas( *ctx, corpse ? impl::corpseDescription( *ctx, id ) : item ? impl::itemDescription( *ctx, id ) : gun ? impl::gunDescription( *ctx, id ) : swing ? impl::swingDescription( *ctx, id ) : shot ? impl::shotDescription( *ctx, id ) : ai ? impl::aiDescription( *ctx, id ) : impl::projectileDescription( *ctx, id ) );
 	}
 	bool objectExists( pod::Mount&, const limen::stl::string& path ) { return !::objectText( path ).empty(); }
 	bool objectRead( pod::Mount&, const limen::stl::string& path, limen::stl::vector<uint8_t>& out ) {

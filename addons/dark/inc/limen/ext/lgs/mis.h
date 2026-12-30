@@ -18,6 +18,22 @@ namespace ext {
 		struct DarkObject {
 			int32_t id = -1;
 			bool room = false; // a room's box, set from the room's object
+			limen::stl::string hatches; // an egg's (SwarmerEgg, GrubEgg): what it lets out as it is turned on, a description
+			limen::stl::string signal; // an AI signal trap's (TrapSignal, SignalType): what the AIs it is linked to perform as it is turned on
+			// what an AI performs (its watches' and signal responses' pseudo-scripts), as the engine's scenes: a name (its signal's), its bid, its
+			// watch (the player within `radius` m across and `height` up or down of `at`, a name, as aware as `least` to `most`), again after `again`
+			// s (less than 0 once), its steps (limen::PerformBehavior's: goto, face, play, say, wait, use, signal, set)
+			struct Scene {
+				struct Step { limen::stl::string kind, what, value, on; float number = 0.0f; };
+				limen::stl::string name;
+				float priority = 45.0f, radius = 0.0f, height = 0.0f, again = -1.0f;
+				limen::stl::string at;
+				uint8_t least = 0, most = 3;
+				bool self = false; // it watches itself come near, not the player (a watch of kind Enter)
+				limen::stl::vector<Step> steps;
+			};
+			limen::stl::vector<Scene> scenes;
+			limen::stl::vector<limen::stl::string> hatchesToo; // what it lets out along with what it hatches (a goo egg's cloud), descriptions
 			int32_t eax = -1; // ROOM_EAX reverb; nothing reads it yet
 			limen::stl::string name; // empty: the archetype's
 			limen::stl::string archetype = "Unknown";
@@ -44,6 +60,7 @@ namespace ext {
 			// (4 random, 128 negative logic); and its state: on, going back, at which
 			struct Models { limen::stl::vector<limen::stl::string> meshes; float rate = 0; int32_t animation = 0, halt = 2, misc = 0; bool on = false, reverse = false; int32_t frame = 0; };
 			std::optional<Models> models;
+			limen::stl::vector<limen::stl::string> alertModels; // its meshes by how alert it is (its CameraAlert script's: green, yellow, red), then broken, by key
 			bool trigger = false; // the body is an edge trigger
 			// a weapon (System Shock 2's): a gun's settings in use (BaseGunDesc, its projectiles' stimuli and its ammo by its Projectile and Clip links),
 			// or a melee one's (Melee Type, its WeaponBash); its hand model (PlayerGunDesc)
@@ -60,6 +77,9 @@ namespace ext {
 				limen::stl::vector<Setting> settings;
 				bool melee = false;
 				float damage = 0; // a melee one's
+				// a melee one's swing (its arm's PlyrMelee 2 motion): seconds into it its weapon strikes (its MF_TRIGGER1 frame, where the game makes the
+				// weapon physical: shkmelee.cpp) and its length; 0 none read
+				float strike = 0, swing = 0;
 				int32_t type = -1; // ShockWeapon: 0 conventional, 1 energy, 2 heavy, 3 annelid, 4 psi
 				limen::stl::string hand; // its hand model, an OBJ:// model
 				pod::Vector3f offset = {}; // where from the eye: right, up, forward, metres
@@ -81,12 +101,18 @@ namespace ext {
 				limen::stl::vector<Cone> cones; // degrees whole, metres
 				float eye = 0.0f; // metres over its place
 				float moderate = 0.0f, reaction = 0.5f, near = 0.0f; // seconds to 2, to 3; metres within which none
-				pod::Vector3f decay = { 4, 8, 45 }; float free = 1.5f; uint8_t floor = 1, engage = 3;
+				pod::Vector3f decay = { 4, 8, 45 }; float free = 1.5f; uint8_t floor = 1, engage = 3, most = 3;
 				float turn = 45.0f, hearing = 0.0f; // degrees a second; its hearing's reach (0 deaf)
+				bool silent = false; // it says nothing (AI_BcstSet's disabled: a Silent metaproperty's)
+				bool frozen = false; // held in stasis until a scene lets it go (its Frozen metaproperty, FreezeFX's)
 				int32_t team = 2; // 0 good, 1 neutral, 2-6 bad 1-5
 				float scanFrom = -180.0f, scanTo = 180.0f, scanSpeed = 50.0f; // a camera's: degrees, degrees a second
 				float cone = 5.7f, pitch = 10.0f, range = 30.48f, pause = 0.0f; // a turret's: degrees, degrees, metres, seconds between bursts
 				int32_t gun = 0, burst = 1; // its gun's archetype, shots a burst
+				// what it says (its voice's concepts: SpchVoice, Speech_DB) by the engine's line events ("alert 3", "found", "at 0"...): its schemas,
+				// seconds before it says it again (between the two), its concept's priority
+				struct Line { limen::stl::vector<limen::stl::string> sounds; float again[2] = { 0, 0 }; int32_t priority = 0; };
+				limen::stl::unordered_map<limen::stl::string, Line> lines;
 			};
 			std::optional<Guard> guard;
 			// a walker (System Shock 2's hybrids, monkeys, midwives, rumblers...: a creature of a melee, ranged, rangedmelee, rangedexplode or protocol
@@ -100,13 +126,23 @@ namespace ext {
 				float walk = 1.2f, run = 3.0f;
 				limen::stl::unordered_map<limen::stl::string, limen::stl::string> clips;
 				float reach = 0.0f, shoots = 0.0f;
+				float close = 0.0f; // within it, it swings rather than shoots (0: it fights with the one it has)
+				bool explodes = false; // within its reach it blows up (a protocol droid)
+				float above = 0.0f; // metres over the floor it keeps (a flyer's: an overlord's, a swarm's); 0 it walks
+				float mass = 0.0f; // its body's kilograms where it walks with no creature's (a grub's PhysAttr: a resting object's is none); 0 its own
+				struct { float reach = 0.0f, forward = 0.0f, least = 1.0f, most = 2.0f; } leap; // a grub's: metres, m/s across, seconds
+				float withdraw = 0.0f; // metres it backs off to after a strike (a swarm's)
+				float feet = 0.0f; // metres its place is over its lowest joint (its middle: a creature's origin)
 				int32_t swing = 0, shot = 0; // archetypes: its melee weapon, its projectile (0 none)
-				limen::stl::string eye; // its head's joint node, where it sees from ("" its guard's height)
+				int32_t launch = 0; // the creature joint its shots leave from (kCJ_*; 0 none: its eye)
+				limen::stl::string eye, muzzle; // its head's joint node, where it sees from ("" its guard's height); its shots' joint node ("" its eye)
+				limen::stl::vector<int32_t> route; // the patrol markers it walks to in turn (none: it keeps its post)
 			};
 			std::optional<Walker> walker;
 			// what can be hurt (HitPoints): its health, and how much of each kind of damage it takes (its vulnerability's receptrons: limen::damage names)
 			// death: its dying clip; corpses: what it leaves as it dies (Corpse links' archetypes: a robot's explosion, a turret's wreck)
-			struct Vitals { float health = 0; limen::stl::unordered_map<limen::stl::string, float> takes; limen::stl::string death; limen::stl::vector<int32_t> corpses; };
+			// (`breaks`: no AI: it breaks as it dies, gone, what it leaves in its place)
+			struct Vitals { float health = 0; limen::stl::unordered_map<limen::stl::string, float> takes; limen::stl::string death; limen::stl::vector<int32_t> corpses; bool breaks = false; };
 			std::optional<Vitals> vitals;
 			// what stacks (StackCount): its kind, what it stacks with (CombineType: StdClip, nanite, MedicalKit; a clip without one its family's, those a
 			// gun's projectiles take alike), and how many it is (a clip's rounds)

@@ -54,7 +54,7 @@ namespace impl {
 	}
 
 	namespace {
-		struct MotionFiles { limen::stl::vector<uint8_t> info, data; int32_t frames = 0, components = 0, entries = 0, rate = 30; };
+		struct MotionFiles { limen::stl::vector<uint8_t> info, data; int32_t frames = 0, components = 0, entries = 0, rate = 30, flags = 0; };
 		bool openMotion( const limen::stl::string& motion, MotionFiles& files ) {
 			limen::stl::string name = motion.substr( 0, strnlen( motion.c_str(), motion.size() ) );
 			std::transform( name.begin(), name.end(), name.begin(), ::tolower );
@@ -62,7 +62,7 @@ namespace impl {
 			if ( !limen::io::exists( "MOT://" + name + "_.mc" ) || !limen::io::readAsBuffer( files.data, "MOT://" + name + "_.mc" ) ) return false;
 			if ( files.info.size() < 112 || files.data.size() < 4 ) return false;
 			float frames;
-			memcpy( &frames, &files.info[8], 4 ); memcpy( &files.rate, &files.info[12], 4 ); memcpy( &files.components, &files.info[96], 4 ); memcpy( &files.entries, &files.data[0], 4 );
+			memcpy( &frames, &files.info[8], 4 ); memcpy( &files.rate, &files.info[12], 4 ); memcpy( &files.components, &files.info[96], 4 ); memcpy( &files.flags, &files.info[104], 4 ); memcpy( &files.entries, &files.data[0], 4 );
 			files.frames = (int32_t) ( frames + 0.5f );
 			return files.frames >= 1 && files.components >= 0 && files.entries >= 0 && files.info.size() >= 112 + (size_t) files.components * 12 && files.data.size() >= 4 + (size_t) files.entries * 4;
 		}
@@ -113,6 +113,14 @@ namespace impl {
 			clip.translation.resize( files.frames );
 			for ( int32_t f = 0; f < files.frames; ++f ) memcpy( &clip.translation[f], &files.data[offset + (size_t) f * 12], 12 );
 		});
+		// its flags after its components (mps_motion: num_flags at 104, then each a frame and its flags)
+		for ( int32_t i = 0; i < files.flags; ++i ) {
+			const size_t at = 112 + (size_t) files.components * 12 + (size_t) i * 8;
+			if ( at + 8 > files.info.size() ) break;
+			int32_t frame; uint32_t set;
+			memcpy( &frame, &files.info[at], 4 ); memcpy( &set, &files.info[at + 4], 4 );
+			clip.flags.emplace_back( frame, set );
+		}
 		return clip.frames > 1 && !clip.rotations.empty();
 	}
 
@@ -196,9 +204,10 @@ namespace impl {
 		return true;
 	}
 
-	// a creature's clip of a motion: its joints turned as the motion turns them, and where `moved`, its root moved as the motion moves it from its first frame
-	// (a death's fall; an idle's root stays: the game moves the creature by it); its name, unkeyed ("" none)
-	limen::stl::string clipCreature( limen::graph::ImportContext& import, int32_t nodeID, const ext::lgs::Skeleton& skeleton, const MotionClip& clip, const limen::stl::string& motion, bool moved, const limen::stl::string& named ) {
+	// a creature's clip of a motion: its joints turned as the motion turns them, and its root moved as the motion moves it from its first frame as
+	// `rooted` says (a death's fall in its pose; a cut scene's walk carrying it; an idle's in place: the game moves the creature by it); its name,
+	// unkeyed ("" none)
+	limen::stl::string clipCreature( limen::graph::ImportContext& import, int32_t nodeID, const ext::lgs::Skeleton& skeleton, const MotionClip& clip, const limen::stl::string& motion, Rooted rooted, const limen::stl::string& named ) {
 		auto& resources = limen::graph::ofHolder<limen::graph::Resources>( import );
 		auto& model = limen::graph::ownModel( import );
 		const int32_t skinIndex = model.nodes[nodeID].skin;
@@ -230,17 +239,20 @@ namespace impl {
 			channel.node = skin.joints[k];
 			channel.sampler = (uint32_t) animation.samplers.size() - 1;
 		}
-		// the root's translation: where it rests, moved as the motion moves it
-		for ( size_t k = 0; moved && clip.root >= 0 && (int32_t) clip.translation.size() == clip.frames && k < skeleton.ids.size(); ++k ) {
+		// the root's translation: where it rests, moved as the motion moves it (carried: its move over the floor the clip's motion, its rise and fall
+		// its own)
+		for ( size_t k = 0; rooted != Rooted::IN_PLACE && clip.root >= 0 && (int32_t) clip.translation.size() == clip.frames && k < skeleton.ids.size(); ++k ) {
 			if ( skeleton.ids[k] != clip.root || skeleton.fractions[k] < 1.0f ) continue;
 			const int32_t parent = skeleton.parents[k];
-			const pod::Vector3f rest = skeleton.positions[k] - ( parent >= 0 ? skeleton.positions[parent] : pod::Vector3f{ 0, 0, 0 } );
+			const pod::Vector3f rest = impl::convertPos_NewDark( skeleton.positions[k] - ( parent >= 0 ? skeleton.positions[parent] : pod::Vector3f{ 0, 0, 0 } ) );
 			auto& sampler = animation.samplers.emplace_back();
 			sampler.interpolator = "LINEAR";
 			for ( int32_t f = 0; f < clip.frames; ++f ) {
 				sampler.inputs.emplace_back( (float) f / clip.fps );
-				const pod::Vector3f at = impl::convertPos_NewDark( rest + clip.translation[f] - clip.translation[0] );
+				const pod::Vector3f moved = impl::convertPos_NewDark( clip.translation[f] - clip.translation[0] );
+				const pod::Vector3f at = rest + ( rooted == Rooted::CARRIED ? pod::Vector3f{ 0, moved.y, 0 } : moved );
 				sampler.outputs.emplace_back( pod::Vector4f{ at.x, at.y, at.z, 0.0f } );
+				if ( rooted == Rooted::CARRIED ) animation.motion.emplace_back( pod::Vector4f{ moved.x, 0.0f, moved.z, 0.0f } );
 			}
 			auto& channel = animation.channels.emplace_back();
 			channel.path = "translation";
@@ -253,7 +265,7 @@ namespace impl {
 
 	// plays a creature's idle over and over, offset by `phase` so a room is not in step; root translation is left out
 	void playCreature( limen::graph::ImportContext& import, int32_t nodeID, const ext::lgs::Skeleton& skeleton, const MotionClip& clip, const limen::stl::string& motion, float phase ) {
-		const auto unkeyed = impl::clipCreature( import, nodeID, skeleton, clip, motion, false );
+		const auto unkeyed = impl::clipCreature( import, nodeID, skeleton, clip, motion, Rooted::IN_PLACE );
 		if ( unkeyed.empty() ) return;
 		auto& model = limen::graph::ownModel( import );
 		const auto& animation = limen::graph::ofHolder<limen::graph::Resources>( import ).animations[model.animations.back()];

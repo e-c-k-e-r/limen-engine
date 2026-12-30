@@ -253,6 +253,12 @@ namespace impl {
 	struct PropertyAIAwareDelay { uint32_t toTwo, toThree, twoReuse, threeReuse, ignore; };
 	// P$AI_AlertC: its alertness's most, least, and least once it has been at 3
 	struct PropertyAIAlertCap { int32_t most, least, relax; };
+	// AI_Grub_Combat (shkaipr.h sAIGrubCombatParams): feet from its target it leaps within, it bites within; its bite's stimulus and intensity; its
+	// leap's speed forward and up (feet a second); milliseconds between leaps, least and most
+	struct PropertyAIGrubCombat { float leap, bite; char stimulus[32]; float intensity, forward, up; uint32_t least, most; };
+	static_assert( sizeof( PropertyAIGrubCombat ) == 60, "AI_Grub_Combat is 60 bytes in the files" );
+	// AI_Swarm (sAISwarmParams): feet from its target it closes to, then backs off to
+	struct PropertyAISwarm { float close, backOff; };
 	// P$AI_AwareC: milliseconds before awareness falls from 1, 2, 3
 	struct PropertyAIAwareCap { int32_t low, moderate, high, reserved; };
 	// P$AIGunDesc: its range (unused), where it fires from (vhot), milliseconds before, between and after a burst's shots, its aim's error (65536 a turn)
@@ -291,6 +297,10 @@ namespace impl {
 	struct LinkGunFlash { int32_t vhot, flags; };
 	// Projectile link data: which ammo (its order: 1 the first) and setting (-1 any) a gun's projectile is
 	struct LinkProjectile { int32_t order, setting; };
+	// AIProjectile link data (sAIProjectileRel, aiprrngd.h): how an AI picks and fires it, its burst, its accuracy, the creature joint it leaves from
+	// (kCJ_*: 12 the right fingers; 0 none, its launch offset) and its vhot, then the game's own bookkeeping
+	struct LinkAIProjectile { int32_t constraint, data, targeting, desire; float delay; int32_t leads, ammo, burst, accuracy, joint, vhot; float since; int32_t others; };
+	static_assert( sizeof( LinkAIProjectile ) == 52, "AIProjectile link data is 52 bytes in the files" );
 
 	// P$CfgTweqDe (sTweqBaseConfig): its type, curve, animation and misc flags, a pad, then its rate, milliseconds until it is gone
 	struct PropertyTweqDelete { uint8_t type, curve, animation, misc; uint16_t pad, rate; };
@@ -619,6 +629,14 @@ namespace impl {
 	};
 
 
+	// Speech_DB (speech.cpp's SpeechLoad): its domain's concepts (by slot) and their priorities, then each voice's tag database for each
+	// concept: the schemas it may say, each with the tags of the branches to it ("" none: always)
+	struct DarkSpeech {
+		struct Said { int32_t schema = 0; float weight = 1.0f; limen::stl::string tags; };
+		limen::stl::vector<limen::stl::string> concepts;
+		limen::stl::vector<int32_t> priorities;
+		limen::stl::vector<limen::stl::vector<limen::stl::vector<Said>>> voices; // by voice, by concept
+	};
 	struct DarkContext {
 		limen::stl::vector<uint8_t> buffer;
 
@@ -651,6 +669,7 @@ namespace impl {
 			limen::stl::unordered_map<int32_t, uint16_t> spray; // P$Projectil: a projectile's at once (a shotgun's pellets)
 			limen::stl::unordered_map<int32_t, int32_t> meleeType; // P$Melee Typ: a melee weapon
 			limen::stl::unordered_map<int32_t, int32_t> hasRefs; // P$HasRefs: 0 is in no place of the world the game draws (rendprop.h: a trigger's box, a button's)
+			limen::stl::unordered_map<int32_t, int32_t> blocksVision; // P$AI_BlkVis: an AI does not see through it (aisgtcst.cpp)
 			limen::stl::unordered_map<int32_t, int32_t> zBias; // P$Z-Bias: drawn nearer than where it is by this much (a sign on a wall: gfxprop.cpp, rendobj.cpp)
 			limen::stl::unordered_map<int32_t, limen::stl::string> limbModel; // P$InvLimbMo: a melee weapon's arm in hand, a creature model (wrench_h)
 			limen::stl::unordered_map<int32_t, PropertyLimbOffsets> limbOffsets; // P$MotPlyrLi: a player arm schema's arm from the eye
@@ -693,6 +712,8 @@ namespace impl {
 			limen::stl::unordered_map<int32_t, PropertyAIVision> aiVision;
 			limen::stl::unordered_map<int32_t, PropertyAIAwareDelay> aiAwareDelay;
 			limen::stl::unordered_map<int32_t, PropertyAIAlertCap> aiAlertCap;
+			limen::stl::unordered_map<int32_t, limen::stl::string> speechVoice; // P$SpchVoice: the voice an AI speaks with (an archetype's name)
+			limen::stl::unordered_map<int32_t, int32_t> voiceIndex; // P$VoiceIdx: a voice's place in Speech_DB's voices
 			limen::stl::unordered_map<int32_t, PropertyAIAwareCap> aiAwareCap;
 			limen::stl::unordered_map<int32_t, PropertyAIGunDesc> aiGun;
 			limen::stl::unordered_map<int32_t, float> aiTurnRate; // P$AI_TurnRa: degrees a second
@@ -703,6 +724,14 @@ namespace impl {
 			limen::stl::unordered_map<int32_t, PropertyAIRanges> aiRanges;
 			limen::stl::unordered_map<int32_t, float> timeWarp; // P$TimeWarp: a creature's motions this much slower
 			limen::stl::unordered_map<int32_t, int32_t> aiPatrol; // P$AI_Patrol: it patrols its AIPatrol links
+			limen::stl::unordered_map<int32_t, float> protocolExplode; // P$ProtocolEx: feet from its target within which a protocol droid blows up
+			limen::stl::unordered_map<int32_t, float> aiMoveSpeed; // P$AI_MoveSp: a non-creature's (and a gliding creature's) speed, feet a second at its fastest's half
+			limen::stl::unordered_map<int32_t, float> aiMoveZOffset; // P$AI_MoveZO: feet over the floor it keeps (a flyer's)
+			limen::stl::unordered_map<int32_t, int32_t> aiBroadcast; // P$AI_BcstSe: its first word, its broadcasts (its speech) disabled (aisound.cpp)
+			limen::stl::unordered_map<int32_t, PropertyAIGrubCombat> aiGrubCombat; // P$AI_Grub_C
+			limen::stl::unordered_map<int32_t, PropertyAISwarm> aiSwarm; // P$AI_Swarm
+			limen::stl::unordered_map<int32_t, limen::stl::vector<uint8_t>> aiSignalResponse; // P$AI_SigRsp: a signal's name, its priority, its steps (as they are)
+			limen::stl::unordered_map<int32_t, limen::stl::string> signalType; // P$SignalTyp: an AI signal trap's signal
 
 			limen::stl::unordered_map<int32_t, float> renderAlpha;
 			limen::stl::unordered_map<int32_t, float> selfIllum;
@@ -720,6 +749,8 @@ namespace impl {
 		limen::stl::vector<DarkLinkData> links;
 		limen::stl::unordered_map<uint32_t, PropertyTerrainPath> terrainPaths; // by link id
 		limen::stl::unordered_map<uint32_t, LinkProjectile> projectileLinks; // LD$Projecti by link id
+		limen::stl::unordered_map<uint32_t, LinkAIProjectile> aiProjectileLinks; // LD$AIProjec by link id
+		limen::stl::unordered_map<uint32_t, limen::stl::vector<uint8_t>> aiWatchLinks; // LD$AIWatchO by link id: a watch's settings and steps, as they are
 		limen::stl::unordered_map<uint32_t, LinkGunFlash> gunFlashLinks; // LD$GunFlash by link id
 		limen::stl::unordered_map<uint32_t, float> receptronDamage; // LD$Receptro by link id: a "damage" reaction's multiplier
 		limen::stl::unordered_map<uint32_t, float> stimIntensity; // LD$arSrcDes by link id: a stimulus source's intensity
@@ -731,12 +762,17 @@ namespace impl {
 			limen::stl::unordered_map<int32_t, limen::stl::vector<int32_t>> clips, fed, corpses;
 			limen::stl::unordered_map<int32_t, limen::stl::vector<int32_t>> particles; // the particle groups attached to it (ParticleAttachement), by it
 			limen::stl::unordered_map<int32_t, limen::stl::vector<int32_t>> ranged; // an AI's guns (AIRangedWeapon), by it
-			limen::stl::unordered_map<int32_t, limen::stl::vector<int32_t>> shots, swings; // an AI's projectiles (AIProjectile), its melee weapons (Weapon)
+			limen::stl::unordered_map<int32_t, limen::stl::vector<DarkLinkData>> shots; // an AI's projectiles (AIProjectile)
+			limen::stl::unordered_map<int32_t, limen::stl::vector<int32_t>> swings; // its melee weapons (Weapon)
+			limen::stl::unordered_map<int32_t, limen::stl::vector<int32_t>> patrols, heading; // a patrol marker's next (AIPatrol); the one an AI heads for (AICurrentPatrol)
+			limen::stl::unordered_map<int32_t, limen::stl::vector<DarkLinkData>> watches; // an AI's watches (AIWatchObj), by it
+			limen::stl::unordered_map<int32_t, limen::stl::vector<int32_t>> apparitions; // where an apparition appears (ApparStart), by it
 		} weaponLinks;
 		limen::stl::unordered_map<limen::stl::string, ext::lgs::Skeleton> skeletons;
 		limen::stl::unordered_map<int32_t, DarkCreature> creatures; // by object
 		impl::MotionDatabase motions;
 		limen::stl::unordered_map<uint16_t, limen::stl::string> linkFlavorNames;
+		DarkSpeech speech;
 
 		limen::stl::unordered_map<int16_t, size_t> roomNodes;
 		limen::stl::vector<int32_t> roomEAX;
@@ -783,12 +819,13 @@ namespace impl {
 	void parseRoomEAX( impl::DarkContext& ctx, const impl::DarkDBInvItem& item );
 	void parseRooms( impl::DarkContext& ctx, const impl::DarkDBInvItem& item );
 	void processRooms( limen::graph::ImportContext& import, impl::DarkContext& ctx );
-	void parseEnvSoundTree(
+	// a tag database (cTagDBDatabase::Load): each datum (an object, its weight) under the tags of the branches to it ("Event Shoot, WeaponType Pistol")
+	void walkTagTree(
 		limen::stl::reader& reader,
 		const limen::stl::unordered_map<int32_t, limen::stl::string>& tagMap,
 		const limen::stl::unordered_map<int32_t, limen::stl::string>& valueMap,
-		limen::stl::string currentTags,
-		impl::DarkContext& ctx
+		const limen::stl::string& currentTags,
+		const std::function<void( int32_t object, float weight, const limen::stl::string& tags )>& each
 	);
 	void parseSchSamp( impl::DarkContext& ctx, const impl::DarkDBInvItem& item );
 	void parseObjVec( limen::graph::ImportContext& import, impl::DarkContext& ctx, const impl::DarkDBInvItem& item );
@@ -837,6 +874,11 @@ namespace impl {
 	uint32_t damageKindOf( const impl::DarkContext& ctx, int32_t stimulus );
 	// a projectile archetype as a description (dark-object://<id>.json), JSON text; "" none (mis_weapons.cpp)
 	limen::stl::string projectileDescription( impl::DarkContext& ctx, int32_t id );
+	// an AI archetype as the game makes one of it (an egg's grub or swarm: an AI with no creature), its model or particles, its body, its health,
+	// its walker; "" another (a creature's body is a mission's: its skeleton)
+	limen::stl::string aiDescription( impl::DarkContext& ctx, int32_t id );
+	// what an AI performs: its watches (AIWatchObj links) and its signal responses (AI_SigRsp), their pseudo-scripts as the engine's scenes
+	void bindScenes( impl::DarkContext& ctx, int32_t objectID, ext::lgs::DarkObject& object );
 	// what something leaves as it breaks or dies (a Corpse link's archetype) as a description, "" none (dark-object://corpse/<id>.json)
 	limen::stl::string corpseDescription( impl::DarkContext& ctx, int32_t id );
 	// an archetype that is an item (picked up, a weapon, ammo) as a description to give or drop (dark-object://item/<id>.json), JSON text; "" none (mis_weapons.cpp)
@@ -856,11 +898,18 @@ namespace impl {
 		// its root's translation a frame (the game's units: a full body motion's first component, its butt joint), -1 none
 		int32_t root = -1;
 		limen::stl::vector<pod::Vector3f> translation;
+		// its frames' flags (motion/mvrflags.h: 0x1000 MF_TRIGGER1, a melee's weapon made physical; 0x2000 MF_TRIGGER2, its arm back at rest)
+		limen::stl::vector<std::pair<int32_t, uint32_t>> flags;
+		// the first frame with any of `flag`, -1 none
+		int32_t frameOf( uint32_t flag ) const { for ( const auto& [ frame, set ] : flags ) if ( set & flag ) return frame; return -1; }
 	};
 	bool readClip( const limen::stl::string& motion, MotionClip& clip );
 	void playCreature( limen::graph::ImportContext& import, int32_t nodeID, const ext::lgs::Skeleton& skeleton, const MotionClip& clip, const limen::stl::string& motion, float phase );
-	// a creature's clip of a motion, its root moved as the motion moves it where `moved`: its name, unkeyed
-	limen::stl::string clipCreature( limen::graph::ImportContext& import, int32_t nodeID, const ext::lgs::Skeleton& skeleton, const MotionClip& clip, const limen::stl::string& motion, bool moved, const limen::stl::string& named = "" );
+	// how a creature's clip takes the way its motion moves its root: not at all (in place: what its NPC's motor moves), in its pose (a death's fall),
+	// or its move over the floor carrying the creature (pod::Animation::motion: a cut scene's walk), its rise and fall in its pose
+	enum class Rooted : uint8_t { IN_PLACE, POSED, CARRIED };
+	// a creature's clip of a motion, its root as `rooted` says: its name, unkeyed
+	limen::stl::string clipCreature( limen::graph::ImportContext& import, int32_t nodeID, const ext::lgs::Skeleton& skeleton, const MotionClip& clip, const limen::stl::string& motion, Rooted rooted, const limen::stl::string& named = "" );
 	bool readPose( const limen::stl::string& motion, float fraction, limen::stl::unordered_map<int32_t, pod::Vector4f>& rotations );
 	// (its joints named after `prefix`, else its node's name)
 	void buildCreature( limen::graph::ImportContext& import, int32_t nodeID, const ext::lgs::Skeleton& skeleton, const limen::stl::unordered_map<int32_t, pod::Vector4f>& pose, const limen::stl::string& prefix = "" );
@@ -869,7 +918,7 @@ namespace impl {
 	void processLinks( limen::graph::ImportContext& import, impl::DarkContext& ctx );
 	void processSongs( limen::graph::ImportContext& import, impl::DarkContext& ctx );
 	void processSchema( limen::graph::ImportContext& import, impl::DarkContext& ctx );
-	limen::stl::unordered_map<int32_t, limen::stl::string> parseNameMap( limen::stl::reader& reader );
+	limen::stl::unordered_map<int32_t, limen::stl::string> parseNameMap( limen::stl::reader& reader, int32_t* slots = nullptr, int32_t* lowest = nullptr );
 	void readInventory( impl::DarkContext& ctx, const impl::DarkDBHeader& header );
 	// each object's donors from the MetaProp links, by the priorities read so far
 	void bindDonors( impl::DarkContext& ctx );

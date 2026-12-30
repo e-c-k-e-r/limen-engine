@@ -30,7 +30,7 @@ namespace {
 		auto& w = ctx.weaponLinks;
 		if ( w.built ) return;
 		w.built = true;
-		uint16_t projectile = 0, clip = 0, source = 0, corpse = 0, flash = 0, receptron = 0, particles = 0, ranged = 0, shot = 0, swing = 0;
+		uint16_t projectile = 0, clip = 0, source = 0, corpse = 0, flash = 0, receptron = 0, particles = 0, ranged = 0, shot = 0, swing = 0, patrol = 0, heading = 0, watch = 0, appears = 0;
 		for ( const auto& [ id, name ] : ctx.linkFlavorNames ) {
 			if ( name == "Projectile" ) projectile = id;
 			else if ( name == "Clip" ) clip = id;
@@ -42,6 +42,10 @@ namespace {
 			else if ( name == "AIRangedWeapon" ) ranged = id;
 			else if ( name == "AIProjectile" ) shot = id;
 			else if ( name == "Weapon" ) swing = id;
+			else if ( name == "AIPatrol" ) patrol = id;
+			else if ( name == "AICurrentPatrol" ) heading = id;
+			else if ( name == "AIWatchObj" ) watch = id;
+			else if ( name == "ApparStart" ) appears = id;
 		}
 		for ( const auto& link : ctx.links ) {
 			if ( projectile && link.flavor == projectile ) w.projectiles[link.sourceId].emplace_back( link );
@@ -52,8 +56,12 @@ namespace {
 			else if ( receptron && link.flavor == receptron ) w.receptrons[link.sourceId].emplace_back( link );
 			else if ( particles && link.flavor == particles ) w.particles[link.destId].emplace_back( link.sourceId );
 			else if ( ranged && link.flavor == ranged ) w.ranged[link.sourceId].emplace_back( link.destId );
-			else if ( shot && link.flavor == shot ) w.shots[link.sourceId].emplace_back( link.destId );
+			else if ( shot && link.flavor == shot ) w.shots[link.sourceId].emplace_back( link );
 			else if ( swing && link.flavor == swing ) w.swings[link.sourceId].emplace_back( link.destId );
+			else if ( patrol && link.flavor == patrol ) w.patrols[link.sourceId].emplace_back( link.destId );
+			else if ( heading && link.flavor == heading ) w.heading[link.sourceId].emplace_back( link.destId );
+			else if ( watch && link.flavor == watch ) w.watches[link.sourceId].emplace_back( link );
+			else if ( appears && link.flavor == appears ) w.apparitions[link.sourceId].emplace_back( link.destId );
 		}
 		for ( auto* links : { &w.projectiles, &w.stimuli } ) for ( auto& [ id, list ] : *links ) std::sort( list.begin(), list.end(), []( const impl::DarkLinkData& a, const impl::DarkLinkData& b ) { return a.id < b.id; } );
 		for ( auto& [ id, list ] : w.fed ) std::sort( list.begin(), list.end() );
@@ -176,9 +184,13 @@ void impl::bindWeapon( impl::DarkContext& ctx, int32_t objectID, ext::lgs::DarkO
 	const auto& w = ctx.weaponLinks;
 	// what can be hurt: its hit points (an AI's: creatures, robots, turrets, cameras; or what leaves something as it dies: an annelid egg its gore, a
 	// barrel its blast), what it takes of each kind (its vulnerability's "damage" receptrons)
-	if ( int32_t points = 0; ( !object.ai.empty() || ::firstOf( line, w.corpses ) ) && ctx.findInheritedProperty( objectID, ctx.properties.hitPoints, points ) && points > 0 ) {
+	// or a thing placed in the mission with hit points, not to be picked up nor a body (a breakable window, a duct's grate, a wall console): broken,
+	// it is gone
+	const bool placed = objectID > 0 && !( object.frob & 1 ) && !ctx.creatures.count( objectID );
+	if ( int32_t points = 0; ( !object.ai.empty() || ::firstOf( line, w.corpses ) || placed ) && ctx.findInheritedProperty( objectID, ctx.properties.hitPoints, points ) && points > 0 ) {
 		auto& vitals = object.vitals.emplace();
 		vitals.health = (float) points;
+		vitals.breaks = object.ai.empty();
 		// along its whole line, the nearest's of each kind (its own, then its archetypes' and metaproperties': Stasis Vulnerability has none of damage)
 		for ( const int32_t id : line ) if ( auto it = w.receptrons.find( id ); it != w.receptrons.end() ) for ( const auto& link : it->second ) {
 			const auto coeff = ctx.receptronDamage.find( link.id );
@@ -252,6 +264,13 @@ void impl::bindWeapon( impl::DarkContext& ctx, int32_t objectID, ext::lgs::DarkO
 				LIMEN_MSG_DEBUG_IN( Asset, "{}: its arm {} from the eye {} {} {}, turned {} {} {} (its schema's {})", objectID, weapon.hand, weapon.offset.x, weapon.offset.y, weapon.offset.z, offsets.degrees[0], offsets.degrees[1], offsets.degrees[2], archetype );
 				break;
 			}
+		}
+		// its swing: where in it the weapon strikes, and how long it is
+		limen::stl::string swing;
+		impl::MotionClip motion;
+		if ( ctx.motions.find( impl::actorOfCreature( 1 ), "PlyrMelee 2, PlyrMeleeSwing 1, Direction 1", swing, 1 ) && impl::readClip( swing, motion ) && motion.fps > 0.0f ) {
+			weapon.swing = (float) motion.frames / motion.fps;
+			if ( const int32_t frame = motion.frameOf( 0x1000 ); frame >= 0 ) weapon.strike = (float) frame / motion.fps;
 		}
 		weapon.damage = ::intensityOf( ctx, objectID );
 		object.weapon = std::move( weapon );
@@ -411,7 +430,24 @@ limen::stl::string impl::corpseDescription( impl::DarkContext& ctx, int32_t id )
 	for ( int32_t hop = 0; hop < 4; ++hop ) {
 		impl::PropertyTweqEmit emit{};
 		if ( ctx.findInheritedProperty( id, ctx.modelNames, model ) && !model.empty() ) break;
-		if ( !ctx.findInheritedProperty( id, ctx.properties.tweqEmit, emit ) || emit.frames != 1 ) break;
+		if ( !ctx.findInheritedProperty( id, ctx.properties.tweqEmit, emit ) ) break;
+		// one that sends out several (an Egg Goo Emitter: four Goo Projectiles, a tenth of a second apart): a launcher of them, each at its
+		// emittee's launch speed (PhysInitVel's forward) along where it faces
+		if ( emit.frames > 1 && hop == 0 ) {
+			const limen::stl::string emittee( emit.emittee, strnlen( emit.emittee, sizeof( emit.emittee ) ) );
+			int32_t sent = 0;
+			for ( const auto& [ other, named ] : ctx.archetypes ) if ( other < 0 && named == emittee ) { sent = other; break; }
+			if ( !sent ) return "";
+			pod::Vector3f launched = {};
+			ctx.findInheritedProperty( sent, ctx.properties.initialVelocity, launched );
+			limen::description::Builder b;
+			b.name( ::nameOf( ctx, id ) ).behavior( "LauncherBehavior" );
+			b.set( "launcher.what", FMT_FORMAT( "dark-object://{}.json", sent ) ).set( "launcher.count", (uint32_t) std::min( emit.frames, 64 ) );
+			b.set( "launcher.every", std::max( 0.0f, emit.base.rate * 0.001f ) ).set( "launcher.speed", std::max( 0.0f, launched.x ) * impl::darkToMeters );
+			b.set( "launcher.respawn", -1.0f ).set( "launcher.on", true );
+			return ext::json::encode( limen::description::toJson( b.build() ) );
+		}
+		if ( emit.frames != 1 ) break;
 		const limen::stl::string emittee( emit.emittee, strnlen( emit.emittee, sizeof( emit.emittee ) ) );
 		int32_t next = 0;
 		for ( const auto& [ other, named ] : ctx.archetypes ) if ( other < 0 && named == emittee ) { next = other; break; }
@@ -513,9 +549,134 @@ limen::stl::string impl::itemDescription( impl::DarkContext& ctx, int32_t id ) {
 	b.id( limen::description::Id{} ); // (an archetype is no one object of a mission's: each made is its own)
 	return ext::json::encode( limen::description::toJson( b.build() ) );
 }
+limen::stl::string impl::aiDescription( impl::DarkContext& ctx, int32_t id ) {
+	::indexLinks( ctx );
+	ext::lgs::DarkObject dark;
+	dark.id = id;
+	dark.archetype = ctx.archetypeName( id );
+	dark.name = ::nameOf( ctx, id );
+	ctx.findInheritedProperty( id, ctx.properties.classTag, dark.tags );
+	ctx.findInheritedProperty( id, ctx.properties.ai, dark.ai );
+	dark.scripts = ctx.scriptsOf( id );
+	const auto set = limen::string::lowercase( dark.ai );
+	if ( set != "grub" && set != "swarmer" ) return "";
+	impl::bindWeapon( ctx, id, dark );
+	if ( !dark.vitals ) return "";
+	impl::bindWalker( ctx, id, dark );
+	limen::description::Builder b;
+	b.name( dark.name.empty() ? dark.archetype : dark.name );
+	// its model (a grub's), else its particles as one picture (a swarm's: fx_particle is no file), as a projectile's are drawn
+	limen::stl::string model;
+	if ( ctx.findInheritedProperty( id, ctx.modelNames, model ) && !model.empty() && limen::string::lowercase( model ) != "fx_particle" ) {
+		const auto file = "OBJ://" + limen::string::lowercase( model ) + ".bin";
+		b.asset( file ).set( "graph.key", file );
+	}
+	::Particles particles;
+	if ( ::particlesOf( ctx, id, particles ) ) {
+		b.behavior( "SpriteBehavior" );
+		b.set( "sprite.image", particles.image ).set( "sprite.size", particles.size ).set( "sprite.color", particles.color ).set( "sprite.fps", 10.0f );
+	}
+	// its body: a sphere as big as its dims (a foot where they say none), as heavy as it is, its gravity its own (a swarm's none)
+	impl::PropertyPhysAttr attr{};
+	impl::PropertyPhysDims dims{};
+	const bool attributed = ctx.findInheritedProperty( id, ctx.properties.physAttr, attr );
+	ctx.findInheritedProperty( id, ctx.properties.physDims, dims );
+	b.set( "physics.type", limen::stl::string( "sphere" ) );
+	b.set( "physics.radius", ( dims.radius[0] > 0.0f ? dims.radius[0] : 1.0f ) * impl::darkToMeters );
+	b.set( "physics.mass", attributed && attr.mass > 0.0f ? attr.mass : 10.0f );
+	b.set( "physics.gravity", pod::Vector3f{ 0.0f, attributed ? -impl::darkGravity * attr.gravity : -impl::darkGravity, 0.0f } );
+	b.set( "physics.inertia", false );
+	ext::lgs::describeClass( b, dark );
+	b.id( limen::description::Id{} ); // (each made is its own)
+	return ext::json::encode( limen::description::toJson( b.build() ) );
+}
 namespace {
-	// what an AI sees and how soon it knows (code defaults where it has none: aiprcore.cpp, aibassns.cpp), its team
+	// what an AI says: its voice (SpchVoice, an archetype's name; of its descendants with a VoiceIdx one by its own id, so that AIs alike speak
+	// unalike: speech.cpp's SpeechChooseDescendent takes the one in use furthest away), and from that voice's concepts the engine's lines, each
+	// concept's schemas that need no tags, again after its delay (aisound.cpp's g_AISoundConceptDescs), at its priority (the domain's)
+	int32_t voiceIndexOf( impl::DarkContext& ctx, int32_t objectID ) {
+		limen::stl::string name;
+		if ( ctx.speech.voices.empty() || !ctx.findInheritedProperty( objectID, ctx.properties.speechVoice, name ) || name.empty() ) return -1;
+		name = limen::string::lowercase( name );
+		int32_t voice = 0;
+		for ( const auto& [ id, named ] : ctx.archetypes ) if ( limen::string::lowercase( named ) == name ) { voice = id; break; }
+		if ( !voice ) return -1;
+		limen::stl::vector<int32_t> under, own;
+		for ( const auto& [ id, index ] : ctx.properties.voiceIndex ) {
+			if ( id == voice ) { own.emplace_back( index ); continue; }
+			int32_t up = ctx.archetypeOf( id );
+			for ( int depth = 0; up && depth < 32 && up != voice; ++depth ) up = ctx.archetypeOf( up );
+			if ( up == voice ) under.emplace_back( index );
+		}
+		auto& from = under.empty() ? own : under;
+		if ( from.empty() ) return -1;
+		std::sort( from.begin(), from.end() );
+		const int32_t index = from[(size_t) std::abs( objectID ) % from.size()];
+		return index >= 0 && index < (int32_t) ctx.speech.voices.size() ? index : -1;
+	}
+	// a voice's untagged schemas for a concept (a game's own too: ogshoot), as sound refs
+	limen::stl::vector<limen::stl::string> sayingsOf( impl::DarkContext& ctx, int32_t voice, const limen::stl::string& said ) {
+		limen::stl::vector<limen::stl::string> out;
+		if ( voice < 0 ) return out;
+		const auto slot = std::find( ctx.speech.concepts.begin(), ctx.speech.concepts.end(), limen::string::lowercase( said ) ) - ctx.speech.concepts.begin();
+		if ( slot >= (ptrdiff_t) ctx.speech.voices[voice].size() ) return out;
+		for ( const auto& one : ctx.speech.voices[voice][slot] ) {
+			const auto schema = ctx.schemas.find( one.schema );
+			if ( one.tags.empty() && schema != ctx.schemas.end() && !schema->second.wavs.empty() ) out.emplace_back( "schema:" + limen::string::lowercase( schema->second.name ) );
+		}
+		return out;
+	}
+	// its patrol (AIPatrol links between "Patrol Path" markers): from the one it heads for (AICurrentPatrol), else from the next of the one nearest
+	// it, each one's first link on (the game picks among several at random), until one comes again or none goes on (aipatrol.cpp's
+	// TargetNextPatrolObj)
+	limen::stl::vector<int32_t> routeOf( impl::DarkContext& ctx, int32_t objectID ) {
+		limen::stl::vector<int32_t> route;
+		if ( ctx.weaponLinks.patrols.empty() ) return route;
+		int32_t next = 0;
+		if ( const auto heading = ctx.weaponLinks.heading.find( objectID ); heading != ctx.weaponLinks.heading.end() && !heading->second.empty() ) next = heading->second.front();
+		const auto here = ctx.properties.position.find( objectID );
+		float nearest = -1.0f;
+		if ( !next && here != ctx.properties.position.end() ) for ( const auto& [ marker, to ] : ctx.weaponLinks.patrols ) {
+			const auto at = ctx.properties.position.find( marker );
+			if ( to.empty() || at == ctx.properties.position.end() ) continue;
+			const float away = limen::vector::norm( at->second.position - here->second.position );
+			if ( nearest < 0.0f || away < nearest ) { nearest = away; next = to.front(); }
+		}
+		while ( next && std::find( route.begin(), route.end(), next ) == route.end() ) {
+			route.emplace_back( next );
+			const auto on = ctx.weaponLinks.patrols.find( next );
+			next = on != ctx.weaponLinks.patrols.end() && !on->second.empty() ? on->second.front() : 0;
+		}
+		return route;
+	}
+	void voiceOf( impl::DarkContext& ctx, int32_t objectID, ext::lgs::DarkObject::Guard& g ) {
+		const int32_t index = ::voiceIndexOf( ctx, objectID );
+		if ( index < 0 ) return;
+		const auto& concepts = ctx.speech.voices[index];
+		struct Concept { const char* name; const char* event; float least, most; };
+		static const Concept CONCEPTS[] = {
+			{ "atlevelzero", "at 0", 14.9f, 30.0f }, { "atlevelone", "at 1", 10.0f, 20.0f }, { "atleveltwo", "at 2", 11.333f, 22.666f }, { "atlevelthree", "at 3", 11.333f, 22.666f },
+			{ "tolevelone", "alert 1", 2.0f, 3.0f }, { "toleveltwo", "alert 2", 2.0f, 3.0f }, { "tolevelthree", "alert 3", 2.0f, 3.0f }, { "backtozero", "calm", 2.0f, 3.0f },
+			{ "spotplayer", "found", 10.0f, 20.0f }, { "lostcontact", "lost", 10.666f, 21.333f }, { "comattack", "active", 3.0f, 5.0f },
+			{ "comhithigh", "hurt", 1.0f, 2.0f }, { "comdieloud", "die", 3.0f, 5.0f }, // (comhithigh: a hit that took little; comhitlow: much)
+		};
+		for ( const auto& said : CONCEPTS ) {
+			const auto slot = std::find( ctx.speech.concepts.begin(), ctx.speech.concepts.end(), said.name ) - ctx.speech.concepts.begin();
+			if ( slot >= (ptrdiff_t) concepts.size() ) continue;
+			ext::lgs::DarkObject::Guard::Line line;
+			for ( const auto& one : concepts[slot] ) {
+				const auto schema = ctx.schemas.find( one.schema );
+				if ( one.tags.empty() && schema != ctx.schemas.end() && !schema->second.wavs.empty() ) line.sounds.emplace_back( "schema:" + limen::string::lowercase( schema->second.name ) );
+			}
+			if ( line.sounds.empty() ) continue;
+			line.again[0] = said.least; line.again[1] = said.most;
+			line.priority = slot < (ptrdiff_t) ctx.speech.priorities.size() ? ctx.speech.priorities[slot] : 0;
+			g.lines[said.event] = std::move( line );
+		}
+	}
+	// what an AI sees and how soon it knows (code defaults where it has none: aiprcore.cpp, aibassns.cpp), its team; what it says
 	void senses( impl::DarkContext& ctx, int32_t objectID, ext::lgs::DarkObject::Guard& g ) {
+		::voiceOf( ctx, objectID, g );
 		const float feet = impl::darkToMeters;
 		// what it sees: its active cones, the first that holds one gives it (aibassns.cpp FindVisionCone)
 		impl::PropertyAIVision vision{};
@@ -542,6 +703,19 @@ namespace {
 	impl::PropertyAIAlertCap cap{ 3, 0, 1 };
 	ctx.findInheritedProperty( objectID, ctx.properties.aiAlertCap, cap );
 	g.floor = (uint8_t) std::clamp( cap.relax, 0, 3 );
+	g.most = (uint8_t) std::clamp( cap.most, 0, 3 );
+	int32_t disabled = 0;
+	if ( ctx.findInheritedProperty( objectID, ctx.properties.aiBroadcast, disabled ) ) g.silent = disabled != 0;
+	// (one under the Frozen metaproperty: in stasis, aifreeze.cpp's, until it is taken off)
+	const std::function<bool( int32_t, int )> under = [&]( int32_t id, int depth ) {
+		if ( depth > 32 ) return false;
+		for ( const auto& donor : ctx.donors( id ) ) {
+			if ( const auto named = ctx.archetypes.find( donor.id ); named != ctx.archetypes.end() && named->second == "Frozen" ) return true;
+			if ( under( donor.id, depth + 1 ) ) return true;
+		}
+		return false;
+	};
+	g.frozen = under( objectID, 0 );
 	int32_t free = 1500;
 	ctx.findInheritedProperty( objectID, ctx.properties.aiFreeKnow, free );
 	g.free = free * 0.001f;
@@ -635,9 +809,168 @@ void impl::bindWalker( impl::DarkContext& ctx, int32_t objectID, ext::lgs::DarkO
 	// (an archetype: one a mission's own object links to is its archetype's)
 	const auto archetypeOf = [&]( int32_t id ) { return id > 0 ? ctx.archetypeOf( id ) : id; };
 	if ( const auto* swings = ::firstOf( ::lineOf( ctx, objectID ), ctx.weaponLinks.swings ); swings && !swings->empty() ) w.swing = archetypeOf( swings->front() );
-	if ( const auto* shots = ::firstOf( ::lineOf( ctx, objectID ), ctx.weaponLinks.shots ); shots && !shots->empty() ) w.shot = archetypeOf( shots->front() );
+	// its shot, from the joint its link names (its accuracy, burst and lead: not yet)
+	if ( const auto* shots = ::firstOf( ::lineOf( ctx, objectID ), ctx.weaponLinks.shots ); shots && !shots->empty() ) {
+		w.shot = archetypeOf( shots->front().destId );
+		if ( const auto data = ctx.aiProjectileLinks.find( shots->front().id ); data != ctx.aiProjectileLinks.end() ) w.launch = data->second.joint;
+	}
 	w.reach = hand.ideal * feet;
 	w.shoots = std::min( ranges.ranges[2], 200.0f ) * feet;
+	// (a rangedmelee set swings within 10 ft, shoots beyond: shkaimuc.cpp)
+	if ( w.set == "rangedmelee" ) w.close = 10.0f * feet;
+	// how fast it goes where no motion of its moves it (a grub, a swarm, an overlord's glide: aimove.cpp's CalculateTargetVel, its AI_MoveSpeed, 1.4,
+	// twice over by its pace's share, normal 0.3, very fast 1), and how high over the floor it keeps (AI_MoveZOffset: a flyer)
+	float speed = 1.4f, above = 0.0f;
+	ctx.findInheritedProperty( objectID, ctx.properties.aiMoveSpeed, speed );
+	w.walk = speed * 0.3f * 2.0f * feet;
+	w.run = speed * 2.0f * feet;
+	if ( ctx.findInheritedProperty( objectID, ctx.properties.aiMoveZOffset, above ) && above > 0.0f ) w.above = above * feet;
+	// a grub or a swarm hurts what it touches (its own stimulus, a contact's: its archetype's as a swing); a grub leaps at its target as it gets
+	// near (AI_Grub_Combat: its leaps' reach, speed and timing; shkaigra.cpp), a swarm closes in and backs off (AI_Swarm; shkaiswa.cpp)
+	if ( w.set == "grub" || w.set == "swarmer" ) {
+		w.swing = archetypeOf( objectID ) ? archetypeOf( objectID ) : objectID;
+		w.shot = 0;
+		w.reach = 0.5f;
+		impl::PropertyPhysAttr attr{};
+		if ( ctx.findInheritedProperty( objectID, ctx.properties.physAttr, attr ) && attr.mass > 0.0f ) w.mass = attr.mass;
+	}
+	if ( w.set == "grub" ) {
+		impl::PropertyAIGrubCombat grub{};
+		grub.leap = 10.0f; grub.bite = 5.0f; grub.intensity = 1.0f; grub.forward = 5.0f; grub.up = 25.0f; grub.least = 3; grub.most = 5;
+		ctx.findInheritedProperty( objectID, ctx.properties.aiGrubCombat, grub );
+		// (its leap's rise is not the game's: 50 ft/s up would throw it 40 ft; it is the arc that lands it on what it leaps at)
+		w.leap.reach = grub.leap * feet; w.leap.forward = grub.forward * feet;
+		w.leap.least = grub.least * 0.001f; w.leap.most = std::max( grub.least, grub.most ) * 0.001f;
+	}
+	if ( w.set == "swarmer" ) {
+		impl::PropertyAISwarm swarm{ 1.0f, 10.0f };
+		ctx.findInheritedProperty( objectID, ctx.properties.aiSwarm, swarm );
+		w.reach = std::max( 0.3f, swarm.close * feet );
+		w.withdraw = swarm.backOff * feet;
+	}
+	// a protocol droid runs at its target and blows up within its ProtocolExpl (5 ft; shkaipro.cpp)
+	if ( w.set == "protocol" ) {
+		float blast = 5.0f;
+		ctx.findInheritedProperty( objectID, ctx.properties.protocolExplode, blast );
+		w.explodes = true;
+		w.reach = blast * feet;
+	}
+	// one that patrols (AI_Patrol, its own or its Patrolling metaprop's) walks its route
+	int32_t patrols = 0;
+	ctx.findInheritedProperty( objectID, ctx.properties.aiPatrol, patrols );
+	if ( patrols ) w.route = ::routeOf( ctx, objectID );
+}
+namespace {
+	// the game's pseudo-script steps (aipsdscr.h: a type, four arguments of 64 characters) as the engine's (limen::PerformBehavior's); what the
+	// engine has nothing of is passed by: DestScript and the scripts' messages other than an apparition's, Mprint (the game prints it in its
+	// development builds alone), Alert (the game's warns it is not done), BecomeHostile and EnableInvestigate (none of the game's AIs that do
+	// either is held back so), links other than SwitchLink and aiawareness, and metaproperties other than these
+	enum { NOTHING, SCRIPT, PLAY, ALERT, HOSTILE, INVESTIGATE, GOTO, FROB, WAIT, MPRINT, METAPROPERTY, ADD_LINK, REMOVE_LINK, FACE, SIGNAL, DEST_SCRIPT };
+	limen::stl::vector<ext::lgs::DarkObject::Scene::Step> stepsOf( impl::DarkContext& ctx, int32_t objectID, const uint8_t* data, size_t size ) {
+		using Step = ext::lgs::DarkObject::Scene::Step;
+		limen::stl::vector<Step> steps;
+		const int32_t voice = ::voiceIndexOf( ctx, objectID );
+		const auto lowered = []( limen::stl::string s ) { return limen::string::lowercase( limen::string::trim( s ) ); };
+		// one by its name as an I/O target: "#id" where the mission names it, else as it is
+		const auto targetOf = [&]( const limen::stl::string& name ) -> limen::stl::string {
+			for ( const auto& [ id, named ] : ctx.archetypes ) if ( id > 0 && named == name ) return FMT_FORMAT( "#{}", id );
+			return name;
+		};
+		bool apparition = false;
+		for ( const auto& script : ctx.scriptsOf( objectID ) ) apparition = apparition || lowered( script ) == "apparition";
+		for ( size_t at = 0; at + 260 <= size; at += 260 ) {
+			int32_t type = 0;
+			limen::stl::memcpy( &type, data + at, sizeof( type ) );
+			limen::stl::string args[4];
+			for ( int k = 0; k < 4; ++k ) { const char* arg = (const char*) data + at + 4 + 64 * k; args[k] = limen::stl::string( arg, strnlen( arg, 64 ) ); }
+			switch ( type ) {
+				case SCRIPT: {
+					// an apparition's (allobjs.osm's Apparition): ApparBegin puts it where its ApparStart link says, turned so, and fades it in, saying
+					// its sound and looping its class's; ApparEnd fades it out (limen::VisibilityBehavior)
+					const auto message = lowered( args[0] );
+					if ( !apparition ) break;
+					if ( message == "apparbegin" ) {
+						if ( const auto found = ctx.weaponLinks.apparitions.find( objectID ); found != ctx.weaponLinks.apparitions.end() && !found->second.empty() ) steps.emplace_back( Step{ "teleport", FMT_FORMAT( "#{}", found->second.front() ) } );
+						steps.emplace_back( Step{ "use", "!self", "FadeIn" } );
+					} else if ( message == "apparend" ) steps.emplace_back( Step{ "use", "!self", "FadeOut" } );
+				} break;
+				case ADD_LINK: case REMOVE_LINK: {
+					// SwitchLink: who signals whom (its own, none: itself; a destination of `*` all of them); aiawareness, removed: it forgets what it knew
+					const auto relation = lowered( args[0] );
+					if ( relation == "aiawareness" && type == REMOVE_LINK ) { steps.emplace_back( Step{ "forget" } ); break; }
+					if ( relation != "switchlink" ) break;
+					const auto to = limen::string::trim( args[1] ), from = limen::string::trim( args[2] );
+					steps.emplace_back( Step{ type == ADD_LINK ? "link" : "unlink", "SwitchLink", to.empty() ? FMT_FORMAT( "#{}", objectID ) : to == "*" ? limen::stl::string() : targetOf( to ), from.empty() ? limen::stl::string() : targetOf( from ) } );
+				} break;
+				case PLAY: {
+					// its speech concept said (its voice's), its motion tags played (made a clip of where it has a creature's body: mis_objects.cpp)
+					if ( const auto said = ::sayingsOf( ctx, voice, args[0] ); !said.empty() ) steps.emplace_back( Step{ "say", said.front() } );
+					if ( !args[2].empty() ) steps.emplace_back( Step{ "play", "tags:" + args[2] } );
+				} break;
+				case GOTO: steps.emplace_back( Step{ "goto", args[0], "", "", lowered( args[1] ).find( "fast" ) != limen::stl::string::npos ? 1.0f : 0.0f } ); break;
+				case FROB: steps.emplace_back( Step{ "use", args[0] } ); break;
+				case WAIT: steps.emplace_back( Step{ "wait", "", "", "", (float) std::atof( args[0].c_str() ) * 0.001f } ); break;
+				case FACE: if ( !args[0].empty() && std::atof( args[0].c_str() ) == 0.0f && args[0][0] != '0' ) steps.emplace_back( Step{ "face", args[0] } ); break;
+				case SIGNAL: steps.emplace_back( Step{ "signal", args[0], args[1], "", (float) std::atof( args[2].c_str() ) * impl::darkToMeters } ); break;
+				case METAPROPERTY: {
+					// what the metaproperties that hold a creature back do (Patrolling: it walks its route; Deaf; Docile and Posing: AI_AlertCap 0)
+					const bool add = lowered( args[0] ) == "add";
+					const auto meta = lowered( args[1] );
+					const auto& on = args[2];
+					int32_t who = objectID;
+					if ( !on.empty() ) for ( const auto& [ id, named ] : ctx.archetypes ) if ( id > 0 && named == on ) { who = id; break; }
+					if ( meta == "patrolling" ) {
+						limen::stl::vector<limen::stl::string> route;
+						if ( add ) for ( const int32_t marker : ::routeOf( ctx, who ) ) route.emplace_back( FMT_FORMAT( "\"#{}\"", marker ) );
+						steps.emplace_back( Step{ "set", "patrol.route", "[" + limen::string::join( route, "," ) + "]", on } );
+					} else if ( meta == "deaf" ) steps.emplace_back( Step{ "set", "npc.hearing.reach", add ? "0" : "1", on } );
+					else if ( meta == "silent" ) steps.emplace_back( Step{ "set", "npc.silent", add ? "true" : "false", on } );
+					else if ( meta == "frozen" ) steps.emplace_back( Step{ "set", "npc.frozen", add ? "true" : "false", on } );
+					else if ( meta == "docile" || meta == "posing" ) steps.emplace_back( Step{ "set", "npc.memory.most", add ? "0" : "3", on } );
+				} break;
+				default: break;
+			}
+		}
+		return steps;
+	}
+	// the game's priority (eAIPriority: none, very low, low, normal, high, very high, absolute) as a bid: a fight's 50 between normal and high
+	float bidOf( int32_t priority ) { return 15.0f * std::clamp( priority, 1, 6 ); }
+}
+void impl::bindScenes( impl::DarkContext& ctx, int32_t objectID, ext::lgs::DarkObject& object ) {
+	::indexLinks( ctx );
+	const float feet = impl::darkToMeters;
+	// its watches (sAIWatchPoint): the player (its kind 0), or itself (1, Enter), within its radius and half its height up or down (aiwatch.cpp's
+	// cylinder) of what it watches, as aware as it allows; once (kill on trigger or on complete), else again after its reuse delay
+	if ( const auto watches = ctx.weaponLinks.watches.find( objectID ); watches != ctx.weaponLinks.watches.end() ) for ( const auto& link : watches->second ) {
+		const auto data = ctx.aiWatchLinks.find( link.id );
+		if ( data == ctx.aiWatchLinks.end() || data->second.size() < 116 ) continue;
+		int32_t fields[14] = {};
+		limen::stl::memcpy( fields, data->second.data() + 60, sizeof( fields ) );
+		const int32_t kind = fields[0], priority = fields[3], kill = fields[4], reuse = fields[7], least = fields[9], most = fields[10], radius = fields[12], height = fields[13];
+		if ( kind < 0 || kind > 1 || radius <= 0 ) continue;
+		ext::lgs::DarkObject::Scene scene;
+		scene.name = FMT_FORMAT( "watch {}", link.id );
+		scene.priority = ::bidOf( priority );
+		scene.self = kind == 1;
+		scene.radius = radius * feet; scene.height = 0.5f * ( height > 0 ? height : radius ) * feet;
+		scene.at = FMT_FORMAT( "#{}", link.destId );
+		scene.least = (uint8_t) std::clamp( least, 0, 3 ); scene.most = (uint8_t) std::clamp( most > 0 ? most : 3, 0, 3 );
+		scene.again = kill == 0 ? std::max( 1.0f, reuse * 0.001f ) : -1.0f;
+		scene.steps = ::stepsOf( ctx, objectID, data->second.data() + 116, data->second.size() - 116 );
+		if ( !scene.steps.empty() ) object.scenes.emplace_back( std::move( scene ) );
+	}
+	// its signal response (sAISignalResponse): its signal's name, its priority, its steps; as often as it is signalled
+	limen::stl::vector<uint8_t> response;
+	if ( ctx.findInheritedProperty( objectID, ctx.properties.aiSignalResponse, response ) && response.size() > 52 ) {
+		ext::lgs::DarkObject::Scene scene;
+		scene.name = limen::stl::string( (const char*) response.data(), strnlen( (const char*) response.data(), 32 ) );
+		int32_t priority = 0;
+		limen::stl::memcpy( &priority, response.data() + 32, sizeof( priority ) );
+		scene.priority = ::bidOf( priority );
+		scene.again = 0.0f;
+		scene.steps = ::stepsOf( ctx, objectID, response.data() + 52, response.size() - 52 );
+		if ( !scene.name.empty() && !scene.steps.empty() ) object.scenes.emplace_back( std::move( scene ) );
+	}
 }
 // an AI walker's melee weapon held: a blow as far as its arm and the weapon reach (2 m), doing its WeaponBash (its stimulus' intensity)
 limen::stl::string impl::swingDescription( impl::DarkContext& ctx, int32_t id ) {
@@ -647,8 +980,10 @@ limen::stl::string impl::swingDescription( impl::DarkContext& ctx, int32_t id ) 
 	limen::description::Builder b;
 	b.name( FMT_FORMAT( "{} swing", ::nameOf( ctx, id ) ) ).behavior( "ItemBehavior" ).behavior( "WeaponBehavior" );
 	b.set( "item.take", false ).set( "item.slot", 1u );
-	b.set( "weapon.primary.kind", limen::stl::string( "melee" ) ).set( "weapon.primary.range", 2.0f ).set( "weapon.primary.damage", damage ).set( "weapon.primary.rate", 1.0f );
+	b.set( "weapon.primary.kind", limen::stl::string( "melee" ) ).set( "weapon.primary.range", 2.0f ).set( "weapon.primary.damage", damage );
+	b.set( "weapon.primary.rate", 1.6f ).set( "weapon.primary.automatic", true );
 	if ( const uint32_t kind = ::hurtsOf( ctx, id ) ) b.set( "weapon.primary.hurts", kind );
+	b.set( "weapon.activities", limen::stl::unordered_map<limen::stl::string, limen::stl::string>{ { "attack", "swing" } } ); // (its holder's swing)
 	return ext::json::encode( limen::description::toJson( b.build() ) );
 }
 // an AI walker's shot held: its projectile launched at its initial speed where it is seen (a laser bolt, a monkey's blast), else a bullet doing its
@@ -670,8 +1005,9 @@ limen::stl::string impl::shotDescription( impl::DarkContext& ctx, int32_t id ) {
 		if ( damage <= 0.0f ) return "";
 		b.set( "weapon.primary.kind", limen::stl::string( "hitscan" ) );
 	}
-	b.set( "weapon.primary.damage", damage ).set( "weapon.primary.rate", 1.0f ).set( "weapon.primary.automatic", true );
+	b.set( "weapon.primary.damage", damage ).set( "weapon.primary.rate", 2.5f ).set( "weapon.primary.automatic", true );
 	if ( const uint32_t kind = ::hurtsOf( ctx, id ) ) b.set( "weapon.primary.hurts", kind );
+	b.set( "weapon.activities", limen::stl::unordered_map<limen::stl::string, limen::stl::string>{ { "attack", "shoot" } } ); // (its holder's shot)
 	limen::stl::string tags;
 	if ( ctx.findInheritedProperty( id, ctx.properties.classTag, tags ) && !tags.empty() ) b.set( "weapon.primary.sound", FMT_FORMAT( "tags:{}, Event Shoot", tags ) );
 	return ext::json::encode( limen::description::toJson( b.build() ) );
