@@ -162,7 +162,8 @@ local function tickHands( transform, axes )
 	if now - hands.since > 1 then
 		local dt = math.max( time.delta(), 1 / 240 )
 		local centre = centreOf( physics )
-		hands.error = ( 1 - dt ) * hands.error + dt * ( target - centre ):norm()
+		-- (how far it is from where it is held: past a portal, there)
+		hands.error = ( 1 - dt ) * hands.error + dt * ( origin + want:rotate( hands.inside ) - centre ):norm()
 		if hands.error > 12 * UNIT then letGo( false ) return end
 	end
 end

@@ -1007,6 +1007,8 @@ void limen::physics::setColliderCategory( pod::PhysicsBody& body, const limen::s
 	if ( c == "PROJECTILE" ) return limen::physics::setColliderCategory( body, pod::Collider::CATEGORY_PROJECTILE );
 	if ( c == "INTERACTABLE" ) return limen::physics::setColliderCategory( body, pod::Collider::CATEGORY_INTERACTABLE );
 	if ( c == "CHARACTER" ) return limen::physics::setColliderCategory( body, pod::Collider::CATEGORY_CHARACTER );
+	if ( c == "CLIP" ) return limen::physics::setColliderCategory( body, pod::Collider::CATEGORY_CLIP );
+	if ( c == "GRATE" ) return limen::physics::setColliderCategory( body, pod::Collider::CATEGORY_GRATE );
 	if ( c == "ALL" ) return limen::physics::setColliderCategory( body, pod::Collider::CATEGORY_ALL );
 }
 void limen::physics::setColliderMask( pod::PhysicsBody& body, uint32_t mask ) {
@@ -1027,7 +1029,9 @@ void limen::physics::setColliderMask( pod::PhysicsBody& body, const limen::stl::
 	if ( m == "TRIGGER" ) return limen::physics::setColliderMask( body, pod::Collider::MASK_TRIGGER );
 	if ( m == "PROJECTILE" ) return limen::physics::setColliderMask( body, pod::Collider::MASK_PROJECTILE );
 	if ( m == "CHARACTER" ) return limen::physics::setColliderMask( body, pod::Collider::MASK_CHARACTER );
+	if ( m == "CLIP" ) return limen::physics::setColliderMask( body, pod::Collider::MASK_CLIP );
 	if ( m == "PHYSICAL" ) return limen::physics::setColliderMask( body, pod::Collider::MASK_PHYSICAL );
+	if ( m == "SHOT" ) return limen::physics::setColliderMask( body, pod::Collider::MASK_SHOT );
 	if ( m == "ALL" ) return limen::physics::setColliderMask( body, pod::Collider::MASK_ALL );
 }
 void limen::physics::setGravity( pod::PhysicsBody& body, const pod::Vector3f& gravity ) {

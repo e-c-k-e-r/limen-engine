@@ -20,6 +20,7 @@
 #include "../volume/behavior.h"
 #include "../player/input/behavior.h"
 #include <limen/engine/inventory/weapon.h>
+#include <limen/engine/portal/behavior.h>
 #include <limen/engine/sound/sound.h>
 
 #include <algorithm>
@@ -465,6 +466,10 @@ void limen::InventoryBehavior::initialize( limen::Object& self ) {
 		if ( !m.run.started ) { m.run.unresolved = ::made( self, m.run.unresolved ); m.run.started = true; }
 		m.run.dropped = true;
 		limen::inventory::dropAll( self );
+	} );
+	// through a portal: the eye turned at once, what is in hand turns with it, not swung by its lag behind the turn
+	this->addHook( "portal:Passed.%UID%", [&]( limen::portal::Passed& ) {
+		if ( auto* item = limen::inventory::held( self ); item && item->hasComponent<limen::ItemBehavior::State>() ) item->getComponent<limen::ItemBehavior::State>().run.sway.facing = {};
 	} );
 }
 void limen::InventoryBehavior::tick( limen::Object& self ) {

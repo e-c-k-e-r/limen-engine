@@ -157,6 +157,8 @@ namespace {
 		if ( node.mesh < 0 && bounds ) ::boxed( b, *bounds );
 		else b.set( "physics.type", "mesh" );
 		b.set( "physics.category", category );
+		// (of clip brushes alone: only what walks meets it, not a shot nor a portal)
+		if ( keys.clip ) { b.set( "physics.category", "clip" ); b.set( "physics.mask", "clip" ); }
 	}
 	// keys every func_door has: return wait, what opens it, its sounds; true if it has a sound
 	bool doorKeys( const Entity& keys, Builder& b, int flags ) {
@@ -1092,7 +1094,8 @@ void ext::valve::describeEntity( limen::graph::ImportContext& import, int32_t in
 		const bool volume = classname.starts_with( "func_nav_" ) || std::any_of( std::begin( volumes ), std::end( volumes ), [&]( const char* name ){ return classname == name; } )
 			|| ( classname == "func_lod" && keys.number( "Solid", 0.0 ) != 0.0 );
 		b.set( "physics.type", "mesh" );
-		b.set( "physics.category", volume ? "trigger" : "static" );
+		b.set( "physics.category", volume ? "trigger" : keys.clip ? "clip" : "static" );
+		if ( keys.clip && !volume ) b.set( "physics.mask", "clip" );
 		keys.bodied = true;
 	}
 

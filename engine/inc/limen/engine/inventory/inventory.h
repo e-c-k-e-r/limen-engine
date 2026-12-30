@@ -71,6 +71,10 @@ namespace limen {
 		// where its shots leave its view model (item.view.muzzle), in the world where the eye sees it (its view's narrower lens carried over), and
 		// `scale` how much larger than the world's that lens draws there; false: no view, no muzzle
 		bool LIMEN_API muzzle( limen::Object& item, pod::Vector3f& at, float* scale = NULL );
+		// likewise a place on its view model: a node of its model and a place from it; false: no view, no such node
+		bool LIMEN_API onView( limen::Object& item, const limen::stl::string& node, const pod::Vector3f& offset, pod::Vector3f& at, float* scale = NULL );
+		// its view's glows flare (item.view.glows' `flare`: a cleanser closing a portal gun's portals)
+		void LIMEN_API flare( limen::Object& item );
 		// what its view loads its model with (its prefab, the model, the view's field of view; `fov` <= 0: its own, else 90): an export makes the model so;
 		// null: it has no view model
 		// one of an item's sounds, found as its own description names it (a Dark gun's `tags:` in its game's schemas, which it carries), heard from its

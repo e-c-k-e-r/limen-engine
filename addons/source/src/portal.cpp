@@ -5,6 +5,7 @@
 #include <limen/ext/valve/portal.h>
 #include <limen/ext/valve/common.h>
 #include <limen/ext/valve/vtf.h>
+#include <limen/ext/valve/mdl.h>
 #include <limen/engine/inventory/behavior.h>
 #include <limen/utils/string/ext.h>
 
@@ -21,6 +22,9 @@ namespace {
 		// heard and seen as it opens and as it closes or leaves (prop_portal.cpp's Portal.open_blue / open_red, DoFizzleEffect's _success, _close)
 		b.set( "portal.sounds.open", limen::stl::string( second ? "script:Portal.open_red" : "script:Portal.open_blue" ) );
 		b.set( "portal.sounds.close", limen::stl::string( second ? "script:Portal.close_red" : "script:Portal.close_blue" ) );
+		b.set( "portal.sounds.fizzle", limen::stl::string( "script:Portal.fizzle_moved" ) ); // (a cleanser's: DoFizzleEffect's PORTAL_FIZZLE_KILLED)
+		b.set( "portal.sounds.enter", limen::stl::string( "script:PortalPlayer.EnterPortal" ) );
+		b.set( "portal.sounds.exit", limen::stl::string( "script:PortalPlayer.ExitPortal" ) );
 		b.set( "portal.effects.open", limen::stl::string( second ? "portal_2_success" : "portal_1_success" ) );
 		b.set( "portal.effects.close", limen::stl::string( second ? "portal_2_close" : "portal_1_close" ) );
 	}
@@ -91,6 +95,8 @@ bool ext::valve::portal::describeClass( limen::graph::ImportContext& import, con
 	if ( classname == "trigger_portal_cleanser" ) {
 		ext::valve::triggered( b, keys, flags, bounds, ext::valve::triggeredBy( flags, PLAYERS ) );
 		b.set( "cleanser.box", limen::stl::string( "prop_weighted_cube" ) );
+		// (what it lets through: g_pszPortalNonCleansable, its energy balls among them)
+		b.set( "cleanser.spares", limen::stl::vector<limen::stl::string>{ "func_door", "func_door_rotating", "prop_door_rotating", "func_tracktrain", "prop_energy_ball" } );
 		b.behavior( "CleanserBehavior" );
 		return true;
 	}
@@ -149,8 +155,10 @@ void ext::valve::portal::describeGun( Builder& b, const Entity* keys ) {
 		b.set( name + "tracer width", 0.35f );
 		b.set( name + "tint", ( orange ? ORANGE : BLUE ) * pod::Vector4f{ 3, 3, 3, 1 } );
 		b.set( name + "fizzle", limen::stl::string( orange ? "portal_2_badsurface" : "portal_1_badsurface" ) );
+		b.set( name + "stream", limen::stl::string( orange ? "portal_2_projectile_stream" : "portal_1_projectile_stream" ) ); // (fx_portal.cpp's C_PortalBlast)
 		b.set( name + "hitWorld", limen::stl::string( "script:Portal.fizzle_invalid_surface" ) );
 		b.set( name + "charge.effect", limen::stl::string( orange ? "portal_2_charge" : "portal_1_charge" ) ); // (InputChargePortal1's)
+		b.set( name + "animation", limen::stl::string( "fire" ) ); // (FirePortal's ACT_VM_PRIMARYATTACK, either portal's: it has no second)
 	}
 	// its quick info (hud_quickinfo.cpp): in place of the HUD's own crosshair, its middle (hud_textures.txt's "crosshair", sprites/qi_center's 0 0 40 40,
 	// which is empty: Half-Life 2's ring is elsewhere in it), so nothing; the brackets, the first's up left in its colour, the second's down right in
@@ -177,5 +185,30 @@ void ext::valve::portal::describeGun( Builder& b, const Entity* keys ) {
 	bracket( 146, true, true, 1, BLUE, true ); bracket( 50, true, false, 1, BLUE, true );
 	bracket( 98, false, true, 2, ORANGE, true ); bracket( 2, false, false, 2, ORANGE, true );
 	if ( !crosshair.empty() ) b.set( "item.crosshair", crosshair );
+	// its view's lights (c_weapon_portalgun.cpp's StartEffects, DoEffectIdle; SPRITE_SCALE 128, units across): the light in its top, its Body_light,
+	// sprites/bluelight or orangelight by the last portal fired; its insides, Inside_effects and Beam_point1..5, sprites/portalgun_effects in the last
+	// portal's colour (grey before any), pulsing 3 to 4 units across and 96 to 128 of alpha, a cleanser's flare 50 units across shrinking at 400 a
+	// second; its arms' glows, sprites/glow04_noz in orange, flickering
+	constexpr float UNIT = 0.0254f;
+	limen::stl::vector<ext::valve::Attachment> attachments;
+	if ( !ext::valve::mdlAttachments( "valve://models/weapons/v_portalgun.mdl", attachments ) ) return;
+	const pod::Vector4f none = { 0, 0, 0, 0 }, white = { 1, 1, 1, 1 }, grey = { 0.5f, 0.5f, 0.5f, 1 };
+	limen::stl::vector<limen::ItemBehavior::Glow> glows;
+	const auto glow = [&]( const limen::stl::string& at, const char* image, pod::Vector2f size, pod::Vector2f alpha, limen::stl::vector<pod::Vector4f> colors ) -> limen::ItemBehavior::Glow* {
+		const auto found = std::find_if( attachments.begin(), attachments.end(), [&]( const auto& a ) { return limen::string::lowercase( a.name ) == limen::string::lowercase( at ) && !a.bone.empty(); } );
+		if ( found == attachments.end() ) return nullptr;
+		auto& g = glows.emplace_back();
+		g.node = found->bone; g.offset = found->position;
+		g.image = limen::stl::string( "valve://materials/sprites/" ) + image + ".vmt";
+		g.size = size * UNIT; g.alpha = alpha / 255.0f; g.colors = std::move( colors );
+		return &g;
+	};
+	glow( "Body_light", "bluelight", { 0.018f * 128, 0.018f * 128 }, { 128, 128 }, { none, white, none } );
+	glow( "Body_light", "orangelight", { 0.018f * 128, 0.018f * 128 }, { 128, 128 }, { none, none, white } );
+	if ( auto* inside = glow( "Inside_effects", "portalgun_effects", { 3, 4 }, { 96, 128 }, { grey, BLUE, ORANGE } ) ) { inside->flare = 50.0f * UNIT; inside->fade = 400.0f * UNIT; }
+	for ( int i = 1; i <= 5; ++i ) glow( FMT_FORMAT( "Beam_point{}", i ), "portalgun_effects", { 0.04f * 128, 0.04f * 128 }, { 96, 128 }, { grey, BLUE, ORANGE } );
+	const pod::Vector4f warm = { 1.0f, 128 / 255.0f, 0.0f, 1.0f };
+	for ( int arm = 1; arm <= 3; ++arm ) for ( int i = 1; i <= 2; ++i ) if ( auto* g = glow( FMT_FORMAT( "Arm{}_attach{}", arm, i ), "glow04_noz", { 0.0075f * 128, 0.05f * 128 }, { 10, 24 }, { warm } ) ) g->flicker = true;
+	if ( !glows.empty() ) b.set( "item.view.glows", glows );
 }
 #endif

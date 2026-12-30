@@ -325,6 +325,17 @@ namespace impl {
 		int32_t view_width, view_height;
 	};
 
+	struct BspBrush {
+		int32_t firstside, numsides;
+		int32_t contents;
+	};
+	// a brush's side: its plane, its texture (none: -1); a bevel's (the low byte) is an axial plane added for collision, on no face of it
+	struct BspBrushSide {
+		uint16_t planenum;
+		int16_t texinfo;
+		int16_t dispinfo;
+		int16_t bevel;
+	};
 	struct BspModel {
 		pod::Vector3f mins, maxs;
 		pod::Vector3f origin;
@@ -351,7 +362,9 @@ namespace impl {
 		limen::stl::vector<impl::BspLeaf> leafs;
 		limen::stl::vector<impl::BspLeafWaterData> leafWaterData;
 		limen::stl::vector<uint16_t> leaffaces;
-		// leaffbrush
+		limen::stl::vector<uint16_t> leafbrushes;
+		limen::stl::vector<impl::BspBrush> brushes;
+		limen::stl::vector<impl::BspBrushSide> brushsides;
 		limen::stl::vector<impl::BspTexInfo> texinfos;
 		limen::stl::vector<impl::BspTexData> texdatas;
 		limen::stl::vector<int32_t> stringTable;
@@ -470,6 +483,31 @@ namespace impl {
 			node = n.children[d < 0 ? 1 : 0];
 		}
 		return -node - 1;
+	}
+
+	// what a brush model is made of: its brushes' contents (CONTENTS_SOLID 1, PLAYERCLIP 0x10000, MONSTERCLIP 0x20000...), all of them; 0 none read
+	int32_t modelContents( const impl::BspContext& context, int32_t modelID ) {
+		if ( modelID < 0 || modelID >= (int32_t) context.models.size() || context.nodes.empty() ) return 0;
+		int32_t contents = 0;
+		limen::stl::vector<int32_t> stack = { context.models[modelID].headnode };
+		while ( !stack.empty() && stack.size() < 65536 ) {
+			const int32_t node = stack.back(); stack.pop_back();
+			if ( node < 0 ) {
+				const int32_t leaf = -node - 1;
+				if ( leaf < 0 || leaf >= (int32_t) context.leafs.size() ) continue;
+				const auto& l = context.leafs[leaf];
+				for ( uint32_t i = 0; i < l.numleafbrushes; ++i ) {
+					const uint32_t at = l.firstleafbrush + i;
+					if ( at >= context.leafbrushes.size() || context.leafbrushes[at] >= context.brushes.size() ) continue;
+					contents |= context.brushes[context.leafbrushes[at]].contents;
+				}
+				continue;
+			}
+			if ( node >= (int32_t) context.nodes.size() ) continue;
+			stack.emplace_back( context.nodes[node].children[0] );
+			stack.emplace_back( context.nodes[node].children[1] );
+		}
+		return contents;
 	}
 
 	bool isClusterVisible( const impl::BspContext& context, int32_t visCluster, int32_t testCluster ) {
@@ -833,6 +871,9 @@ namespace impl {
 			}
 		}
 		impl::extractLump<uint16_t>(buffer, header->lumps[impl::BspLump::LUMP_LEAFFACES], context.leaffaces);
+		impl::extractLump<uint16_t>(buffer, header->lumps[impl::BspLump::LUMP_LEAFBRUSHES], context.leafbrushes);
+		impl::extractLump<impl::BspBrush>(buffer, header->lumps[impl::BspLump::LUMP_BRUSHES], context.brushes);
+		impl::extractLump<impl::BspBrushSide>(buffer, header->lumps[impl::BspLump::LUMP_BRUSHSIDES], context.brushsides);
 		impl::extractLump<impl::BspTexInfo>(buffer, header->lumps[impl::BspLump::LUMP_TEXINFO], context.texinfos);
 		impl::extractLump<impl::BspTexData>(buffer, header->lumps[impl::BspLump::LUMP_TEXDATA], context.texdatas);
 		impl::extractLump<int32_t>(buffer, header->lumps[impl::BspLump::LUMP_TEXDATA_STRING_TABLE], context.stringTable);
@@ -1810,6 +1851,139 @@ namespace impl {
 		model.root.children.emplace_back( nodeID );
 	}
 
+	// the world's brushes that draw nothing (each side a tool's texture or no face: Portal's grates over its light trenches, invisible walls, clips) as
+	// bodies of their own, unseen: a solid one met by everything, a grate (CONTENTS_GRATE) by what is solid but not by shots, sight nor a portal's shot,
+	// a player clip by characters alone. A side's face is its plane cut by the brush's other planes (Source's base winding, chopped)
+	void compileInvisible( limen::graph::ImportContext& import, limen::graph::Resources& resources, impl::BspContext& context, const impl::Lightmaps& faceLightmaps ) {
+		if ( context.models.empty() || context.brushsides.empty() || context.nodes.empty() ) return;
+		auto& model = limen::graph::ownModel( import );
+		// the world's own brushes: model 0's leaves'
+		limen::stl::vector<uint8_t> world( context.brushes.size(), 0 );
+		limen::stl::vector<int32_t> stack = { context.models[0].headnode };
+		while ( !stack.empty() && stack.size() < 65536 ) {
+			const int32_t node = stack.back(); stack.pop_back();
+			if ( node < 0 ) {
+				const int32_t leaf = -node - 1;
+				if ( leaf < 0 || leaf >= (int32_t) context.leafs.size() ) continue;
+				const auto& l = context.leafs[leaf];
+				for ( uint32_t i = 0; i < l.numleafbrushes; ++i ) {
+					const uint32_t at = l.firstleafbrush + i;
+					if ( at < context.leafbrushes.size() && context.leafbrushes[at] < world.size() ) world[context.leafbrushes[at]] = 1;
+				}
+				continue;
+			}
+			if ( node >= (int32_t) context.nodes.size() ) continue;
+			stack.emplace_back( context.nodes[node].children[0] );
+			stack.emplace_back( context.nodes[node].children[1] );
+		}
+		// a side's material: none, or a tool's (nodraw, invisible, clips, the sky's), draws nothing
+		const auto materialOf = [&]( const impl::BspBrushSide& side ) -> int32_t {
+			if ( side.texinfo < 0 || side.texinfo >= (int32_t) context.texinfos.size() ) return -1;
+			const int32_t data = context.texinfos[side.texinfo].texData;
+			return data >= 0 && data < (int32_t) context.texdataToMaterial.size() ? context.texdataToMaterial[data] : -1;
+		};
+		const auto drawsNothing = [&]( const impl::BspBrushSide& side ) {
+			if ( side.texinfo < 0 || side.texinfo >= (int32_t) context.texinfos.size() ) return true;
+			if ( context.texinfos[side.texinfo].flags & ( 0x80 | 0x100 | 0x200 ) ) return true; // SURF_NODRAW, SURF_HINT, SURF_SKIP
+			const int32_t material = materialOf( side );
+			return material < 0 || material >= (int32_t) model.materials.size() || model.materials[material].starts_with( "tools/" );
+		};
+		// what it is: 0 solid, 1 a grate, 2 a player clip; -1 none of them (water, monster clips, areaportals)
+		const auto kindOf = []( int32_t contents ) {
+			if ( contents & ( 0x1 | 0x2 | 0x4000 ) ) return 0; // CONTENTS_SOLID, WINDOW, MOVEABLE
+			if ( contents & 0x8 ) return 1; // CONTENTS_GRATE
+			if ( contents & 0x10000 ) return 2; // CONTENTS_PLAYERCLIP
+			return -1;
+		};
+		limen::stl::unordered_map<uint64_t, impl::Meshlet> meshlets[3];
+		for ( size_t b = 0; b < context.brushes.size(); ++b ) {
+			if ( !world[b] ) continue;
+			const auto& brush = context.brushes[b];
+			if ( brush.firstside < 0 || brush.numsides <= 0 || brush.firstside + brush.numsides > (int32_t) context.brushsides.size() ) continue;
+			const int kind = kindOf( brush.contents );
+			if ( kind < 0 ) continue;
+			bool unseen = true;
+			int32_t material = -1;
+			for ( int32_t k = 0; k < brush.numsides && unseen; ++k ) {
+				const auto& side = context.brushsides[brush.firstside + k];
+				if ( side.bevel & 0xFF ) continue;
+				unseen = drawsNothing( side );
+				if ( material < 0 ) material = materialOf( side );
+			}
+			if ( !unseen || material < 0 ) continue;
+			auto& meshlet = meshlets[kind][(uint64_t) material];
+			meshlet.primitive.instance.materialID = (uint32_t) material;
+			meshlet.primitive.instance.lightmapID = -1;
+			meshlet.primitive.instance.cubemapID = -1;
+			for ( int32_t k = 0; k < brush.numsides; ++k ) {
+				const auto& side = context.brushsides[brush.firstside + k];
+				if ( ( side.bevel & 0xFF ) || side.planenum >= context.planes.size() ) continue;
+				const auto& plane = context.planes[side.planenum];
+				// a square as wide as any map on its plane, its corners about the plane's point nearest the origin
+				const pod::Vector3f n = plane.normal;
+				const int major = std::fabs( n.x ) >= std::fabs( n.y ) && std::fabs( n.x ) >= std::fabs( n.z ) ? 0 : std::fabs( n.y ) >= std::fabs( n.z ) ? 1 : 2;
+				pod::Vector3f up = major == 2 ? pod::Vector3f{ 1, 0, 0 } : pod::Vector3f{ 0, 0, 1 };
+				up = limen::vector::normalize( up - n * limen::vector::dot( up, n ) ) * 65536.0f;
+				const auto right = limen::vector::cross( up, n );
+				const auto at = n * plane.dist;
+				limen::stl::vector<pod::Vector3f> points = { at - right + up, at + right + up, at + right - up, at - right - up };
+				// cut by every other plane of it, what is behind each kept
+				for ( int32_t j = 0; j < brush.numsides && points.size() >= 3; ++j ) {
+					if ( j == k ) continue;
+					const auto& other = context.brushsides[brush.firstside + j];
+					if ( other.planenum >= context.planes.size() ) continue;
+					const auto& cut = context.planes[other.planenum];
+					limen::stl::vector<pod::Vector3f> kept;
+					for ( size_t i = 0; i < points.size(); ++i ) {
+						const auto& a = points[i]; const auto& c = points[( i + 1 ) % points.size()];
+						const float da = limen::vector::dot( cut.normal, a ) - cut.dist, dc = limen::vector::dot( cut.normal, c ) - cut.dist;
+						if ( da <= 0.01f ) kept.emplace_back( a );
+						if ( ( da > 0.01f ) != ( dc > 0.01f ) ) kept.emplace_back( a + ( c - a ) * ( da / ( da - dc ) ) );
+					}
+					points.swap( kept );
+				}
+				if ( points.size() < 3 ) continue;
+				// its triangles as a fan, wound to face out in the engine's axes (which turn the hand of Source's)
+				const auto normal = limen::vector::normalize( impl::convertPos( n, 1.0f ) );
+				limen::stl::vector<pod::Vector3f> engine;
+				for ( const auto& point : points ) engine.emplace_back( impl::convertPos( point ) );
+				const bool flip = limen::vector::dot( limen::vector::cross( engine[1] - engine[0], engine[2] - engine[0] ), normal ) < 0.0f;
+				for ( size_t i = 1; i + 1 < engine.size(); ++i ) {
+					const pod::Vector3f triangle[3] = { engine[0], flip ? engine[i + 1] : engine[i], flip ? engine[i] : engine[i + 1] };
+					for ( const auto& position : triangle ) {
+						auto& bounds = meshlet.primitive.instance.bounds;
+						if ( meshlet.vertices.empty() ) bounds.min = bounds.max = position;
+						else { bounds.min = limen::vector::min( bounds.min, position ); bounds.max = limen::vector::max( bounds.max, position ); }
+						meshlet.indices.emplace_back( (uint32_t) meshlet.vertices.size() );
+						auto& v = meshlet.vertices.emplace_back();
+						v.position = position;
+						v.color = { 255, 255, 255, 255 };
+						v.normal = normal;
+						v.tangent = { 1.0f, 0.0f, 0.0f, 1.0f };
+					}
+				}
+			}
+		}
+		static const char* names[3] = { "worldspawn_invisible", "worldspawn_grates", "worldspawn_clips" };
+		static const char* categories[3] = { "static", "grate", "clip" };
+		for ( int kind = 0; kind < 3; ++kind ) {
+			if ( meshlets[kind].empty() ) continue;
+			const auto meshName = FMT_FORMAT( "model_0_{}", names[kind] + 11 );
+			model.meshes.emplace_back( meshName );
+			auto& mesh = resources.meshes[meshName];
+			auto& primitives = resources.primitives[meshName];
+			impl::compileBrushModel( import, resources, context, "lightmap." + meshName, faceLightmaps, meshlets[kind], mesh, primitives );
+			const auto nodeID = model.nodes.size();
+			auto& node = model.nodes.emplace_back();
+			node.mesh = (int32_t) ( model.meshes.size() - 1 );
+			auto& builder = limen::graph::builderOf( import, node );
+			builder.name( names[kind] ).set( "physics.type", "mesh" ).set( "physics.mass", 0.0f ).set( "physics.category", limen::stl::string( categories[kind] ) );
+			if ( kind == 2 ) builder.set( "physics.mask", limen::stl::string( "clip" ) );
+			model.root.children.emplace_back( nodeID );
+			LIMEN_MSG_DEBUG_IN( Asset, "the world's {} brushes that draw nothing: {} draws", categories[kind], primitives.size() );
+		}
+	}
+
 	void compileWater( limen::graph::ImportContext& import, limen::graph::Resources& resources, int m, limen::stl::unordered_map<int32_t, impl::Meshlet>& waterMeshlets ) {
 		auto& model = limen::graph::ownModel( import );
 		auto meshName = FMT_FORMAT("model_{}_water", m);
@@ -1935,6 +2109,7 @@ namespace impl {
 			if ( !skyboxMeshlets.empty() ) impl::compileSkybox( import, resources, context, m, faceLightmaps, skyboxMeshlets );
 			if ( !waterMeshlets.empty() ) impl::compileWater( import, resources, m, waterMeshlets );
 			if ( !addedMeshlets.empty() ) impl::compileAdded( import, resources, context, faceLightmaps, addedMeshlets );
+			if ( m == 0 ) impl::compileInvisible( import, resources, context, faceLightmaps );
 		}
 	}
 
@@ -2425,6 +2600,24 @@ namespace impl {
 		return origin;
 	}
 
+	// an energy ball launcher against the world's solid (Portal's testchmb_a_10: its point a quarter unit before a thin nodraw block, firing into it):
+	// Source's physics puts the ball it makes there out of what it overlaps the shortest way, back from the block, so it meets the block's face and
+	// bounces off into the room; the engine's world is faces, and the ball went out the block's far side, where a wall held it. Its point moved
+	// back along its forward (`way`, the map's axes) by as much as its ball would overlap the solid ahead of it (a unit's steps), in the map's units
+	pod::Vector3f unstuckLauncher( const impl::BspContext& context, const pod::Vector3f& origin, const pod::Vector3f& way, float radius ) {
+		const auto solid = [&]( const pod::Vector3f& at ) {
+			const int32_t leaf = impl::findLeaf( context, at );
+			return 0 <= leaf && leaf < (int32_t) context.leafs.size() && ( context.leafs[leaf].contents & 0x1 ) != 0; // CONTENTS_SOLID
+		};
+		for ( float ahead = 0.0f; ahead <= radius; ahead += 0.25f ) {
+			if ( !solid( origin + way * ahead ) ) continue;
+			const float back = radius - ahead + 2.0f; // (clear of it: one that starts in what is still goes through it, a launcher's barrel)
+			LIMEN_MSG_DEBUG_IN( Asset, "point_energy_ball_launcher at {} {} {}: solid {} units ahead, its balls start {} units back", origin.x, origin.y, origin.z, ahead, back );
+			return origin - way * back;
+		}
+		return origin;
+	}
+
 	// Half-Life 2's ladders: a line its climber's feet go up (func_useableladder's point0 and point1, or a pair of func_ladderendpoints made into one,
 	// func_ladder_endpoint.cpp), as a volume about it: as wide as a climber (32 units), from its foot to a hand over its top (off it there), its face
 	// away from the solid it stands against (else toward where its top lets one off, its nearest info_ladder_dismount within 100 units)
@@ -2530,6 +2723,11 @@ namespace impl {
 			if ( origin != "" ) {
 				auto position = impl::triple( origin );
 				if ( ext::valve::describesItem( classname ) || classname.starts_with( "prop_physics" ) || classname == "item_item_crate" ) position = impl::unstuck( context, position, classname );
+				else if ( classname == "point_energy_ball_launcher" ) {
+					const auto pyr = impl::triple( entity.text( "angles" ) ) * DEG_2_RAD; // (Source's AngleVectors: its forward)
+					const pod::Vector3f way = { std::cos( pyr.x ) * std::cos( pyr.y ), std::cos( pyr.x ) * std::sin( pyr.y ), -std::sin( pyr.x ) };
+					position = impl::unstuckLauncher( context, position, way, (float) entity.number( "ballradius", 12.0 ) );
+				}
 				builder.position( impl::convertPos( position ) );
 			}
 
@@ -2642,6 +2840,10 @@ namespace impl {
 					if ( 0 <= modelID && modelID < (int) context.models.size() ) {
 						bounds = { context.models[modelID].mins, context.models[modelID].maxs }; bounded = true;
 						touched = modelID > 0 && impl::hasMaterial( import, context, modelID, ext::valve::TRIGGER_MATERIAL );
+						// (made of clip brushes alone: only characters meet it, block_crazy_acrobats; a shot, a portal go through)
+						constexpr int32_t SOLID = 0x1 | 0x2 | 0x8 | 0x4000 | 0x2000000, CLIPS = 0x10000 | 0x20000;
+						const int32_t contents = modelID > 0 ? impl::modelContents( context, modelID ) : 0;
+						entity.clip = ( contents & CLIPS ) && !( contents & SOLID );
 					}
 				}
 				if ( ext::valve::describesClass( classname ) || touched ) ext::valve::describeClass( import, node, entity, bounded ? &bounds : NULL, touched );

@@ -104,9 +104,11 @@ void limen::ParticleAttractorBehavior::destroy( limen::Object& self ) { ::attrac
 #undef this
 
 namespace {
-	limen::stl::vector<std::pair<size_t, double>> played; // effects played once, by their emitters' uids, until when
+	// effects played once, by their emitters' uids, until when, and where each goes while it is followed
+	struct Played { size_t uid = 0; double until = 0.0; std::function<bool( pod::Vector3f& )> follow; };
+	limen::stl::vector<Played> played;
 }
-limen::Object* limen::particles::play( const limen::stl::string& name, const pod::Vector3f& at, const pod::Quaternion<>& orientation, float seconds ) {
+limen::Object* limen::particles::play( const limen::stl::string& name, const pod::Vector3f& at, const pod::Quaternion<>& orientation, float seconds, std::function<bool( pod::Vector3f& )> follow ) {
 	if ( name.empty() || limen::scene::scenes.empty() ) return nullptr;
 	limen::stl::vector<Part> parts;
 	if ( !limen::particles::effect( name, parts ) || parts.empty() ) { LIMEN_MSG_WARNING( "particles: no effect {}", name ); return nullptr; }
@@ -118,14 +120,23 @@ limen::Object* limen::particles::play( const limen::stl::string& name, const pod
 	transform.position = at;
 	transform.orientation = orientation;
 	made.getComponent<Emitting>().effect = name; // (its parts made as it is first moved)
-	::played.emplace_back( made.uid(), limen::time::simulation::current + seconds );
+	::played.emplace_back( Played{ made.uid(), limen::time::simulation::current + seconds, std::move( follow ) } );
 	return &made;
 }
 void limen::particles::update( float dt ) {
 	// those played once, gone in their time
 	for ( auto it = ::played.begin(); it != ::played.end(); ) {
-		if ( limen::time::simulation::current < it->second ) { ++it; continue; }
-		if ( auto* e = limen::Entity::find( it->first ) ) e->queueDeletion();
+		auto* e = limen::Entity::find( it->uid );
+		if ( e && limen::time::simulation::current < it->until ) {
+			// one followed: where it goes now; there, it sends out no more and its own fade out
+			if ( it->follow ) {
+				auto& at = e->getComponent<pod::Transform<>>().position;
+				if ( !it->follow( at ) ) { ::eachPart( *e, []( Emitting& m ) { m.emitting = false; } ); it->follow = {}; }
+			}
+			++it;
+			continue;
+		}
+		if ( e ) e->queueDeletion();
 		it = ::played.erase( it );
 	}
 	::pulling.clear();
@@ -166,12 +177,15 @@ void limen::particles::update( float dt ) {
 		m.run.bursts = 0;
 		count = std::min( count, std::max<uint32_t>( m.settings.cap, 1 ) ); // (more than it holds: only as many as it holds would be seen)
 		if ( moved ) {
+			// (no picture to draw: nothing drawn, as by the sprites; a refraction's, Source's particle/warp2_warp, has no colour of its own)
+			const auto* picture = limen::effect::picture( m.image );
+			if ( !picture || picture->frames.empty() ) { ::running.erase( self->uid() ); continue; }
 			limen::renderer::ParticleEmitterFrame f;
 			f.owner = self->uid(); f.settings = settings; f.model = model; f.velocity = velocity;
 			f.spawned = m.run.spawned; f.count = count;
 			m.run.spawned += count;
 			// its picture: a sheet's (a VTF's frames: its first)
-			if ( const auto* picture = limen::effect::picture( m.image ) ) {
+			{
 				f.texture = picture->frames.front();
 				const bool layered = picture->frames.size() > 1;
 				f.columns = layered ? 1 : std::max<uint32_t>( m.columns, 1 ); f.rows = layered ? 1 : std::max<uint32_t>( m.rows, 1 );

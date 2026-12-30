@@ -33,6 +33,20 @@ namespace limen {
 			bool alone = false; // shown only while its gun fires that portal and not the other (a one-portal gun's both brackets)
 			static const limen::property::Table& properties();
 		};
+		// a picture on its view model while it is in hand, at a node of its model and a place from it (Portal's gun's lights and insides): added to what is
+		// behind, coloured by the trigger that fired last (`colors`: none yet, the first, the second; one with no alpha not shown; none: white), its
+		// size and alpha from their first to their second and back a second each way (`flicker`: at random each frame); a flare (limen::inventory::flare,
+		// a cleanser's) puts its size's second at `flare`, back at `fade` metres a second
+		struct LIMEN_API Glow {
+			limen::stl::string node, image;
+			pod::Vector3f offset = {};
+			pod::Vector2f size = { 0.05f, 0.05f }; // metres across, as its view is drawn
+			pod::Vector2f alpha = { 1, 1 };
+			bool flicker = false;
+			limen::stl::vector<pod::Vector4f> colors;
+			float flare = 0.0f, fade = 0.0f;
+			static const limen::property::Table& properties();
+		};
 		LIMEN_BEHAVIOR_DEFINE_STATE(
 			limen::stl::string name; // as shown; its entity's when empty
 			uint32_t slot = 0; // 1 to 9: held in hand, chosen by that key; 0 never in hand (a key, loot)
@@ -63,6 +77,7 @@ namespace limen {
 				limen::stl::unordered_map<limen::stl::string, limen::stl::vector<limen::stl::string>> animations;
 				limen::stl::unordered_map<limen::stl::string, limen::stl::vector<Cue>> sounds; // the sounds of its clips, by the clip's name, as they play
 				struct { limen::stl::string node; pod::Vector3f offset = {}; } muzzle; // where its shots leave it: a node of its model, a place from it; none none
+				limen::stl::vector<Glow> glows;
 			} view;
 
 			// runtime state, not properties
@@ -83,6 +98,7 @@ namespace limen {
 				limen::stl::string pending; // what its view is to play once its model is in
 				limen::stl::vector<std::pair<double, limen::stl::string>> cues; // its playing clip's sounds still to come, by when
 				struct { double last = -1.0, bob = 0.0; pod::Vector3f facing = {}; } sway; // its view's lag behind the eye and its bob
+				double flared = -1.0; // when its glows last flared; less than 0 never
 			} run;
 			static const limen::property::Table& properties();
 			void pack( limen::Object&, limen::record::Writer& );
@@ -149,6 +165,9 @@ namespace limen {
 			float tracerWidth = 0.015f; // its width, metres (Source's: under an inch; the AR2's gunship tracer a hand's)
 			pod::Vector4f tint = { 1, 1, 1, 1 }; // a PORTAL shot's tracer's colour (it flies from the muzzle at `speed` and puts the portal as it gets there)
 			limen::stl::string fizzle; // PORTAL: an effect (limen::particles) where its shot fits no portal (Portal's portal_1_badsurface)
+			// PORTAL: an effect that flies with its shot, curving from along the aim onto where it goes (Portal's portal_1_projectile_stream, C_PortalBlast);
+			// its tracer where there is none
+			limen::stl::string stream;
 		};
 		LIMEN_BEHAVIOR_DEFINE_TYPE();
 		EXT_BEHAVIOR_DEFINE_TRAITS();
@@ -182,6 +201,7 @@ namespace limen {
 				bool reloadHeld = false;
 				bool hand = false; // in hand as it last ticked
 				bool brought = false; // what it brings was given
+				uint8_t last = 0; // which trigger fired last, 1 or 2; 0 none yet (Portal's gun's light)
 			} run;
 			static const limen::property::Table& properties();
 			void pack( limen::Object&, limen::record::Writer& );

@@ -23,6 +23,8 @@ namespace limen {
 		pod::RayQuery LIMEN_API rayCast( const pod::Ray&, const pod::PhysicsBody&, float = FLT_MAX, uint32_t mask = pod::Collider::MASK_PHYSICAL );
 		pod::RayQuery LIMEN_API rayCast( const pod::Ray&, const limen::physics::World&, float = FLT_MAX, uint32_t mask = pod::Collider::MASK_PHYSICAL );
 		pod::RayQuery LIMEN_API rayCast( const pod::Ray&, const limen::physics::World&, const pod::PhysicsBody*, float = FLT_MAX, uint32_t mask = pod::Collider::MASK_PHYSICAL );
+		// as it, meeting only the bodies `meets` takes (a portal's fit: the world's brushes, not the models standing on them); NULL: all
+		pod::RayQuery LIMEN_API rayCast( const pod::Ray&, const limen::physics::World&, const pod::PhysicsBody*, float, uint32_t mask, bool (*meets)( const pod::PhysicsBody& ) );
 		// a ray stops at an opening it goes into (pod::Portal) with nothing met; this one goes on out of its partner, up to `passes` portals: what it
 		// meets where it is (its contact's point and normal), the whole way's length (its penetration), and the last stretch's ray in `last`
 		pod::RayQuery LIMEN_API rayCastThrough( const pod::Ray&, const limen::physics::World&, const pod::PhysicsBody* = NULL, float = FLT_MAX, uint32_t mask = pod::Collider::MASK_PHYSICAL, pod::Ray* last = NULL, uint32_t passes = 8 );

@@ -37,10 +37,11 @@ end
 local function flesh( prop ) local whole = entities.whole( prop ) return whole:uid() ~= prop:uid() or whole:property( "graph.renderer.skinned" ) == true or whole:property( "graph.physics.ragdoll" ) == true end -- (a character, a ragdoll)
 local function carriable( prop ) return moves( prop ) and not flesh( prop ) and prop:getComponent( "PhysicsBody" ):getMass() <= maxMass end
 -- what the eye's ray meets within `distance` (not the holder), and how far
+-- what it aims at, through the portals the aim goes through; how far, where it met it, and which way the aim went on out of the last (nil, -1: nothing)
 local function aimed( holder, eye, distance )
-	local prop, depth = holder:getComponent( "PhysicsBody" ):rayCast( eye.position, eye:axes().forward * distance )
+	local prop, depth, at, way = holder:getComponent( "PhysicsBody" ):rayCastThrough( eye.position, eye:axes().forward * distance )
 	if not depth or depth < 0 or not prop or prop:uid() == holder:uid() then return nil, -1 end
-	return prop, depth
+	return prop, depth, at, way
 end
 local function muzzle( eye )
 	local at = inventory.muzzle( ent )
@@ -196,7 +197,7 @@ ent:bind( "tick", function( self )
 	-- 600 where it was hit (so what is held to a hinge turns: a carousel), kg in/s; else a dry fire
 	if pressed and t >= timers.primary then
 		timers.primary, timers.secondary = t + 0.5, t + 0.5
-		local prop, depth = aimed( holder, eye, reach.punt )
+		local prop, depth, at, aim = aimed( holder, eye, reach.punt )
 		if not prop or not moves( prop ) or flesh( prop ) then
 			play( holder, sounds.dryfire, 0.22 )
 			inventory.animate( ent, "fire" )
@@ -204,10 +205,10 @@ ent:bind( "tick", function( self )
 		end
 		local physics = prop:getComponent( "PhysicsBody" )
 		local mass = math.min( physics:getMass(), maxMass )
-		local way = Vector3f( forward.x, forward.y, forward.z )
+		local way = Vector3f( aim.x, aim.y, aim.z ) -- (the aim's way as it met it: past a portal, its way out of it)
 		if way.y < 0 then way = Vector3f( way.x, way.y * -0.65, way.z ):normalize() end
 		physics:applyImpulse( way * ( 15000 * UNIT ) )
-		physics:applyImpulseAtPoint( way * ( mass * 600 * UNIT ), eye.position + forward * depth )
+		physics:applyImpulseAtPoint( way * ( mass * 600 * UNIT ), at )
 		prop:fire( "OnPhysGunPunt", nil, holder:uid() )
 		blast( eye, eye.position + forward * depth )
 		play( holder, sounds.launch[math.random( 1, #sounds.launch )], 0.27, 1.1 + math.random() * 0.1 )
@@ -218,7 +219,7 @@ ent:bind( "tick", function( self )
 	-- +attack2: take hold of what is near, pull what is farther in pulses ten a second (101.6 kg·m/s toward the eye, less below 50 kg), or too heavy
 	if attack2 and t >= timers.secondary and t >= timers.pulse then
 		timers.pulse = t + 0.1
-		local prop, depth = aimed( holder, eye, reach.pull )
+		local prop, depth, at, aim = aimed( holder, eye, reach.pull )
 		if prop and carriable( prop ) then
 			if depth <= reach.hold then
 				timers.secondary = t + 0.5
@@ -229,8 +230,8 @@ ent:bind( "tick", function( self )
 			local mass = physics:getMass()
 			local push = 4000 * UNIT
 			if mass < 50 then push = push * ( mass + 0.5 ) / 50 end
-			local centre = centreOf( physics )
-			physics:applyImpulse( ( eye.position - centre ):normalize() * push )
+			-- (back along the aim: past a portal, toward the one it came out of)
+			physics:applyImpulse( Vector3f( -aim.x, -aim.y, -aim.z ) * push )
 			glow( looks.core, muzzle( eye ), 0.045, 0.1 )
 		elseif not heavyLatch then
 			heavyLatch = true

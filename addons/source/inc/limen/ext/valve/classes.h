@@ -17,6 +17,7 @@ namespace ext {
 			ModelBody model; // its prop model's
 			// already described: its body, whether it can be held, its links, the classes' first then its outputs
 			bool bodied = false, holdable = false;
+			bool clip = false; // a brush model of clip brushes alone (player or NPC clips): only characters meet it
 			// a door that starts open: where the map put it, shut (what is under it is placed about that: parentEntities)
 			std::optional<pod::Transform<>> placed;
 			limen::stl::vector<limen::io::Link> links;

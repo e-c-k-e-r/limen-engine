@@ -10,6 +10,9 @@
 #include <limen/utils/time/time.h>
 #include <limen/utils/math/transform.h>
 #include <cmath>
+#include <random>
+#include <limen/engine/effect/effect.h>
+#include <limen/engine/inventory/weapon.h>
 #include <limen/engine/graph/graph.h>
 #include <limen/engine/graph/visibility.h>
 #include <limen/engine/object/behavior.h>
@@ -142,6 +145,39 @@ namespace {
 			limen::quaternion::axisAngle( pod::Vector3f{ 0, 0, 1 }, vertical * 0.5f * RAD ) ), m.view.orientation );
 	}
 
+	// its view's glows for the frame (a tick's, as it ticks while it has a view): each where its node is as it is drawn, coloured by the trigger that
+	// fired last, its size and alpha going between theirs (C_WeaponPortalgun::DoEffectIdle's pulse), a flare's size coming back
+	void glows( limen::Object& self, State& m ) {
+		if ( m.view.glows.empty() || m.run.viewHidden ) return;
+		static std::mt19937 random( 0x474C4F57 );
+		std::uniform_real_distribution<float> uniform( 0.0f, 1.0f );
+		const uint32_t last = limen::weapon::last( self );
+		const double now = limen::time::current;
+		float pulse = (float) std::fmod( now, 2.0 );
+		if ( pulse > 1.0f ) pulse = 2.0f - pulse;
+		for ( const auto& glow : m.view.glows ) {
+			if ( glow.image.empty() ) continue;
+			pod::Vector4f color = glow.colors.empty() ? pod::Vector4f{ 1, 1, 1, 1 } : glow.colors[std::min<size_t>( last, glow.colors.size() - 1 )];
+			if ( color.w <= 0.0f ) continue;
+			pod::Vector3f at; float scale = 1.0f;
+			if ( !limen::inventory::onView( self, glow.node, glow.offset, at, &scale ) ) continue;
+			const float t = glow.flicker ? uniform( random ) : pulse;
+			float to = glow.size.y;
+			if ( glow.flare > 0.0f && m.run.flared >= 0.0 ) to = std::max( to, glow.flare - glow.fade * (float) ( now - m.run.flared ) );
+			limen::effect::Sprite sprite;
+			sprite.image = glow.image;
+			sprite.at = at;
+			sprite.size = ( glow.size.x + ( to - glow.size.x ) * t ) * scale;
+			sprite.color = color;
+			sprite.color.w *= glow.alpha.x + ( glow.alpha.y - glow.alpha.x ) * t;
+			sprite.seconds = 0.0f;
+			sprite.view = true;
+			sprite.blend = limen::renderer::WorldSprite::ADDITIVE;
+			sprite.follow = [item = self.uid(), node = glow.node, offset = glow.offset]( pod::Vector3f& at ) { auto* gun = limen::Entity::find( item ); return gun && limen::inventory::onView( gun->as<limen::Object>(), node, offset, at ); };
+			limen::effect::add( sprite );
+		}
+	}
+
 	void changed( limen::Entity& entity, const limen::property::Property& ) { entity.wake(); }
 	static limen::init::Registration itemProperties( []{ limen::property::bind<limen::ItemBehavior::State>( ::changed ); } );
 }
@@ -235,12 +271,17 @@ std::shared_ptr<const limen::description::Description> limen::inventory::viewOf(
 bool limen::inventory::muzzle( limen::Object& item, pod::Vector3f& at, float* scale ) {
 	if ( !item.hasComponent<limen::ItemBehavior::State>() ) return false;
 	const auto& m = item.getComponent<limen::ItemBehavior::State>();
+	return limen::inventory::onView( item, m.view.muzzle.node, m.view.muzzle.offset, at, scale );
+}
+bool limen::inventory::onView( limen::Object& item, const limen::stl::string& name, const pod::Vector3f& offset, pod::Vector3f& at, float* scale ) {
+	if ( !item.hasComponent<limen::ItemBehavior::State>() || name.empty() ) return false;
+	const auto& m = item.getComponent<limen::ItemBehavior::State>();
 	auto* view = m.run.view ? limen::Entity::find( m.run.view ) : nullptr;
 	auto* holder = limen::inventory::holderOf( item );
-	if ( !view || !holder || m.view.muzzle.node.empty() || !holder->hasComponent<pod::Camera>() ) return false;
+	if ( !view || !holder || !holder->hasComponent<pod::Camera>() ) return false;
 	auto& root = view->as<limen::Object>();
 	const auto& model = limen::graph::modelOf( root );
-	const auto* node = limen::graph::find( model, m.view.muzzle.node );
+	const auto* node = limen::graph::find( model, name );
 	if ( !node ) return false;
 	// its node's place: posed by its animator, else its entity's, else its root's (a model that does not move: System Shock 2's hand models)
 	const int32_t index = (int32_t) ( node - model.nodes.data() );
@@ -248,7 +289,7 @@ bool limen::inventory::muzzle( limen::Object& item, pod::Vector3f& at, float* sc
 	if ( limen::animator::of( root ) ) world = limen::animator::worldOf( root, index );
 	else if ( auto* entity = limen::graph::entityOf( root, index ) ) world = limen::transform::model( entity->getComponent<pod::Transform<>>(), true );
 	else world = limen::transform::model( root.getComponent<pod::Transform<>>(), true );
-	const pod::Vector3f place = limen::matrix::multiply<float>( world, m.view.muzzle.offset, 1.0f );
+	const pod::Vector3f place = limen::matrix::multiply<float>( world, offset, 1.0f );
 	// its view's lens (as the renderer's: the eye's projection, across scaled by the view's over the eye's) puts it further across the eye by that
 	const auto& camera = holder->getComponent<pod::Camera>();
 	float fov = m.view.fov;
@@ -260,6 +301,9 @@ bool limen::inventory::muzzle( limen::Object& item, pod::Vector3f& at, float* sc
 	at = eye.position + axes.right * ( limen::vector::dot( from, axes.right ) * k ) + axes.up * ( limen::vector::dot( from, axes.up ) * k ) + axes.forward * limen::vector::dot( from, axes.forward );
 	if ( scale ) *scale = k;
 	return true;
+}
+void limen::inventory::flare( limen::Object& item ) {
+	if ( item.hasComponent<limen::ItemBehavior::State>() ) item.getComponent<limen::ItemBehavior::State>().run.flared = limen::time::current;
 }
 bool limen::inventory::animate( limen::Object& item, const limen::stl::string& what, const limen::stl::string& then ) {
 	if ( !item.hasComponent<limen::ItemBehavior::State>() ) return false;
@@ -286,6 +330,22 @@ const limen::property::Table& limen::ItemBehavior::Cue::properties() {
 	static const auto table = limen::property::table<Self>( "cue", {
 		LIMEN_PROPERTY( at, "at", "seconds into its clip" ),
 		LIMEN_PROPERTY( sound, "sound", "what is heard (its holder's)" ),
+	} );
+	return table;
+}
+
+const limen::property::Table& limen::ItemBehavior::Glow::properties() {
+	using Self = limen::ItemBehavior::Glow;
+	static const auto table = limen::property::table<Self>( "glow", {
+		LIMEN_PROPERTY( node, "node", "a node of its view's model (a bone)" ),
+		LIMEN_PROPERTY( offset, "offset", "where from that node, metres" ),
+		LIMEN_PROPERTY( image, "image", "a picture, added to what is behind" ).file(),
+		LIMEN_PROPERTY( size, "size", "metres across as its view is drawn: from, to" ),
+		LIMEN_PROPERTY( alpha, "alpha", "its alpha: from, to" ),
+		LIMEN_PROPERTY( flicker, "flicker", "between them at random each frame, else there and back a second each way" ),
+		LIMEN_PROPERTY( colors, "colors", "by the trigger that fired last: none yet, the first, the second; no alpha: not shown" ),
+		LIMEN_PROPERTY( flare, "flare", "a flare puts its size's second here, metres" ).min( 0 ),
+		LIMEN_PROPERTY( fade, "fade", "and back at so many metres a second" ).min( 0 ),
 	} );
 	return table;
 }
@@ -354,6 +414,7 @@ void limen::ItemBehavior::tick( limen::Object& self ) {
 			}
 		}
 		::sway( self, m, view->as<limen::Object>() );
+		::glows( self, m );
 		// seen from the player's eye only: hidden while the editor's looks, and until its pictures are in (a second at most: one that never comes), in
 		// by the tick before: the scene's images are given to the renderer once a frame, and a picture a loader made after that went is the missing
 		// one (the checkerboard) to the frame that first draws it (seen at a high frame rate, where a tick follows a loader's work sooner)
@@ -404,6 +465,7 @@ const limen::property::Table& limen::ItemBehavior::State::properties() {
 		LIMEN_PROPERTY( view.orientation, "item.view.orientation", "its view turned so in the eye's axes (a model that faces another way)" ),
 		LIMEN_PROPERTY( view.muzzle.node, "item.view.muzzle.node", "where its shots leave its view: a node of its model (a bone)" ),
 		LIMEN_PROPERTY( view.muzzle.offset, "item.view.muzzle.offset", "where from that node, metres" ),
+		LIMEN_PROPERTY( view.glows, "item.view.glows", "pictures on its view while in hand, at its model's nodes, by the trigger that fired last" ),
 		LIMEN_PROPERTY( view.animations, "item.view.animations", "its view's clips by what it does (idle, draw, fire, fire2, empty, reload, hit, miss), one picked" ),
 		LIMEN_PROPERTY( view.sounds, "item.view.sounds", "its view's clips' sounds by the clip's name: at seconds into it, a sound" ),
 		LIMEN_PROPERTY( crosshair, "item.crosshair", "what it shows in the middle of the screen while in hand, in pieces; none: the HUD's own" ),

@@ -112,6 +112,15 @@ namespace binds {
 			return std::make_tuple( object, depth );
 		}
 
+		// as rayCast, through the portals it meets: what it meets past them, how far in all, where, and which way it went on out of the last
+		std::tuple<limen::Object*, float, pod::Vector3f, pod::Vector3f> rayCastThrough( pod::PhysicsBody& self, const pod::Vector3f& center, const pod::Vector3f& direction, sol::optional<uint32_t> mask ) {
+			const auto way = limen::vector::normalize( direction );
+			pod::Ray last = { center, way };
+			pod::RayQuery query = self.world ? limen::physics::rayCastThrough( pod::Ray{ center, way }, *self.world, &self, limen::vector::norm( direction ), mask.value_or( pod::Collider::MASK_PHYSICAL ), &last ) : limen::physics::rayCast( pod::Ray{ center, way }, self, limen::vector::norm( direction ), mask.value_or( pod::Collider::MASK_PHYSICAL ) );
+			limen::Object* object = query.hit ? query.body->object : NULL;
+			const auto at = query.hit ? ( self.world ? query.contact.point : center + way * query.contact.penetration ) : pod::Vector3f{};
+			return std::make_tuple( object, query.hit ? query.contact.penetration : -1.0f, at, last.direction );
+		}
 		pod::AABB bounds( const pod::PhysicsBody& self ) {
 			return self.bounds;
 		}
@@ -329,6 +338,7 @@ namespace {
 				.method<&binds::body::setGravity>( "setGravity" )
 				.method<&binds::body::enableGravity>( "enableGravity" )
 				.method<&binds::body::rayCast>( "rayCast" )
+				.method<&binds::body::rayCastThrough>( "rayCastThrough" )
 				.method<&binds::body::heldThrough>( "heldThrough" )
 				.method<&binds::body::getMass>( "getMass" )
 				.method<&binds::body::freeze>( "freeze" )

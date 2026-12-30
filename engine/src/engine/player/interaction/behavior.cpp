@@ -46,7 +46,8 @@ void limen::PlayerInteractionBehavior::tick(limen::Object& self) {
 		pod::Vector3f center = flattened.position;
 		pod::Vector3f direction = axes.forward;
 
-		pod::RayQuery query = limen::physics::rayCast( pod::Ray{center, direction}, physicsBody, metadata.length );
+		// (through what portals it looks through: what is past one is used, taken hold of, there)
+		pod::RayQuery query = physicsBody.world ? limen::physics::rayCastThrough( pod::Ray{center, direction}, *physicsBody.world, &physicsBody, metadata.length ) : limen::physics::rayCast( pod::Ray{center, direction}, physicsBody, metadata.length );
 
 		limen::Object* pointer = query.hit ? query.body->object : NULL;
 		float depth = query.hit ? query.contact.penetration : -1;

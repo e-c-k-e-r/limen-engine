@@ -131,6 +131,7 @@ namespace {
 		{ "fire", "ACT_VM_PRIMARYATTACK" }, { "fire2", "ACT_VM_SECONDARYATTACK" }, { "throw", "ACT_VM_THROW" }, { "lob", "ACT_VM_HAULBACK" },
 		{ "empty", "ACT_VM_DRYFIRE" }, { "reload", "ACT_VM_RELOAD" }, { "hit", "ACT_VM_HITCENTER" }, { "miss", "ACT_VM_MISSCENTER" },
 		{ "pump", "ACT_SHOTGUN_PUMP" }, { "charge", "ACT_VM_FIDGET" }, { "reload start", "ACT_SHOTGUN_RELOAD_START" }, { "reload end", "ACT_SHOTGUN_RELOAD_FINISH" },
+		{ "fizzle", "ACT_VM_FIZZLE" }, // (Portal's gun, as a cleanser closes its portals)
 	};
 	// Source's viewmodel_fov, 54 degrees across a 4:3 screen, as the engine's up and down
 	const float VIEW_FOV = 2.0f * std::atan( std::tan( 27.0f * 3.14159265f / 180.0f ) * 0.75f ) * 180.0f / 3.14159265f;

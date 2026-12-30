@@ -388,7 +388,7 @@ pod::RayQuery limen::physics::rayCast( const pod::Ray& ray, const limen::physics
 namespace {
 	// what it meets of the world's bodies, portals or not; `in`: the opening the caster is in, whose hole is open for it and whose lining is there, as
 	// for its contacts (a step up into a portal above the floor finds the edge of its opening, not the wall it is in)
-	pod::RayQuery cast( const pod::Ray& ray, const limen::physics::World& world, const pod::PhysicsBody* body, float maxDistance, uint32_t mask, const impl::OpenPortal* in = NULL ) {
+	pod::RayQuery cast( const pod::Ray& ray, const limen::physics::World& world, const pod::PhysicsBody* body, float maxDistance, uint32_t mask, const impl::OpenPortal* in = NULL, bool (*meets)( const pod::PhysicsBody& ) = NULL ) {
 	pod::RayQuery rayHit;
 	rayHit.invoker = body;
 	rayHit.contact.penetration = maxDistance;
@@ -408,6 +408,7 @@ namespace {
 		if ( body == b ) continue;
 
 		if ( !(b->collider.category & mask) ) continue;
+		if ( meets && !meets( *b ) ) continue;
 
 		pod::RayQuery one = rayHit;
 		one.hit = false;
@@ -443,10 +444,13 @@ namespace {
 	}
 }
 pod::RayQuery limen::physics::rayCast( const pod::Ray& ray, const limen::physics::World& world, const pod::PhysicsBody* body, float maxDistance, uint32_t mask ) {
+	return rayCast( ray, world, body, maxDistance, mask, NULL );
+}
+pod::RayQuery limen::physics::rayCast( const pod::Ray& ray, const limen::physics::World& world, const pod::PhysicsBody* body, float maxDistance, uint32_t mask, bool (*meets)( const pod::PhysicsBody& ) ) {
 	limen::stl::vector<impl::OpenPortal> open;
 	if ( world.portals.count.load() ) impl::openPortals( world, open );
 	const auto* in = ::inOf( open, body );
-	auto rayHit = ::cast( ray, world, body, maxDistance, mask, in );
+	auto rayHit = ::cast( ray, world, body, maxDistance, mask, in, meets );
 	// from behind the opening its caster is in, within it: what is past its partner, brought back (as its contacts meet it: a floor out of a lower
 	// partner is a step up in the way through); only what is in front of the partner, where this side's tunnel is
 	if ( in && in->leads ) {
@@ -457,7 +461,7 @@ pod::RayQuery limen::physics::rayCast( const pod::Ray& ray, const limen::physics
 			pod::Ray far;
 			far.origin = t.position + limen::quaternion::rotate( t.orientation, ray.origin );
 			far.direction = limen::quaternion::rotate( t.orientation, ray.direction );
-			auto there = ::cast( far, world, body, std::min( maxDistance, rayHit.contact.penetration ), mask );
+			auto there = ::cast( far, world, body, std::min( maxDistance, rayHit.contact.penetration ), mask, NULL, meets );
 			const auto out = limen::quaternion::rotate( in->partner.orientation, pod::Vector3f{ 0, 0, 1 } );
 			const auto at = far.origin + far.direction * there.contact.penetration;
 			if ( there.hit && there.contact.penetration < rayHit.contact.penetration && limen::vector::dot( at - in->partner.position, out ) > 0.01f ) {

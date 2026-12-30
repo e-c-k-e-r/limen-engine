@@ -11,6 +11,8 @@
 #include <limen/utils/math/quaternion.h>
 #include <limen/utils/memory/unordered_set.h>
 
+#include <functional>
+
 namespace pod { struct PhysicsBody; }
 
 namespace limen { namespace record { class Writer; class Reader; } }
@@ -45,7 +47,7 @@ namespace limen {
 			// (m) opened by SetActivatedState, it is put on the surface behind it within this, facing out of it (Portal's fixed portals, set into
 			// their walls by prop_portal.cpp's InputSetActivatedState: 8 units); none there, on the one nearest its middle; 0: opened where it is
 			float settle = 0.0f;
-			struct { limen::stl::string open, close; } sounds; // as it opens; as it closes or leaves for another place (where it was)
+			struct { limen::stl::string open, close, enter, exit, fizzle; } sounds; // as it opens; as it closes or leaves for another place (where it was); as the player goes in by it, comes out of it; as a cleanser closes it (none: `close`)
 			struct { limen::stl::string open, close; } effects; // (limen::particles) likewise, where it is, where it was
 
 			// runtime state, not properties: its physics portal, its partner's (resolved), where it was last given to the physics
@@ -58,6 +60,7 @@ namespace limen {
 				pod::Quaternion<> orientation = { 0, 0, 0, 1 };
 				size_t edge = 0; // its edge's emitter (an entity's uid)
 				bool shown = false; // open as it was last seen
+				bool fizzled = false; // closed by a cleanser: heard so as it closes
 				double opened = -1.0; // since when it opens out; and since when it closes up where it was (`left`)
 				double closed = -1.0; pod::Transform<> left;
 				struct { bool due = false; double when = 0.0; pod::Vector3f at = {}; pod::Quaternion<> orientation = { 0, 0, 0, 1 }; size_t by = 0; } pending; // a place after a shot's flight (by: the gun's uid)
@@ -88,6 +91,7 @@ namespace limen {
 		LIMEN_BEHAVIOR_DEFINE_STATE(
 			bool enabled = true;
 			limen::stl::string box; // a class whose taking out is also told as OnDissolveBox (Portal's prop_weighted_cube)
+			limen::stl::vector<limen::stl::string> spares; // classes it lets through (Portal's g_pszPortalNonCleansable: its energy balls, doors, trains)
 
 			static const limen::property::Table& properties();
 			void pack( limen::Object&, limen::record::Writer& );
@@ -133,8 +137,11 @@ namespace limen {
 			size_t from = 0, to = 0;
 			static const limen::property::Table& properties();
 		};
-		// a point no portal may cover (in an active NoPortal volume)
+		// a point no portal may cover (in an active NoPortal volume, a bumper's too)
 		bool LIMEN_API refused( const pod::Vector3f& point );
+		// a way across a portal, from its middle to its edge, that goes into an active NoPortal volume (one it starts in is not in its way: Portal's
+		// TraceBumpingEntities, a func_portal_bumper's and a func_noportal_volume's): a fit moves it off
+		bool LIMEN_API refused( const pod::Vector3f& from, const pod::Vector3f& to );
 		// whether a portal's shot from `from` to `to` meets an enabled cleanser's bounds on the way, where first (Portal's TraceFirePortal: an
 		// emancipation grill stops the shot, PORTAL_FIZZLE_CLEANSER)
 		bool LIMEN_API cleansed( const pod::Vector3f& from, const pod::Vector3f& to, pod::Vector3f* at = nullptr );
@@ -146,5 +153,12 @@ namespace limen {
 		bool LIMEN_API takes( const pod::PhysicsBody&, uint32_t feature );
 		// a portal's turn on a surface: +z out along `normal`, +y as near `up` as it can be on it
 		pod::Quaternion<> LIMEN_API frame( const pod::Vector3f& normal, const pod::Vector3f& up );
+		// a portal's place fitted on the surface it is on as Portal's VerifyPortalPlacement fits a fired or a fixed one: `at` (on it, `normal` out of
+		// it, `up` its up) moved off what reaches into it across the surface (a floor its foot is in: FitPortalOnSurface's bumps), then out in
+		// rings for an edge it overhangs, `clear` saying whether a middle will do (the other portal not overlapped); upright on a wall, its foot
+		// within a unit and a half of the floor stood on it. False: it fits nowhere within its size
+		bool LIMEN_API fit( pod::Vector3f& at, const pod::Vector3f& normal, const pod::Vector3f& up, const std::function<bool( const pod::Vector3f& )>& clear = {} );
+		// how far a portal has opened out (0 to 1: its frame's and the view through it, as Portal's m_fOpenAmount), 0 closed
+		float LIMEN_API openness( const limen::Object& portal );
 	}
 }

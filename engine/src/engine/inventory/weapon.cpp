@@ -120,7 +120,7 @@ namespace {
 		pod::Ray ray; ray.origin = from; ray.direction = way;
 		// through portals: what it meets where it is, along its last stretch's way
 		pod::Ray last = ray;
-		const auto query = limen::physics::rayCastThrough( ray, limen::physics::getWorld(), ::bodyOf( holder ), fire.range, pod::Collider::MASK_PHYSICAL, &last );
+		const auto query = limen::physics::rayCastThrough( ray, limen::physics::getWorld(), ::bodyOf( holder ), fire.range, pod::Collider::MASK_SHOT, &last );
 		const bool hit = query.hit && query.body && query.contact.penetration < fire.range;
 		const pod::Vector3f direction = last.direction;
 		// its streak: a piece of the way, from a little past the muzzle, a tenth to six tenths of it long, gone at once; none for a near hit (Source's
@@ -175,7 +175,7 @@ namespace {
 		auto& world = limen::physics::getWorld();
 		pod::Ray ray; ray.origin = eye.position; ray.direction = limen::transform::axes( eye ).forward;
 		pod::Ray last = ray;
-		const auto query = limen::physics::rayCastThrough( ray, world, ::bodyOf( holder ), fire.range, pod::Collider::MASK_PHYSICAL, &last );
+		const auto query = limen::physics::rayCastThrough( ray, world, ::bodyOf( holder ), fire.range, pod::Collider::MASK_PORTAL, &last );
 		if ( !query.hit || !query.body ) return out;
 		out.hit = true;
 		out.at = query.contact.point;
@@ -190,52 +190,25 @@ namespace {
 		if ( limen::vector::norm( up ) < 1.0e-3f ) up = pod::Vector3f{ 0, 0, 1 } - normal * normal.z;
 		up = limen::vector::normalize( up );
 		const auto right = limen::vector::cross( up, normal );
-		const auto size = limen::PortalBehavior::State{}.size;
-		const auto half = size * 0.5f;
-		// the other of its group, open on this surface: none may overlap it
+		const auto half = limen::PortalBehavior::State{}.size * 0.5f;
+		// the other of its group, open on this surface: none may overlap it (Portal's FitPortalAroundOtherPortals, a player's alone)
 		const auto* other = limen::PortalBehavior::find( fire.group, which == 0 );
 		const bool against = other && other->getComponent<limen::PortalBehavior::State>().open;
 		const auto otherAt = against ? limen::transform::flatten( other->getComponent<pod::Transform<>>() ) : pod::Transform<>{};
 		const bool sameSurface = against && limen::vector::dot( limen::quaternion::rotate( otherAt.orientation, pod::Vector3f{ 0, 0, 1 } ), normal ) > 0.99f
 			&& std::fabs( limen::vector::dot( otherAt.position - query.contact.point, normal ) ) < 0.05f;
-		// fits: its middle, corners and edges' middles each meet that surface a hair behind a short way back onto it, and clear of the other
-		auto fits = [&]( const pod::Vector3f& centre ) {
-			if ( sameSurface ) {
-				const auto apart = centre - otherAt.position;
-				const auto otherRight = limen::quaternion::rotate( otherAt.orientation, pod::Vector3f{ 1, 0, 0 } ), otherUp = limen::quaternion::rotate( otherAt.orientation, pod::Vector3f{ 0, 1, 0 } );
-				// (each a box: apart along either's axes less than the two halves across them)
-				const float x = std::fabs( limen::vector::dot( apart, otherRight ) ), y = std::fabs( limen::vector::dot( apart, otherUp ) );
-				const float reachX = half.x * std::fabs( limen::vector::dot( right, otherRight ) ) + half.y * std::fabs( limen::vector::dot( up, otherRight ) ) + half.x;
-				const float reachY = half.x * std::fabs( limen::vector::dot( right, otherUp ) ) + half.y * std::fabs( limen::vector::dot( up, otherUp ) ) + half.y;
-				if ( x < reachX && y < reachY ) return false;
-			}
-			for ( const float x : { -1.0f, 0.0f, 1.0f } ) for ( const float y : { -1.0f, 0.0f, 1.0f } ) {
-				pod::Ray probe; probe.origin = centre + right * ( x * half.x ) + up * ( y * half.y ) + normal * 0.05f; probe.direction = -normal;
-				if ( limen::portal::refused( probe.origin ) ) return false;
-				const auto hit = limen::physics::rayCast( probe, world, NULL, 0.1f );
-				if ( !hit.hit || !hit.body || std::fabs( hit.contact.penetration - 0.05f ) > 0.02f || !limen::portal::takes( *hit.body, hit.contact.featureA ) ) return false;
-				// and from its middle out to there, a hair off the surface, nothing in the way: a floor or a wall it would reach into (a probe
-				// beyond the floor starts in it and meets the wall the floor stands against: Portal's TracePortalCorner, from the middle)
-				if ( x == 0.0f && y == 0.0f ) continue;
-				pod::Ray across; across.origin = centre + normal * 0.02f;
-				const auto to = centre + right * ( x * half.x ) + up * ( y * half.y ) + normal * 0.02f;
-				const float reach = limen::vector::norm( to - across.origin );
-				across.direction = ( to - across.origin ) / reach;
-				if ( limen::physics::rayCast( across, world, NULL, reach ).hit ) return false;
-			}
-			return true;
+		const auto clear = [&]( const pod::Vector3f& centre ) {
+			if ( !sameSurface ) return true;
+			const auto apart = centre - otherAt.position;
+			const auto otherRight = limen::quaternion::rotate( otherAt.orientation, pod::Vector3f{ 1, 0, 0 } ), otherUp = limen::quaternion::rotate( otherAt.orientation, pod::Vector3f{ 0, 1, 0 } );
+			// (each a box: apart along either's axes less than the two halves across them)
+			const float x = std::fabs( limen::vector::dot( apart, otherRight ) ), y = std::fabs( limen::vector::dot( apart, otherUp ) );
+			const float reachX = half.x * std::fabs( limen::vector::dot( right, otherRight ) ) + half.y * std::fabs( limen::vector::dot( up, otherRight ) ) + half.x;
+			const float reachY = half.x * std::fabs( limen::vector::dot( right, otherUp ) ) + half.y * std::fabs( limen::vector::dot( up, otherUp ) ) + half.y;
+			return !( x < reachX && y < reachY );
 		};
 		pod::Vector3f at = query.contact.point;
-		bool found = fits( at );
-		// out from where it met in rings, the nearest first (an edge's overhang, the other portal), as far as it is across
-		const float far = std::max( half.x, half.y ) * 2.0f;
-		for ( float reach = 0.05f; !found && reach <= far + 1.0e-3f; reach += 0.05f ) {
-			for ( int k = 0; k < 24 && !found; ++k ) {
-				const float turn = k * 6.28318530718f / 24.0f;
-				const auto tried = query.contact.point + right * ( std::cos( turn ) * reach ) + up * ( std::sin( turn ) * reach );
-				if ( fits( tried ) ) { at = tried; found = true; }
-			}
-		}
+		const bool found = limen::portal::fit( at, normal, up, clear );
 		if ( !found ) return out;
 		out.orientation = limen::portal::frame( normal, up );
 		out.at = at;
@@ -273,10 +246,21 @@ namespace {
 			limen::PortalBehavior::update( made );
 			portal = &made;
 		}
-		// its shot: a glow from the muzzle to where it goes at its speed, then it is put there
+		// its shot: from the muzzle to where it goes at its speed, then it is put there; its stream curving from along the aim onto there (C_PortalBlast's
+		// path, from its start toward a point as far along the aim, that point drawn toward where it goes), else a glow straight there
 		const float distance = limen::vector::norm( aimed.at - muzzle );
 		const float flight = fire.speed > 0.0f ? distance / fire.speed : 0.0f;
-		if ( flight > 0.0f && !fire.tracer.empty() ) {
+		bool streamed = false;
+		if ( flight > 0.0f && !fire.stream.empty() ) {
+			const pod::Vector3f along = muzzle + limen::transform::axes( eye ).forward * distance, to = aimed.at;
+			const double start = limen::time::simulation::current;
+			streamed = limen::particles::play( fire.stream, muzzle, eye.orientation, flight + 1.0f, [=]( pod::Vector3f& at ) {
+				const float t = std::clamp( (float) ( ( limen::time::simulation::current - start ) / flight ), 0.0f, 1.0f );
+				at = muzzle * ( 1.0f - t ) + ( along * ( 1.0f - t ) + to * t ) * t;
+				return t < 1.0f;
+			} ) != nullptr;
+		}
+		if ( flight > 0.0f && !fire.tracer.empty() && !streamed ) {
 			limen::effect::Sprite shot;
 			shot.image = fire.tracer; shot.at = muzzle; shot.size = fire.tracerWidth; shot.color = fire.tint; shot.seconds = flight;
 			shot.blend = limen::renderer::WorldSprite::ADDITIVE;
@@ -338,6 +322,7 @@ namespace {
 	// Fire) out of its barrel
 	void shoot( limen::Object& self, limen::Object& holder, State& m, uint32_t which ) {
 		const auto& fire = ::fireOf( m, which );
+		m.run.last = (uint8_t) ( which + 1 );
 		const bool held = &holder != &self;
 		if ( held ) ::kick( holder, m, which );
 		const auto eye = held ? ::eyeOf( holder ) : ::barrelOf( self, m );
@@ -534,6 +519,7 @@ bool limen::weapon::switchAmmo( limen::Object& weapon ) {
 	return false;
 }
 bool limen::weapon::is( limen::Object& weapon ) { return weapon.hasComponent<State>(); }
+uint32_t limen::weapon::last( limen::Object& weapon ) { return weapon.hasComponent<State>() ? weapon.getComponent<State>().run.last : 0; }
 bool limen::weapon::portal( limen::Object& weapon, uint32_t which ) { return weapon.hasComponent<State>() && ::fireOf( weapon.getComponent<State>(), which ? 1 : 0 ).kind == Kind::PORTAL; }
 bool limen::weapon::placeable( limen::Object& weapon, uint32_t which ) {
 	if ( !limen::weapon::portal( weapon, which ) ) return false;
@@ -772,6 +758,7 @@ const limen::property::Table& limen::WeaponBehavior::State::properties() {
 		LIMEN_PROPERTY( TRIGGER.tracer, "weapon." NAME ".tracer", "a bullet's streak from the muzzle, a picture (a portal's shot: what flies); none: none" ).file(), \
 		LIMEN_PROPERTY( TRIGGER.tint, "weapon." NAME ".tint", "its tracer's colour" ), \
 		LIMEN_PROPERTY( TRIGGER.fizzle, "weapon." NAME ".fizzle", "a portal's: an effect where its shot fits none" ), \
+		LIMEN_PROPERTY( TRIGGER.stream, "weapon." NAME ".stream", "a portal's: an effect that flies with its shot, its tracer where none" ), \
 		LIMEN_PROPERTY( TRIGGER.tracers, "weapon." NAME ".tracers", "every how many bullets has a streak" ).min( 0 ), \
 		LIMEN_PROPERTY( TRIGGER.tracerWidth, "weapon." NAME ".tracer width", "its streak's width, metres" ).min( 0 )
 	static const auto table = limen::property::table<Self>( "weapon", {
@@ -793,22 +780,25 @@ const limen::property::Table& limen::WeaponBehavior::State::properties() {
 }
 // its clips' rounds, which ammo each holds (2; 1 had none), the eye's field of view it zoomed from (3)
 void limen::WeaponBehavior::State::pack( limen::Object& self, limen::record::Writer& writer ) {
-	writer.u8( 3 );
+	writer.u8( 4 );
 	writer.u32( (uint32_t) ( run.clip[0] + 1 ) );
 	writer.u32( (uint32_t) ( run.clip[1] + 1 ) );
 	writer.u8( run.brought ? 1 : 0 );
 	writer.u8( (uint8_t) run.with[0] );
 	writer.u8( (uint8_t) run.with[1] );
 	writer.f32( run.unzoomed );
+	writer.u8( run.last );
 }
 void limen::WeaponBehavior::State::unpack( limen::Object& self, limen::record::Reader& reader ) {
 	const uint8_t version = reader.u8();
-	if ( version < 1 || version > 3 ) return;
+	if ( version < 1 || version > 4 ) return;
 	const int32_t a = (int32_t) reader.u32() - 1, b = (int32_t) reader.u32() - 1;
 	const bool brought = reader.u8() != 0;
 	const uint32_t with0 = version >= 2 ? reader.u8() : 0, with1 = version >= 2 ? reader.u8() : 0;
 	const float unzoomed = version >= 3 ? reader.f32() : 0.0f;
+	const uint8_t last = version >= 4 ? reader.u8() : 0;
 	if ( !reader.ok() ) return;
+	run.last = last;
 	run.clip[0] = a;
 	run.clip[1] = b;
 	run.brought = brought;

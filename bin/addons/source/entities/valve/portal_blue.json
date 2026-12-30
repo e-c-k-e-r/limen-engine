@@ -4,6 +4,6 @@
 	"behaviors": [ "PortalBehavior" ],
 	"metadata": {
 		"portal": { "group": 0, "second": false, "open": false, "edge": "portal_1_edge", "color": [ 0.25, 0.63, 1.0, 1.0 ], "noise": "valve://materials/models/portals/noise-blur-256x256.vtf", "ramp": "valve://materials/models/portals/portal-blue-color.vtf", "brightness": 4.0,
-			"sounds": { "open": "script:Portal.open_blue", "close": "script:Portal.close_blue" }, "effects": { "open": "portal_1_success", "close": "portal_1_close" } }
+			"sounds": { "open": "script:Portal.open_blue", "close": "script:Portal.close_blue", "fizzle": "script:Portal.fizzle_moved", "enter": "script:PortalPlayer.EnterPortal", "exit": "script:PortalPlayer.ExitPortal" }, "effects": { "open": "portal_1_success", "close": "portal_1_close" } }
 	}
 }

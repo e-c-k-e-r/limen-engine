@@ -74,7 +74,10 @@ limen::renderer::ViewPortals limen::portal::views( const pod::Matrix4f& view, co
 			v.eye = { there.x, there.y, there.z, (float) seer.index };
 			v.parentEye = { seer.eye.x, seer.eye.y, seer.eye.z, 0.0f };
 			const auto& p = pair.from;
-			const auto right = ::along( p, { p.half.x, 0, 0 } ), up = ::along( p, { 0, p.half.y, 0 } ), normal = ::along( p, { 0, 0, 1 } );
+			// (as wide as it has opened out: the view grows with its frame, both portals' least)
+			const auto openOf = []( const pod::Portal& x ) { return x.owner ? limen::portal::openness( *(const limen::Object*) x.owner ) : 1.0f; };
+			const float open = std::max( 0.02f, std::min( openOf( p ), openOf( pair.to ) ) );
+			const auto right = ::along( p, { p.half.x * open, 0, 0 } ), up = ::along( p, { 0, p.half.y * open, 0 } ), normal = ::along( p, { 0, 0, 1 } );
 			v.centre = { p.position.x, p.position.y, p.position.z, p.rectangle ? 1.0f : 0.0f }; // (w: its shape)
 			v.right = { right.x, right.y, right.z, 0.0f };
 			v.up = { up.x, up.y, up.z, 0.0f };
