@@ -554,6 +554,11 @@ limen::Object* limen::npc::animatorOf( limen::Object& self ) {
 	limen::Object* root = nullptr;
 	return limen::graph::nodeOf( self, &root ) && root ? root : nullptr;
 }
+bool limen::npc::gesture( limen::Object& self, const limen::stl::string& clip ) {
+	auto* root = limen::npc::animatorOf( self );
+	const auto name = limen::npc::clipFor( self, clip );
+	return root && !name.empty() && limen::animator::overlay( *root, name );
+}
 bool limen::npc::play( limen::Object& self, const limen::stl::string& clip, bool loops ) {
 	if ( clip.empty() ) return false;
 	// (a one-off that moves it: taken along as it plays, limen::NpcBehavior::locomote; another one-off ends it)
@@ -839,6 +844,8 @@ static limen::init::Registration NpcCommands( []{
 			auto* animator = root ? limen::animator::of( *root ) : nullptr;
 			out += FMT_FORMAT( "  aim nodes yaw {} ({}) pitch {}; its graph's root #{}, animator {}, turns {}, moves {}\n", m.run.yaw, m.aim.yaw, m.run.pitch, root ? root->uid() : 0, animator ? "yes" : "no",
 				animator ? animator->turns.size() : 0, animator ? animator->moves.size() : 0 );
+			if ( animator ) out += FMT_FORMAT( "  animating {} at {:.2f}s{}, {} queued, {} joints, {} skins, {} players{}\n", animator->timed.empty() ? limen::stl::string( "nothing" ) : animator->timed, animator->time,
+				animator->loop ? " looped" : "", animator->sequence.size(), animator->joints.size(), animator->skinned.size(), animator->players.size(), animator->ragdolled ? ", ragdolled" : "" );
 			const auto muzzleAt = m.muzzles.empty() ? limen::NpcBehavior::eyeAt( self ) : ::placeOf( self, m.muzzles.front() ), eyeAt = limen::NpcBehavior::eyeAt( self );
 			out += FMT_FORMAT( "  eye ({:.2f}, {:.2f}, {:.2f}) muzzle ({:.2f}, {:.2f}, {:.2f})\n", eyeAt.x, eyeAt.y, eyeAt.z, muzzleAt.x, muzzleAt.y, muzzleAt.z );
 			{

@@ -423,6 +423,30 @@ TEST(GraphPlayers_AClipThatMovesWhatPlaysItTakesItsNpcAlong, {
 	limen::time::simulation::current = was;
 })
 
+// a gesture: a clip laid over what plays, once at its own time, faded in and out, then gone
+TEST(GraphPlayers_AGestureIsLaidOverWhatPlaysOnceAndGoes, {
+	Creature c;
+	c.skin->posed = true;
+	auto& animation = c.holder.resources().animations["wave"];
+	animation.name = "wave"; animation.start = 0.0f; animation.end = 1.0f;
+	auto& sampler = animation.samplers.emplace_back();
+	sampler.interpolator = "LINEAR";
+	sampler.inputs = { 0.0f, 1.0f };
+	sampler.outputs = { pod::Vector4f{ 0, 0, std::sqrt( 0.5f ), std::sqrt( 0.5f ) }, pod::Vector4f{ 0, 0, std::sqrt( 0.5f ), std::sqrt( 0.5f ) } }; // a quarter turn about z throughout
+	auto& channel = animation.channels.emplace_back();
+	channel.path = "rotation"; channel.node = 2; channel.sampler = 0;
+	limen::graph::ownModel( c.root ).animations.emplace_back( "wave" );
+	auto& animator = c.animator();
+	EXPECT_FALSE( limen::animator::overlay( c.root, "zz_none" ) );
+	EXPECT_TRUE( limen::animator::overlay( c.root, "wave" ) );
+	const auto turned = [&]() { return limen::animator::pose( &animator, 2 ).orientation.z; };
+	limen::animator::update( c.root, 0.5f );
+	EXPECT_NEAR( turned(), std::sqrt( 0.5f ), 2.0e-2f ); // (half way: all of it)
+	EXPECT_EQ( animator.overlays.size(), (size_t) 1 );
+	limen::animator::update( c.root, 0.6f );
+	EXPECT_TRUE( animator.overlays.empty() ); // (done)
+})
+
 TEST(GraphPlayers_AnAnimationPlaysOnTheNodesOfItsSkinAndLoops, {
 	Creature c;
 	c.skin->posed = true;

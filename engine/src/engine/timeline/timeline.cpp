@@ -54,11 +54,18 @@ namespace {
 		if ( !actor ) return;
 		auto& one = actor->as<limen::Object>();
 		if ( event.kind == limen::timeline::Event::PLAY ) {
-			if ( one.hasComponent<limen::NpcBehavior::State>() ) limen::npc::play( one, limen::npc::clipFor( one, event.what ) );
+			// (a gesture, `number` 1: laid over what it plays)
+			if ( event.number >= 1.0f && limen::npc::animatorOf( one ) ) limen::npc::gesture( one, event.what );
+			else if ( one.hasComponent<limen::NpcBehavior::State>() ) limen::npc::play( one, limen::npc::clipFor( one, event.what ) );
 			else if ( one.hasComponent<limen::AnimatedBehavior::State>() ) limen::AnimatedBehavior::play( one, event.what );
 			return;
 		}
 		auto* to = ::named( self, event.what );
+		// (a look: its aim at it, its head and body turned as far as they turn)
+		if ( event.kind == limen::timeline::Event::LOOK ) {
+			if ( to && one.hasComponent<limen::NpcBehavior::State>() && to->hasComponent<pod::Transform<>>() ) limen::npc::aim( one, limen::npc::Aim::AT, limen::npc::eyeOf( to->as<limen::Object>() ) );
+			return;
+		}
 		if ( !to || !one.hasComponent<limen::PerformBehavior::State>() ) return;
 		const bool player = !limen::scene::scenes.empty() && to == &limen::scene::current().getPlayer();
 		const auto target = player ? limen::stl::string( "!player" ) : limen::io::idOf( *to );

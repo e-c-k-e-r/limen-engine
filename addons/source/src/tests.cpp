@@ -5,6 +5,8 @@
 #include <limen/ext/valve/bsp.h>
 #include <limen/ext/valve/common.h>
 #include <limen/engine/animation/animator.h>
+#include <limen/engine/animation/animated.h>
+#include <limen/engine/record/record.h>
 #include <limen/utils/mesh/algorithms.h>
 #include <limen/ext/valve/keyvalues.h>
 #include <limen/ext/valve/vtf.h>
@@ -85,6 +87,43 @@ TEST(Mdl_APropsClipPlayedOnceMovesItsBonesAndHolds, {
 	for ( int i = 0; i < (int) ( length * 60.0f ); ++i ) limen::animator::update( root, 1.0f / 60.0f );
 	EXPECT_EQ( model.animator().sequence.size(), (size_t) 1 ); // (held at its end)
 	EXPECT_NEAR( model.animator().time, length, 1.0e-4f );
+})
+
+// a clip played once is in its prop's record: one still playing plays again from as far in as it was, one held at its end (an elevator's doors a
+// save left open) holds that end again; its generation kept, so the record's send of its end still meets it
+TEST(Mdl_AClipPlayedOnceIsInItsPropsRecord, {
+	if ( !limen::vfs::exists( "valve://models/props/bed_cover_reference.mdl" ) ) return;
+	using State = limen::AnimatedBehavior::State;
+	Model saved( "closing", "valve://models/props/bed_cover_reference.mdl" );
+	saved.root.getComponent<limen::graph::DrawDefaults>().skinned = true;
+	limen::animator::update( saved.root, 1.0f / 60.0f );
+	const float length = limen::animator::length( saved.root, "closing" );
+	EXPECT_GT( length, 0.0f );
+	auto& m = saved.root.getComponent<State>();
+	EXPECT_TRUE( limen::animator::play( saved.root, "closing", "", 1.0f, false, true ) );
+	m.run.clip = m.run.last = "closing"; m.run.generation = 7;
+	for ( int i = 0; i < (int) ( length * 30.0f ); ++i ) limen::animator::update( saved.root, 1.0f / 60.0f );
+	const float halfway = saved.animator().time;
+	const auto given = [&]( bool playing ) {
+		limen::record::Writer writer;
+		m.pack( saved.root, writer );
+		Model loaded( "closing", "valve://models/props/bed_cover_reference.mdl" );
+		loaded.root.getComponent<limen::graph::DrawDefaults>().skinned = true;
+		limen::animator::update( loaded.root, 1.0f / 60.0f );
+		auto& l = loaded.root.getComponent<State>();
+		limen::record::Reader reader( writer.data() );
+		l.unpack( loaded.root, reader );
+		EXPECT_EQ( l.run.generation, (uint32_t) 7 );
+		EXPECT_EQ( l.run.last, limen::stl::string( "closing" ) );
+		EXPECT_EQ( l.run.clip.empty(), !playing );
+		EXPECT_EQ( loaded.animator().sequence.size(), (size_t) 1 );
+		limen::animator::update( loaded.root, 1.0f / 60.0f );
+		return loaded.animator().time;
+	};
+	EXPECT_NEAR( given( true ), halfway + 1.0f / 60.0f, 1.0e-3f );
+	for ( int i = 0; i < (int) ( length * 60.0f ); ++i ) limen::animator::update( saved.root, 1.0f / 60.0f );
+	m.run.clip.clear(); // (its end came)
+	EXPECT_NEAR( given( false ), length, 1.0e-4f );
 })
 
 // the bones are nodes posed as Source poses a model nothing plays (its first sequence's first frame: the citizen's `ragdoll`), the skin's inverse binds

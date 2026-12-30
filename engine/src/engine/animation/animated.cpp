@@ -1,6 +1,7 @@
 #include <limen/engine/animation/animated.h>
 #include <limen/engine/description/description.h>
 #include <limen/engine/animation/animator.h>
+#include <limen/engine/asset/asset.h>
 #include <limen/engine/graph/graph.h>
 #include <limen/engine/graph/visibility.h>
 #include <limen/engine/io/io.h>
@@ -11,9 +12,11 @@
 #include <limen/utils/time/time.h>
 #include <limen/engine/sound/sound.h>
 #include <limen/utils/io/fmt.h>
+#include <cinttypes>
 #include <cstdio>
 
 #include <algorithm>
+#include <limits>
 
 LIMEN_BEHAVIOR_REGISTER_CPP(limen::AnimatedBehavior)
 LIMEN_BEHAVIOR_TRAITS_CPP(limen::AnimatedBehavior, ticks = false, renders = false, thread = "")
@@ -55,13 +58,22 @@ namespace {
 		if ( property.changes & ANIMATION ) limen::AnimatedBehavior::setDefault( self, m.animation );
 	}
 	static limen::init::Registration animatedProperties( []{ limen::property::bind<limen::AnimatedBehavior::State>( ::changed ); } );
+	// a record's clip played once shown again where it was, without its outputs or sounds (its end and its sounds still to come are the
+	// record's sends); its model not in yet: as it comes in
+	void shown( limen::Object& self, State& m ) {
+		if ( m.run.last.empty() || m.run.from < 0.0f ) return;
+		const float rate = std::max( 1.0e-3f, m.rate );
+		if ( !limen::animator::play( self, m.run.last, m.run.clip.empty() ? limen::stl::string() : m.animation, rate, false, true, std::max( m.run.from, 1.0e-6f ) ) ) return;
+		m.run.from = -1.0f;
+	}
 }
 
 bool limen::AnimatedBehavior::play( limen::Object& self, const limen::stl::string& clip ) {
 	auto& m = this->getComponent<State>();
 	const float rate = std::max( 1.0e-3f, m.rate );
 	if ( !limen::animator::play( self, clip, m.animation, rate, true, true ) ) { LIMEN_MSG_WARNING( "animated: {} has no clip {}", self.name(), clip ); return false; }
-	m.run.clip = clip;
+	m.run.clip = m.run.last = clip;
+	m.run.from = -1.0f;
 	++m.run.generation;
 	limen::io::fire( self, "OnAnimationBegun", {}, self.uid() );
 	::schedule( self, m, limen::animator::length( self, clip ) / rate );
@@ -82,6 +94,7 @@ void limen::AnimatedBehavior::setDefault( limen::Object& self, const limen::stl:
 	// (one played once goes to it as it ends, as Source's AnimThink reads it then: told now, after the clip began, a door opened and told none stays open)
 	if ( !m.run.clip.empty() ) { limen::animator::follow( self, clip, true ); return; }
 	if ( clip.empty() ) return; // (none: what plays stays)
+	m.run.last.clear();
 	if ( auto* animator = limen::animator::of( self ) ) { animator->loop = true; animator->hold = false; } // (after one played once, held: this loops)
 	limen::animator::animate( self, clip, std::max( 1.0e-3f, m.rate ) );
 }
@@ -117,16 +130,24 @@ void limen::AnimatedBehavior::initialize( limen::Object& self ) {
 		auto& m = meta( e );
 		if ( msg.caller != e.uid() || (uint32_t) msg.parameter.integer != m.run.generation || m.run.clip.empty() ) return; // stale, or not its own
 		m.run.clip.clear();
+		if ( !m.animation.empty() ) m.run.last.clear(); // (its default plays now)
 		limen::io::fire( e.as<limen::Object>(), "OnAnimationDone", {}, e.uid() );
 	} );
 	in( "AnimationSound", Kind::STRING, "(a clip's sound as it comes to it)", [=]( limen::Entity& e, const limen::io::Message& msg ) {
 		auto& m = meta( e );
 		uint32_t generation = 0; size_t index = 0;
-		if ( msg.caller != e.uid() || std::sscanf( msg.parameter.string().c_str(), "%u %zu", &generation, &index ) != 2 || generation != m.run.generation || index >= m.sounds.size() ) return;
+		if ( msg.caller != e.uid() || std::sscanf( msg.parameter.string().c_str(), "%" SCNu32 " %zu", &generation, &index ) != 2 || generation != m.run.generation || index >= m.sounds.size() ) return;
 		const auto& sound = m.sounds[index];
 		auto& playing = m.run.playing[sound.sound];
 		if ( sound.stop ) { limen::sound::stop( e, playing ); playing.clear(); }
 		else playing = limen::sound::play( e, sound.sound );
+	} );
+	// its default as its model comes in: one set before (one made as the game goes) had no animator to go to
+	this->addHook( "asset:Parsed.%UID%", [&]( pod::payloads::assetLoad& payload ) {
+		auto& m = self.getComponent<State>();
+		if ( payload.type != limen::asset::Type::GRAPH ) return;
+		if ( m.run.from >= 0.0f ) ::shown( self, m );
+		else if ( m.run.clip.empty() && !m.animation.empty() ) setDefault( self, m.animation );
 	} );
 	limen::io::declare( self, limen::io::Output{ "OnAnimationBegun", Kind::NONE, "a clip played once began" } );
 	limen::io::declare( self, limen::io::Output{ "OnAnimationDone", Kind::NONE, "a clip played once ended" } );
@@ -159,6 +180,31 @@ const limen::property::Table& limen::AnimatedBehavior::Sound::properties() {
 	} );
 	return table;
 }
-// nothing of its own: its default and skin are record properties; a clip played once does not survive
-void limen::AnimatedBehavior::State::pack( limen::Object& self, limen::record::Writer& writer ) {}
-void limen::AnimatedBehavior::State::unpack( limen::Object& self, limen::record::Reader& reader ) {}
+// its default and skin are record properties; of a clip played once, which, how far in (its end where it is held) and its generation, so the
+// record's sends of its end and sounds still meet it (an elevator's doors a save left open)
+void limen::AnimatedBehavior::State::pack( limen::Object& self, limen::record::Writer& writer ) {
+	if ( run.last.empty() ) return;
+	float at = std::numeric_limits<float>::max();
+	if ( !run.clip.empty() ) {
+		const auto* animator = limen::animator::of( self );
+		at = animator && !animator->sequence.empty() && animator->timed == animator->sequence.front() ? animator->time : 0.0f;
+	}
+	writer.u8( 1 );
+	writer.string( run.last );
+	writer.u8( run.clip.empty() ? 0 : 1 );
+	writer.f32( at );
+	writer.u32( run.generation );
+}
+void limen::AnimatedBehavior::State::unpack( limen::Object& self, limen::record::Reader& reader ) {
+	if ( reader.u8() != 1 ) return;
+	const auto last = reader.string();
+	const bool playing = reader.u8() != 0;
+	const float at = reader.f32();
+	const uint32_t generation = reader.u32();
+	if ( !reader.ok() || last.empty() ) return;
+	run.last = last;
+	run.clip = playing ? last : limen::stl::string();
+	run.from = std::max( 0.0f, at );
+	run.generation = generation;
+	::shown( self, *this );
+}

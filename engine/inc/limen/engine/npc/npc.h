@@ -116,6 +116,8 @@ namespace limen {
 		float LIMEN_API length( limen::Object& npc, const limen::stl::string& clip );
 		// what its clips play on: itself (a model of its own), else the graph it is a node of; NULL none
 		limen::Object* LIMEN_API animatorOf( limen::Object& npc );
+		// a gesture: a clip (or an activity's) laid over what it plays, once; false: none such
+		bool LIMEN_API gesture( limen::Object& npc, const limen::stl::string& clip );
 		// its enemy, NULL none
 		limen::Object* LIMEN_API enemy( limen::Object& npc );
 		// where it goes: a way over the scene's navigation (straight on where there is none), at its walk or its run, until within `within` m of

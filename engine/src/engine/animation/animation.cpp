@@ -495,38 +495,17 @@ pod::Matrix4f limen::animator::worldOf( limen::Object& root, int32_t node ) {
 }
 
 void limen::animator::override( limen::Object& root ) {
-	auto& resources = limen::graph::ofHolder<limen::graph::Resources>( root );
 	auto* animator = limen::animator::of( root );
 	if ( !animator ) return;
 
 	animator->blend.a = 0;
 	animator->blend.map.clear();
-	bool toNeutralPose = animator->sequence.empty();
-	// each joint's current pose by node; with nothing queued, blend to the described rest
+	// each joint's current pose by node, faded from; with nothing queued, toward the described rest (a queued clip's: its pose as it plays, update)
+	const bool toNeutralPose = animator->sequence.empty();
 	for ( const auto& joint : animator->joints ) {
 		auto& blend = animator->blend.map[joint.node];
 		blend.first = blend.second = joint.pose;
 		if ( toNeutralPose ) blend.second = joint.rest;
-	}
-	// set our destination transform per node
-	if ( !toNeutralPose ) {
-		limen::stl::string name = animator->sequence.front();
-		pod::Animation& animation = resources.animations.map[name];
-
-		// load animation data
-		// if ( animation.channels.empty() || animation.samplers.empty() ) ::loadAnimation( root, name );
-		::readClip( root, name, animation );
-		// (its first pose: its channels', or its grid's as its parameters weigh it)
-		if ( !animation.additive ) {
-			auto& pose = ::scratch( 0 );
-			::poseOf( root, *animator, ::prefixOf( root ), animation, 0.0f, pose );
-			for ( size_t i = 0; i < animator->joints.size(); ++i ) {
-				auto& override = animator->blend.map[animator->joints[i].node];
-				if ( pose.weights[i].x > 0.0f ) override.second.position = pose.at[i].position;
-				if ( pose.weights[i].y > 0.0f ) override.second.orientation = pose.at[i].orientation;
-				if ( pose.weights[i].z > 0.0f ) override.second.scale = pose.at[i].scale;
-			}
-		}
 	}
 }
 void limen::animator::setParameter( limen::Object& root, const limen::stl::string& name, float value ) {
@@ -570,7 +549,7 @@ void limen::animator::animate( limen::Object& root, const limen::stl::string& _n
 	}
 }
 
-bool limen::animator::play( limen::Object& root, const limen::stl::string& clip, const limen::stl::string& then, float speed, bool blended, bool hold ) {
+bool limen::animator::play( limen::Object& root, const limen::stl::string& clip, const limen::stl::string& then, float speed, bool blended, bool hold, float from ) {
 	auto& resources = limen::graph::ofHolder<limen::graph::Resources>( root );
 	if ( !limen::graph::skinned( root ) ) return false;
 	auto* animator = limen::animator::of( root );
@@ -595,6 +574,7 @@ bool limen::animator::play( limen::Object& root, const limen::stl::string& clip,
 	animator->loop = loops;
 	animator->hold = hold && animator->then.empty();
 	animator->timed.clear(); // (its clock starts again)
+	if ( from > 0.0f ) { animator->timed = name; animator->time = std::min( from, resources.animations.map[name].end ); }
 	animator->speed = speed;
 	if ( blended ) limen::animator::override( root );
 	else { animator->blend.a = -std::numeric_limits<float>::max(); animator->blend.map.clear(); }
@@ -664,6 +644,14 @@ float limen::animator::length( limen::Object& root, const limen::stl::string& cl
 	return found != resources.animations.map.end() ? std::max( 0.0f, found->second.end - found->second.start ) : 0.0f;
 }
 
+bool limen::animator::overlay( limen::Object& root, const limen::stl::string& clip, float speed ) {
+	if ( clip.empty() || limen::animator::length( root, clip ) <= 0.0f ) return false;
+	auto* animator = limen::animator::of( root );
+	if ( !animator ) animator = limen::animator::build( root );
+	if ( !animator ) return false;
+	animator->overlays.emplace_back( limen::Animator::Overlay{ .name = clip, .time = 0.0f, .speed = speed } );
+	return true;
+}
 bool limen::animator::motionOf( limen::Object& root, const limen::stl::string& clip, float time, pod::Vector4f& at ) {
 	auto& resources = limen::graph::ofHolder<limen::graph::Resources>( root );
 	limen::stl::string key = limen::graph::modelOf( root ).key;
@@ -692,8 +680,10 @@ void limen::animator::update( limen::Object& root, float delta ) {
 	auto* animator = limen::animator::of( root );
 
 	if ( !animator ) goto UPDATE;
-	if ( animator->blend.a >= 0 ) goto OVERRIDE; // a blend to rest continues with nothing queued
-	if ( animator->sequence.empty() ) goto UPDATE;
+	if ( animator->sequence.empty() ) {
+		if ( animator->blend.a >= 0 ) goto OVERRIDE; // a blend to rest continues with nothing queued
+		goto UPDATE;
+	}
 	{ LIMEN_PROFILE_ZONE("graph: sample");
 		auto& sequence = animator->sequence;
 		limen::stl::string name = sequence.front();
@@ -737,18 +727,21 @@ void limen::animator::update( limen::Object& root, float delta ) {
 				::applyClip( root, *animator, prefix, found->second, share, 1.0f, 1 );
 			}
 		}
+		if ( animator->blend.a >= 0 ) goto OVERRIDE; // (blended into: the pose it left fading as it plays)
 		goto UPDATE;
 	}
 OVERRIDE:
 	{
-		// advance the blend, ending on its target
+		// advance the blend, ending on its target: rest with nothing queued, else the clip's pose as it plays
+		const bool rest = animator->sequence.empty();
 		const float a = std::min( 1.0f, animator->blend.a + delta * animator->blend.speed );
 		for ( const auto& [ index, blend ] : animator->blend.map ) {
 			auto* joint = limen::animator::jointOf( animator, index );
 			if ( !joint ) continue;
-			joint->pose.position = limen::vector::mix( blend.first.position, blend.second.position, a );
-			joint->pose.orientation = limen::quaternion::normalize( limen::quaternion::slerp( blend.first.orientation, blend.second.orientation, a ) );
-			joint->pose.scale = limen::vector::mix( blend.first.scale, blend.second.scale, a );
+			const pod::Transform<> to = rest ? blend.second : joint->pose;
+			joint->pose.position = limen::vector::mix( blend.first.position, to.position, a );
+			joint->pose.orientation = limen::quaternion::normalize( limen::quaternion::slerp( blend.first.orientation, to.orientation, a ) );
+			joint->pose.scale = limen::vector::mix( blend.first.scale, to.scale, a );
 		}
 		animator->blend.a = a;
 		if ( a >= 1 ) {
@@ -759,6 +752,23 @@ OVERRIDE:
 UPDATE:
 	if ( animator ) { LIMEN_PROFILE_ZONE("graph: players");
 		::updatePlayers( root, *animator, delta );
+	}
+	// the gestures over it all, each at its own time, faded in and out over its first and last 0.15 s
+	if ( animator && !animator->overlays.empty() ) {
+		auto& resources = limen::graph::ofHolder<limen::graph::Resources>( root );
+		const auto prefix = ::prefixOf( root );
+		for ( auto& overlay : animator->overlays ) {
+			overlay.time += delta * overlay.speed;
+			auto found = resources.animations.map.find( prefix + overlay.name );
+			if ( found == resources.animations.map.end() ) { overlay.time = -1.0f; continue; }
+			const float length = std::max( 0.0f, found->second.end - found->second.start );
+			if ( overlay.time >= length ) { overlay.time = -1.0f; continue; }
+			constexpr float FADE = 0.15f;
+			const float weight = std::clamp( std::min( overlay.time / FADE, ( length - overlay.time ) / FADE ), 0.0f, 1.0f );
+			::readClip( root, found->first, found->second );
+			::applyClip( root, *animator, prefix, found->second, length > 0.0f ? overlay.time / length : 0.0f, std::min( weight, 0.999f ), 1 );
+		}
+		std::erase_if( animator->overlays, []( const auto& overlay ) { return overlay.time < 0.0f; } );
 	}
 	if ( animator ) for ( const auto& [ node, turn ] : animator->turns ) {
 		// what the clips gave it this pass, else what it had before it was turned last
@@ -810,7 +820,7 @@ namespace {
 		const pod::Matrix4f inverseTransform = limen::matrix::inverse( limen::animator::world( &animator, skinnedNode ) );
 		STATIC_THREAD_LOCAL(limen::stl::vector<pod::Matrix4f>, joints);
 		joints.resize( skin.joints.size() );
-		const bool posed = skin.posed || animator.rig.active || animator.blend.a >= 0 || !animator.sequence.empty() || !animator.players.empty() || adjusted;
+		const bool posed = skin.posed || animator.rig.active || animator.blend.a >= 0 || !animator.sequence.empty() || !animator.players.empty() || !animator.overlays.empty() || adjusted;
 		for ( size_t i = 0; i < skin.joints.size(); ++i ) {
 			auto nodeID = skin.joints[i];
 			auto* entity = instance.entityOf( nodeID );

@@ -35,6 +35,8 @@ namespace limen {
 			// runtime state, not properties
 			struct {
 				limen::stl::string clip; // the one played once, until it ends
+				limen::stl::string last; // the one played once that it shows: playing, or held at its end with no default after it
+				float from = -1.0f; // a record's: seconds into `last` it plays again from as its model comes in (below 0: none to)
 				uint32_t generation = 0; // of its ends: one of a clip since replaced is dropped
 				int32_t shown = -1; // the skin it draws
 				limen::stl::unordered_map<limen::stl::string, limen::stl::string> playing; // a sound's file, by its sound: what stopping it stops

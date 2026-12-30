@@ -46,6 +46,9 @@ namespace limen {
 		} blend;
 		struct Player { limen::stl::string name; int32_t skin = -1; float speed = 1, time = 0; bool loop = true; limen::stl::string then; }; // then: what it loops once a one-off ends (keyed)
 		limen::stl::vector<Player> players;
+		// clips laid over all else at their own time, once (a gesture: Source's additive layers), each faded in and out
+		struct Overlay { limen::stl::string name; float time = 0, speed = 1; };
+		limen::stl::vector<Overlay> overlays;
 
 		// rig, ragdoll and startup animation from the description's graph.* keys, set through the root
 		struct LIMEN_API Rigging {
@@ -121,13 +124,15 @@ namespace limen {
 
 		// a root's pass, run by tick: the queued clip or its blend, the players, holds, the rig, bone poses to joint entities, the skins' joints
 		void LIMEN_API update( limen::Object& root, float );
-		// blends from the current pose to the queued clip's first frame, or to rest with none queued
+		// blends from the current pose into the queued clip as it plays from its start (the pose left fading out: Source's sequence transitions,
+		// Dark's motion blends), or to rest with none queued
 		void LIMEN_API override( limen::Object& root );
 		// queues a clip by name, the model's key put before it; `immediate` drops what was queued
 		void LIMEN_API animate( limen::Object& root, const limen::stl::string&, float = 1, bool = true );
 		// a clip from its start now, even one playing (a gun's shot again): once, then `then` looping (none: to rest, or held at its end where `hold`;
-		// itself: it loops); `blended` from the pose before, else at once; false when it has no such clip
-		bool LIMEN_API play( limen::Object& root, const limen::stl::string& clip, const limen::stl::string& then = "", float speed = 1, bool blended = false, bool hold = false );
+		// itself: it loops); `blended` from the pose before, else at once; `from` seconds into it (past its end its end: a record's door left open);
+		// false when it has no such clip
+		bool LIMEN_API play( limen::Object& root, const limen::stl::string& clip, const limen::stl::string& then = "", float speed = 1, bool blended = false, bool hold = false, float from = 0 );
 		// what comes after the clip played once that plays now, in place of what `play` was told: `then` looping (none: held at its end where `hold`,
 		// else to rest); false when nothing plays once
 		bool LIMEN_API follow( limen::Object& root, const limen::stl::string& then, bool hold = true );
@@ -137,6 +142,8 @@ namespace limen {
 		bool LIMEN_API followOn( limen::Object& root, int32_t skin, const limen::stl::string& then );
 		// seconds a clip of it lasts, 0 none such
 		float LIMEN_API length( limen::Object& root, const limen::stl::string& clip );
+		// a clip laid over what plays, once (a gesture); false: no such clip
+		bool LIMEN_API overlay( limen::Object& root, const limen::stl::string& clip, float speed = 1 );
 		// where a clip has moved what plays it `time` seconds in (pod::Animation::motion: x, y, z in its model's space, w its turn); false: it moves none
 		bool LIMEN_API motionOf( limen::Object& root, const limen::stl::string& clip, float time, pod::Vector4f& at );
 		// a parameter its clips' grids are weighed by (Source's pose parameters), posing them so from its next pass; unset: 0
