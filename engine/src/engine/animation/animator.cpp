@@ -31,6 +31,7 @@ const limen::property::Table& limen::Animator::Rigging::properties() {
 		LIMEN_PROPERTY( ragdoll.pose, "graph.ragdoll.pose", "pose over it, degrees by joint" ),
 		LIMEN_PROPERTY( ragdoll.selfCollide, "graph.ragdoll.selfCollide", "bodies that collide: all, none, pairs" ),
 		LIMEN_PROPERTY( ragdoll.collide, "graph.ragdoll.collide", "colliding pairs" ),
+		LIMEN_PROPERTY( ragdoll.debris, "graph.ragdoll.debris", "its limbs meet the world and ragdolls alone: no one walks into them, nothing that moves pushes them" ),
 		LIMEN_PROPERTY( physics.ragdoll, "graph.physics.ragdoll", "skinned meshes are ragdolls" ).effects( RAGDOLL ),
 		LIMEN_PROPERTY( followers, "graph.followers", "bones with a still body of their ragdoll solid that the animation moves" ),
 	} );

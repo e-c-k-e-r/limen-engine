@@ -14,6 +14,10 @@
 #include <limen/utils/io/console.h>
 #include <limen/utils/io/fmt.h>
 #include <limen/engine/scene/scene.h>
+#include <limen/engine/sound/sound.h>
+#include <limen/engine/effect/effect.h>
+#include <limen/utils/math/transform.h>
+#include <limen/utils/renderer/renderer.h>
 
 #include <algorithm>
 #include <limits>
@@ -107,6 +111,13 @@ void limen::HealthBehavior::set( limen::Object& self, float health, size_t activ
 	if ( m.health > 0.0f ) return;
 	m.run.dead = true;
 	limen::io::fire( self, "OnDeath", {}, activator );
+	if ( !m.death.sound.empty() ) limen::sound::play( self, m.death.sound );
+	if ( m.death.flash.w > 0.0f && self.hasComponent<pod::Transform<>>() ) {
+		limen::effect::Sprite flash;
+		flash.image = "effect://disk"; flash.at = limen::transform::flatten( self.getComponent<pod::Transform<>>() ).position; flash.size = 0.2f; flash.grow = 0.8f;
+		flash.seconds = 0.4f; flash.color = m.death.flash; flash.blend = limen::renderer::WorldSprite::ADDITIVE;
+		limen::effect::add( flash );
+	}
 	if ( m.run.died ) m.run.died( self, activator );
 	self.callHook( "health:Died.%UID%" ); // (what it holds falls: its inventory hears it, frozen or not)
 	if ( !( m.run.laid = ::lie( self, m, false ) ) ) self.queueHook( "health:Lie.%UID%", 0.1f );
@@ -187,10 +198,13 @@ const limen::property::Table& limen::HealthBehavior::State::properties() {
 		LIMEN_PROPERTY( armor, "health.armor", "armour: takes 80% of a hurt, point for point, while it lasts" ).min( 0 ),
 		LIMEN_PROPERTY( armorMax, "health.armorMax", "the most armour it holds; 0 none" ).min( 0 ),
 		LIMEN_PROPERTY( takes, "health.takes", "how much of each kind of damage it takes, by kind (bullet, blast, emp, pierce...); unlisted whole" ),
+		LIMEN_PROPERTY( blood, "health.blood", "a hit on it shows a puff and a splat of this colour; none (alpha 0) it does not bleed" ),
 		LIMEN_PROPERTY( death.animation, "health.death.animation", "a clip played once on its skin as it dies, held at its end" ),
 		LIMEN_PROPERTY( death.solid, "health.death.solid", "its body stays in the way once it is dead; not: nothing hits it and it stays where it fell" ),
 		LIMEN_PROPERTY( death.ragdoll, "health.death.ragdoll", "its model falls as a ragdoll from where it stood as it dies" ),
 		LIMEN_PROPERTY( death.corpse, "health.death.corpse", "its death played, its body is a box of its bones where they lie, a prop: pushed, carried, shot" ),
+		LIMEN_PROPERTY( death.sound, "health.death.sound", "what it sounds as it dies, on it" ),
+		LIMEN_PROPERTY( death.flash, "health.death.flash", "a flash of this colour where it is as it dies; none (alpha 0) none" ),
 	} );
 	return table;
 }

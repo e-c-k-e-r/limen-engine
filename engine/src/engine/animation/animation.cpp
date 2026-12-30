@@ -1250,9 +1250,9 @@ void limen::animator::rigRagdoll( limen::Object& root, const pod::Node& node, bo
 		// a joint no vertex follows, a structural bone, collides with nothing
 		if ( !shape.skinned ) limen::physics::setColliderCategory( body, pod::Collider::CATEGORY_NONE );
 		else {
-			// limbs collide with the world and other ragdolls; with each other per the groups below
+			// limbs collide with the world and other ragdolls, debris with nothing else; with each other per the groups below
 			limen::physics::setColliderCategory( body, pod::Collider::CATEGORY_RAGDOLL );
-			limen::physics::setColliderMask( body, pod::Collider::MASK_RAGDOLL );
+			limen::physics::setColliderMask( body, described.debris ? (uint32_t) pod::Collider::MASK_DEBRIS : (uint32_t) pod::Collider::MASK_RAGDOLL );
 		}
 		if ( hull ) limen::physics::initialize( body, *hull, true );
 		else if ( worldHalf < 0.005f ) limen::physics::initialize( body, pod::Sphere{ radius } );
@@ -1322,7 +1322,7 @@ void limen::animator::rigRagdoll( limen::Object& root, const pod::Node& node, bo
 		for ( size_t i = 0; i < skin.joints.size(); ++i ) {
 			if ( !bodies[i] ) continue;
 			if ( grouped ) limen::physics::setColliderGroup( *bodies[i], groups, (uint32_t) index[i], ignores[i] );
-			else limen::physics::setColliderMask( *bodies[i], pod::Collider::MASK_DYNAMIC & ~pod::Collider::CATEGORY_RAGDOLL );
+			else limen::physics::setColliderMask( *bodies[i], ( described.debris ? (uint32_t) pod::Collider::MASK_DEBRIS : (uint32_t) pod::Collider::MASK_DYNAMIC ) & ~(uint32_t) pod::Collider::CATEGORY_RAGDOLL );
 		}
 	}
 

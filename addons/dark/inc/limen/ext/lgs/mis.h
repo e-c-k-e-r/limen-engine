@@ -35,6 +35,7 @@ namespace ext {
 			limen::stl::vector<Scene> scenes;
 			limen::stl::vector<limen::stl::string> hatchesToo; // what it lets out along with what it hatches (a goo egg's cloud), descriptions
 			int32_t eax = -1; // ROOM_EAX reverb; nothing reads it yet
+			pod::Vector4f blood = { 0, 0, 0, 0 }; // what a hit on it shows, by its creature's kind (red, an arachnid's green); none a droid's
 			limen::stl::string name; // empty: the archetype's
 			limen::stl::string archetype = "Unknown";
 			limen::stl::string tags; // class tags

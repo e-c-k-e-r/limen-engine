@@ -158,6 +158,9 @@ namespace pod {
 			limen::stl::unordered_map<limen::stl::string, pod::Vector3f> pose;
 			limen::stl::string selfCollide; // all, none, pairs; empty: pairs when `collide` lists some, else none
 			limen::stl::vector<std::pair<limen::stl::string, limen::stl::string>> collide;
+			// its limbs meet the world and ragdolls alone (Source's death ragdolls, client-side debris): no one walks into them, nothing that moves
+			// pushes them; a shot still meets them
+			bool debris = false;
 		};
 	}
 }

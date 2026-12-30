@@ -114,6 +114,25 @@ namespace {
 	}
 	// where a shot leaves from in the world: before the eye, a little to the right and down (a gun held)
 	pod::Vector3f muzzleOf( const pod::Transform<>& eye ) { const auto axes = limen::transform::axes( eye ); return eye.position + axes.forward * 0.8f + axes.right * 0.15f - axes.up * 0.1f; }
+	// a hit's blood: a puff of it there, growing as it goes, and a splat of it darkening what is still behind where it was struck
+	void bleed( const limen::HealthBehavior::State& health, const pod::Vector3f& at, const pod::Vector3f& way, const pod::PhysicsBody* skip ) {
+		limen::effect::Sprite puff;
+		puff.image = "effect://disk"; puff.at = at - way * 0.05f; puff.size = 0.12f; puff.grow = 0.35f; puff.seconds = 0.35f;
+		puff.color = health.blood; puff.roll = ::uniform() * 6.28318530718f;
+		limen::effect::add( puff );
+		pod::Ray ray; ray.origin = at; ray.direction = limen::vector::normalize( way + pod::Vector3f{ 0, -0.25f, 0 } );
+		// (past what bleeds and what moves: the wall, the floor)
+		const auto still = []( const pod::PhysicsBody& b ) { return b.inverseMass == 0.0f && !b.activity.kinematic && !( b.object && b.object->hasComponent<limen::HealthBehavior::State>() ); };
+		const auto behind = limen::physics::rayCast( ray, limen::physics::getWorld(), skip, 2.0f, pod::Collider::MASK_SHOT, +still );
+		if ( !behind.hit || !behind.body ) return;
+		pod::Vector3f normal = behind.contact.normal;
+		if ( limen::vector::dot( normal, ray.direction ) > 0.0f ) normal = -normal;
+		limen::effect::Sprite splat;
+		splat.image = "effect://disk"; splat.at = behind.contact.point; splat.normal = normal; splat.size = 0.3f + 0.3f * ::uniform();
+		splat.color = { health.blood.x * 0.6f, health.blood.y * 0.6f, health.blood.z * 0.6f, 1.0f }; splat.roll = ::uniform() * 6.28318530718f;
+		splat.seconds = 600.0f; splat.blend = limen::renderer::WorldSprite::MODULATE;
+		limen::effect::add( splat );
+	}
 	// a ray from the eye: what it hits is hurt and pushed, a bullet's impact heard there, its mark left on what does not move, its streak from the muzzle;
 	// false it hit nothing
 	bool strike( limen::Object& self, limen::Object& holder, const pod::Vector3f& from, const pod::Vector3f& way, const Fire& fire, float damage, uint32_t hurts, bool streaked = false, const pod::Vector3f& muzzle = {} ) {
@@ -139,19 +158,24 @@ namespace {
 		auto* body = const_cast<pod::PhysicsBody*>( query.body );
 		const float push = fire.kind == Kind::MELEE ? limen::damage::push( fire.damage ) : fire.impulse;
 		if ( body->inverseMass > 0.0f && push > 0.0f ) limen::physics::applyImpulseAtPoint( *body, direction * push, point );
+		const auto* health = body->object && body->object->hasComponent<limen::HealthBehavior::State>() ? &body->object->getComponent<limen::HealthBehavior::State>() : nullptr;
+		const bool alive = health && !health->run.dead; // (as it was struck: a blow that kills it is still a blow on flesh)
 		if ( body->object ) {
 			limen::damage::apply( *body->object, damage, hurts, self.uid(), holder.uid() );
 			body->object->wake();
 		}
 		const int32_t material = limen::graph::materialAt( *body, query.contact.featureA );
 		if ( fire.kind == Kind::MELEE ) {
-			const bool alive = body->object && body->object->hasComponent<limen::HealthBehavior::State>() && !body->object->getComponent<limen::HealthBehavior::State>().run.dead;
 			const auto& sound = !alive && !fire.hitWorld.empty() ? fire.hitWorld : fire.hit;
-			if ( !sound.empty() ) limen::sound::playAt( point, sound );
+			// (its `tags:` found from the weapon's graph, else what it struck's: a Dark wrench's on a hybrid)
+			if ( !sound.empty() ) limen::sound::playAt( point, sound, {}, &self, body->object );
 		}
 		else limen::sound::playAt( point, limen::sound::waveOf( material, "bulletimpact" ) );
-		// its mark, on what does not move (what moves would leave it behind)
-		if ( !fire.decals.empty() && body->inverseMass == 0.0f ) {
+		// what bleeds: a puff of its blood where it is struck, a splat of it on what is still behind it, within a couple of metres (Source's
+		// SpawnBlood and TraceBleed)
+		if ( health && health->blood.w > 0.0f ) ::bleed( *health, point, direction, ::bodyOf( holder ) );
+		// its mark, on what does not move (what moves would leave it behind, a character carried by its motion too)
+		if ( !fire.decals.empty() && body->inverseMass == 0.0f && !body->activity.kinematic && !health ) {
 			auto found = fire.decals.find( limen::sound::surfaceOf( material ) );
 			if ( found == fire.decals.end() || found->second.empty() ) found = fire.decals.find( "default" );
 			if ( found != fire.decals.end() && !found->second.empty() ) {

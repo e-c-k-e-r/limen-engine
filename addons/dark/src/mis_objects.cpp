@@ -333,6 +333,13 @@ namespace impl {
 					}
 				}
 
+				// what its hits show by its kind (shkcret.h): flesh red, an arachnid's green, a droid's or SHODAN's none
+				if ( hasSaved ) {
+					static const pod::Vector4f RED = { 0.45f, 0.02f, 0.02f, 1.0f }, GREEN = { 0.35f, 0.45f, 0.05f, 1.0f }, NONE = { 0, 0, 0, 0 };
+					static const pod::Vector4f KINDS[] = { RED, NONE, NONE, RED, NONE, RED, GREEN, RED, GREEN, NONE };
+					const int32_t kind = ctx.creatures.at( objectID ).type;
+					object.blood = 0 <= kind && kind < 10 ? KINDS[kind] : NONE;
+				}
 				// a living creature stands on its feet where the mission saved it, upright (impl::creatureBody)
 				pod::Vector3f bottom, top;
 				float radius = 0.0f;

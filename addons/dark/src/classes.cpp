@@ -342,6 +342,7 @@ bool ext::lgs::describeClass( limen::description::Builder& builder, const DarkOb
 	if ( dark.vitals && !::isSet( builder, "health.health" ) ) {
 		builder.behavior( "HealthBehavior" );
 		builder.set( "health.health", dark.vitals->health );
+		if ( dark.blood.w > 0.0f ) builder.set( "health.blood", dark.blood );
 		if ( !dark.vitals->takes.empty() ) builder.set( "health.takes", dark.vitals->takes );
 		// a creature's death: its motion, in no one's way as it falls, then a corpse where it lies (pushed, carried, shot, searched)
 		if ( !dark.vitals->death.empty() ) builder.set( "health.death.animation", dark.vitals->death ).set( "health.death.solid", false ).set( "health.death.corpse", true );

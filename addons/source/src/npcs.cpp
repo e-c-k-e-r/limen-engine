@@ -240,6 +240,14 @@ namespace {
 		if ( fights ) b.behavior( "AttackBehavior" ).behavior( "SearchBehavior" );
 		b.behavior( "PatrolBehavior" ).behavior( "HealthBehavior" ).behavior( "PerformBehavior" ); // (Perform: what scripts give it)
 		b.set( "health.health", (float) keys.number( "health", health ) ).set( "health.death.ragdoll", true ).set( "health.death.solid", false );
+		// (its ragdoll Source's client-side one: it meets the world alone, walked through, never shoved by an NPC or what is dropped on it)
+		b.set( "graph.ragdoll.debris", true );
+		// its blood (Source's BLOOD_COLOR_RED, an antlion's, a headcrab's and a zombie's BLOOD_COLOR_YELLOW)
+		{
+			const auto cls = keys.text( "classname" );
+			const bool yellow = cls.starts_with( "npc_antlion" ) || cls.find( "headcrab" ) != limen::stl::string::npos || cls.find( "zombie" ) != limen::stl::string::npos;
+			b.set( "health.blood", yellow ? pod::Vector4f{ 0.55f, 0.45f, 0.05f, 1.0f } : pod::Vector4f{ 0.45f, 0.02f, 0.02f, 1.0f } );
+		}
 		if ( !faction.empty() ) b.set( "actor.faction", faction );
 		b.set( "actor.class", keys.text( "classname" ) );
 		// a metrocop leaves the player be while the player is no criminal yet (gordon_precriminal on: npc_metropolice.cpp's IRelationType), unless
