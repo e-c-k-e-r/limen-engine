@@ -163,7 +163,9 @@ size_t limen::graph::useImages( limen::graph::Resources& resources ) {
 			const int32_t id = material.*slot.index;
 			if ( id < 0 || (size_t) id >= resources.textures.keys.size() ) continue;
 			const int32_t place = resources.textures.map[resources.textures.keys[id]].index;
-			if ( place >= 0 && (size_t) place < flat.size() ) uses[place] |= slot.usage == Usage::COLOR ? 1 : 2;
+			// (a detail at st is drawn as a texture of its own where no shader lays it: an eye's iris, GL's and the PVR's second texture)
+			const bool drawn = slot.usage == Usage::COLOR || ( slot.index == &pod::Material::indexDetail && ( material.flags & pod::Material::Flags::DETAIL_AT_ST ) );
+			if ( place >= 0 && (size_t) place < flat.size() ) uses[place] |= drawn ? 1 : 2;
 		}
 	}
 	size_t remade = 0;

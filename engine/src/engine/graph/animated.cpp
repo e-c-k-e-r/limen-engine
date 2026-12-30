@@ -5,6 +5,7 @@
 
 #include <cmath>
 #include <cstring>
+#include <unordered_set>
 
 const limen::property::Table& limen::graph::TextureAnimation::properties() {
 	using Self = limen::graph::TextureAnimation;
@@ -33,7 +34,28 @@ const limen::property::Table& limen::graph::ImageFeeds::properties() {
 	} );
 	return table;
 }
+const limen::property::Table& limen::graph::MaterialAnimation::properties() {
+	using Self = limen::graph::MaterialAnimation;
+	static const auto table = limen::property::table<Self>( "material animation", {
+		LIMEN_PROPERTY( material, "material", "the material's key" ),
+		LIMEN_PROPERTY( channel, "channel", "its colour's channel: 0 to 2 red, green, blue, 3 alpha, -1 all three of its colour" ),
+		LIMEN_PROPERTY( min, "min", "the least it swings to" ),
+		LIMEN_PROPERTY( max, "max", "the most it swings to" ),
+		LIMEN_PROPERTY( period, "period", "seconds a swing there and back" ).min( 0 ),
+		LIMEN_PROPERTY( offset, "offset", "seconds it starts at" ),
+		LIMEN_PROPERTY( scale, "scale", "times what else multiplies it" ),
+	} );
+	return table;
+}
+const limen::property::Table& limen::graph::MaterialAnimations::properties() {
+	using Self = limen::graph::MaterialAnimations;
+	static const auto table = limen::property::table<Self>( "material animations", {
+		LIMEN_PROPERTY( list, "materials.animated", "materials whose colour swings (Source's Sine proxy)" ),
+	} );
+	return table;
+}
 namespace {
+	static limen::init::Registration materialAnimationProperties( []{ limen::property::bind( { &limen::graph::MaterialAnimations::properties(), []( limen::Entity& ) -> void* { return nullptr; } } ); } );
 	// paths only: read from the graph's layers as it is built and enters
 	static limen::init::Registration animationProperties( []{ limen::property::bind( { &limen::graph::TextureAnimations::properties(), []( limen::Entity& ) -> void* { return nullptr; } } ); } );
 	static limen::init::Registration feedProperties( []{ limen::property::bind( { &limen::graph::ImageFeeds::properties(), []( limen::Entity& ) -> void* { return nullptr; } } ); } );
@@ -115,4 +137,43 @@ void limen::graph::holdFrame( TextureAnimations& animations, const limen::stl::s
 size_t limen::graph::framesOf( const TextureAnimations& animations, const limen::stl::string& texture ) {
 	auto found = animations.played.find( texture );
 	return found != animations.played.end() ? found->second.animation.frames.size() : 0;
+}
+
+// Source's Sine: ( max - min ) ( sin( 2 pi ( t - offset ) / period ) / 2 + 1/2 ) + min
+float limen::graph::swingAt( const MaterialAnimation& animation, double time ) {
+	if ( !( animation.period > 0.0f ) ) return ( animation.min + animation.max ) * 0.5f * animation.scale;
+	const double phase = std::sin( 6.283185307179586 * ( time - animation.offset ) / animation.period );
+	return (float) ( ( animation.max - animation.min ) * ( phase * 0.5 + 0.5 ) + animation.min ) * animation.scale;
+}
+void limen::graph::addAnimations( MaterialAnimations& to, const MaterialAnimations& from ) {
+	limen::stl::unordered_set<limen::stl::string> seen;
+	for ( const auto& animation : from.list ) {
+		if ( animation.material.empty() ) continue;
+		// (another graph's of the material's is playing: that one; this one's swings for a material all of them)
+		if ( to.played.count( animation.material ) && !seen.count( animation.material ) ) continue;
+		seen.insert( animation.material );
+		to.played[animation.material].emplace_back( animation );
+	}
+}
+bool limen::graph::animateMaterials( MaterialAnimations& animations, limen::graph::Resources& resources, double time ) {
+	bool changed = false;
+	for ( auto it = animations.played.begin(); it != animations.played.end(); ) {
+		auto material = resources.materials.map.find( it->first );
+		if ( material == resources.materials.map.end() ) { it = animations.played.erase( it ); continue; } // given back
+		auto& colour = material->second.colorBase;
+		auto next = colour; // (its swings in order, a later one's over an earlier's)
+		for ( const auto& animation : it->second ) {
+			const float value = limen::graph::swingAt( animation, time );
+			for ( int32_t c = animation.channel < 0 ? 0 : animation.channel; c <= ( animation.channel < 0 ? 2 : animation.channel ) && c < 4; ++c ) next[c] = value;
+		}
+		if ( next != colour ) { colour = next; changed = true; }
+		++it;
+	}
+	return changed;
+}
+void limen::graph::sendMaterials( limen::graph::Drawn& drawn, limen::graph::Resources& resources ) {
+	static thread_local limen::stl::vector<pod::Material> materials;
+	materials.clear();
+	for ( auto& key : resources.materials.keys ) materials.emplace_back( resources.materials.map[key] );
+	limen::renderer::setMaterials( drawn.scene, materials );
 }

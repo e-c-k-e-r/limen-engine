@@ -562,6 +562,11 @@ void ext::opengl::Graphic::record( CommandBuffer& commandBuffer, const GraphicDe
 					auto texture2DID = textures[textureID].index;
 					if ( 0 <= texture2DID && texture2DID < this->material.textures.size() ) drawCommandInfo.textures.primary = this->material.textures.at(texture2DID).descriptor;
 				}
+				// an iris over its eyeball, at its st (DETAIL_AT_ST: Source's eyes), where no lightmap is
+				if ( lightmapID < 0 && ( material.flags & pod::Material::Flags::DETAIL_AT_ST ) && material.modeDetail == pod::Material::DetailMode::OVER && 0 <= material.indexDetail ) {
+					const auto detailID = textures[material.indexDetail].index;
+					if ( 0 <= detailID && (size_t) detailID < this->material.textures.size() ) { drawCommandInfo.textures.secondary = this->material.textures.at( detailID ).descriptor; drawCommandInfo.textures.over = true; }
+				}
 				if ( 0 <= lightmapID ) {
 					auto textureID = lightmapID;
 					auto texture2DID = textures[lightmapID].index;

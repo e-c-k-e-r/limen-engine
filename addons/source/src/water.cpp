@@ -7,7 +7,7 @@ bool ext::valve::isWater( const limen::stl::string& shader, int compileWater, bo
 	return shader == "water" || compileWater != 0 || hasAboveWater;
 }
 
-bool ext::valve::colorOf( const limen::stl::string& value, float out[3] ) {
+bool ext::valve::colorOf( const limen::stl::string& value, float out[3], float most ) {
 	const bool bytes = value.find( '{' ) != limen::stl::string::npos; // {25 25 15}: of 255
 	int count = 0;
 	const char* at = value.c_str();
@@ -16,7 +16,7 @@ bool ext::valve::colorOf( const limen::stl::string& value, float out[3] ) {
 			char* end = NULL;
 			const float v = std::strtof( at, &end );
 			if ( end == at ) { ++at; continue; }
-			out[count++] = std::clamp( v / ( bytes ? 255.0f : 1.0f ), 0.0f, 1.0f );
+			out[count++] = std::clamp( v / ( bytes ? 255.0f : 1.0f ), 0.0f, most );
 			at = end;
 		} else ++at;
 	}

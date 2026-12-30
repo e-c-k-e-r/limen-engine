@@ -248,6 +248,7 @@ namespace {
 		#endif
 			const bool stale = drawn.stale;
 			if ( limen::graph::animateTextures( scene.getComponent<limen::graph::TextureAnimations>(), resources, limen::time::simulation::current ) && !stale ) limen::graph::sendTextures( drawn, resources );
+			if ( limen::graph::animateMaterials( scene.getComponent<limen::graph::MaterialAnimations>(), resources, limen::time::simulation::current ) && !stale ) limen::graph::sendMaterials( drawn, resources );
 			if ( stale ) {
 				LIMEN_PROFILE_ZONE("graph tick: draws");
 				drawn.stale = false;

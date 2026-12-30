@@ -389,6 +389,7 @@ namespace limen {
 			bool sky = false; // a map's sky geometry: drawn behind everything
 			float view = 0.0f; // a view model's field of view, radians up and down: drawn from the eye over everything, with its own; 0 none
 			bool forward = false; // blended: the forward pass
+			bool depthWrite = true; // false: it leaves the depth as it was (one whose surfaces drawn are all added light: Source's additive ones)
 			bool skinned = false;
 			bool instanced = false;
 			bool baking = false; // drawn into baked lightmaps too

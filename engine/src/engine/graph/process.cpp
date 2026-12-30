@@ -643,6 +643,12 @@ void graphdetail::enterScene( limen::Object& root ) {
 		limen::description::load( limen::graph::layersOf( root ), limen::graph::TextureAnimations::properties(), &read );
 		if ( !read.list.empty() ) limen::graph::addAnimations( limen::graph::ofHolder<limen::graph::TextureAnimations>( root ), read );
 	}
+	// its materials whose colour swings, played with the scene's
+	{
+		limen::graph::MaterialAnimations read;
+		limen::description::load( limen::graph::layersOf( root ), limen::graph::MaterialAnimations::properties(), &read );
+		if ( !read.list.empty() ) limen::graph::addAnimations( limen::graph::ofHolder<limen::graph::MaterialAnimations>( root ), read );
+	}
 	// its images that show a feed
 	{
 		limen::graph::ImageFeeds read;

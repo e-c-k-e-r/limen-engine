@@ -462,8 +462,16 @@ void populateSurfaceMaterial() {
 	if ( blend > 0.0 && validTextureIndex( material.indexBlendAlbedo ) ) surface.material.albedo = lerp( surface.material.albedo, material.colorBase * sampleTexture( material.indexBlendAlbedo ), blend );
 	// its detail over it (Source's TextureCombine): times twice it, added, over it by its alpha, toward it, or times it (UnlitTwoTexture's), as much as its factor
 	if ( validTextureIndex( material.indexDetail ) ) {
-		const float4 detail = sampleTextureScaled( material.indexDetail, material.factorDetailScale );
-		const float f = material.factorDetail;
+		float4 detail;
+		float f = material.factorDetail;
+		if ( ( material.flags & MATERIAL_DETAIL_AT_ST ) != 0 ) {
+		#if QUERY_MIPMAP
+			detail = sampleTexture( material.indexDetail, surface.st.xy );
+		#else
+			detail = sampleTexture( material.indexDetail, surface.st.xy, surface.dStDx, surface.dStDy );
+		#endif
+			if ( any( surface.st.xy < 0.0 ) || any( surface.st.xy > 1.0 ) ) f = 0.0;
+		} else detail = sampleTextureScaled( material.indexDetail, material.factorDetailScale );
 		if ( material.modeDetail == 1 ) surface.material.albedo.rgb += detail.rgb * f;
 		else if ( material.modeDetail == 2 ) surface.material.albedo.rgb = lerp( surface.material.albedo.rgb, detail.rgb, saturate( detail.a * f ) );
 		else if ( material.modeDetail == 3 ) surface.material.albedo.rgb = lerp( surface.material.albedo.rgb, detail.rgb, saturate( f ) );
@@ -919,8 +927,18 @@ void populateSurface( InstanceAddresses instanceAddresses, uint3 indices ) {
 			surface.dUvDx = float2(fallback, 0.0);
 			surface.dUvDy = float2(0.0, fallback);
 		}
+		// its st's, through its triangle's uv to st (what a detail at st is read with: an eye's iris)
+		{
+			const float2 dSt1 = points[1].st - points[0].st, dSt2 = points[2].st - points[0].st;
+			const float d = dUv1.x * dUv2.y - dUv1.y * dUv2.x;
+			const float inv = abs( d ) > 1.0e-12 ? 1.0 / d : 0.0;
+			const float2 ax = float2( surface.dUvDx.x * dUv2.y - surface.dUvDx.y * dUv2.x, dUv1.x * surface.dUvDx.y - dUv1.y * surface.dUvDx.x ) * inv;
+			const float2 ay = float2( surface.dUvDy.x * dUv2.y - surface.dUvDy.y * dUv2.x, dUv1.x * surface.dUvDy.y - dUv1.y * surface.dUvDy.x ) * inv;
+			surface.dStDx = dSt1 * ax.x + dSt2 * ax.y;
+			surface.dStDy = dSt1 * ay.x + dSt2 * ay.y;
+		}
 	}
-	
+
 	populateSurfaceMaterial();
 }
 void populateSurface( uint instanceID, uint primitiveID ) {

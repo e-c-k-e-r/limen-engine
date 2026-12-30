@@ -123,6 +123,7 @@ struct Material {
 };
 static const int MATERIAL_UNLIT = 1;
 static const int MATERIAL_TINTED_REFLECTION = 4;
+static const int MATERIAL_DETAIL_AT_ST = 8; // its detail at its st as they are, none outside [0, 1] (Source's eyes' iris)
 
 struct Texture {
 	int index;

@@ -741,7 +741,12 @@ void ext::opengl::CommandBuffer::drawIndexed( const ext::opengl::CommandBuffer::
 			::shadowState.boundTexture1 = drawInfo.textures.secondary.image;
 		}
 
-		GL_ERROR_CHECK(glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE));
+		GL_ERROR_CHECK(glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, drawInfo.textures.over ? GL_DECAL : GL_MODULATE));
+		// (one laid over: none of it past its edges, an iris on its eyeball's sides)
+		if ( drawInfo.textures.over ) {
+			GL_ERROR_CHECK(glTexParameteri(drawInfo.textures.secondary.viewType, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE));
+			GL_ERROR_CHECK(glTexParameteri(drawInfo.textures.secondary.viewType, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE));
+		}
 		GL_ERROR_CHECK(glTexCoordPointer(2, stType, stStride, stPtr));
 	} else {
 		if ( ::shadowState.tex1Enabled ) {

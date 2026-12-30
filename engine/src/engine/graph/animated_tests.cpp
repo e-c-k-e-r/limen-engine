@@ -80,3 +80,30 @@ TEST(Animated_ATexturesAnimationIsReadFromItsGraphsDescription, {
 	EXPECT_EQ( animation.mode, (uint8_t) limen::graph::TextureAnimation::BOUNCE );
 	EXPECT_NEAR( animation.scroll.x, 0.5f, 1.0e-6f );
 })
+
+// a material's colour swung as Source's Sine swings it: a channel from its middle (a quarter period up to its most, three quarters down to its least),
+// times its scale; all three of a colour's by -1; one given back stops; read from its graph's `materials.animated`
+TEST(Animated_AMaterialsColourSwingsAsASineAndIsReadFromItsDescription, {
+	ext::json::Value keys;
+	ext::json::decode( keys, limen::stl::string( R"({ "materials": { "animated": [ { "material": "monitor", "channel": 1, "min": 0.3, "max": 0.4, "period": 1, "scale": 2.5 }, { "material": "monitor", "channel": -1, "min": 0, "max": 1, "period": 4 } ] } })" ) );
+	const auto described = limen::description::fromKeys( keys );
+	limen::graph::MaterialAnimations read, played;
+	limen::description::load( { described.get() }, limen::graph::MaterialAnimations::properties(), &read );
+	EXPECT_EQ( read.list.size(), (size_t) 2 );
+	if ( read.list.size() != 2 ) return;
+	const auto& g = read.list[0];
+	EXPECT_NEAR( limen::graph::swingAt( g, 0.0 ), 0.35f * 2.5f, 1.0e-5f );
+	EXPECT_NEAR( limen::graph::swingAt( g, 0.25 ), 0.4f * 2.5f, 1.0e-5f );
+	EXPECT_NEAR( limen::graph::swingAt( g, 0.75 ), 0.3f * 2.5f, 1.0e-5f );
+	limen::graph::addAnimations( played, read );
+	limen::graph::Resources resources;
+	resources.materials["monitor"].colorBase = { 0, 0, 0, 1 };
+	EXPECT_TRUE( limen::graph::animateMaterials( played, resources, 1.0 ) ); // (a quarter of the 4 s swing: all three at 1, then green swung)
+	const auto colour = resources.materials["monitor"].colorBase;
+	EXPECT_NEAR( colour[0], 1.0f, 1.0e-5f ); EXPECT_NEAR( colour[2], 1.0f, 1.0e-5f );
+	EXPECT_NEAR( colour[1], 1.0f, 1.0e-5f ); // (the later swing over the earlier: as listed)
+	EXPECT_FALSE( limen::graph::animateMaterials( played, resources, 1.0 ) ); // (as it was)
+	resources.materials.erase( "monitor" );
+	EXPECT_FALSE( limen::graph::animateMaterials( played, resources, 2.0 ) );
+	EXPECT_TRUE( played.played.empty() );
+})

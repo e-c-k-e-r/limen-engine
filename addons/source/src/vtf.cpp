@@ -329,9 +329,33 @@ namespace {
 		return dxLevel == level;
 	}
 
+	// a parameter set under a condition, `<test>?$name` (`!` before it: unless it holds): what Source's CMaterial::ShouldSkipVar tests, as this
+	// engine draws (high dynamic range, sRGB-correct blending: `hdr` and `srgb` hold, `ldr` and `360` not); `name` its name without it
+	bool conditionHolds( const limen::stl::string& key, limen::stl::string& name ) {
+		const size_t question = key.find( '?' );
+		if ( question == limen::stl::string::npos || question == 0 ) return false;
+		limen::stl::string test = key.substr( 0, question );
+		const bool unless = test[0] == '!';
+		if ( unless ) test = test.substr( 1 );
+		name = key.substr( question + 1 );
+		return ( test == "hdr" || test == "srgb" ) != unless;
+	}
 	void flattenVmt( ext::valve::Vmt& dict, const ext::valve::KeyValues& shader, size_t depth ) {
+		// (a condition's that holds over its unconditional one, wherever either is: Source's ParseMaterialVars)
+		limen::stl::vector<limen::stl::string> conditioned;
+		for ( auto& entry : shader.children ) {
+			limen::stl::string name;
+			if ( entry.block || !conditionHolds( lowercase( entry.key ), name ) ) continue;
+			limen::stl::string value = lowercase( entry.value );
+			std::replace( value.begin(), value.end(), '\\', '/' );
+			dict.values[name] = value;
+			conditioned.emplace_back( name );
+		}
 		for ( auto& entry : shader.children ) {
 			limen::stl::string key = lowercase( entry.key );
+			const size_t question = key.find( '?' );
+			const bool conditional = question != limen::stl::string::npos && question > 0;
+			if ( !entry.block && ( conditional || std::find( conditioned.begin(), conditioned.end(), key ) != conditioned.end() ) ) continue; // (a condition's: above)
 			if ( entry.block ) {
 				if ( key == "insert" || key == "replace" || dxBlockApplies( key ) ) flattenVmt( dict, entry, depth );
 				// proxies as `proxies/<name>/<key>`, a name's second `proxies/<name>2/<key>`...

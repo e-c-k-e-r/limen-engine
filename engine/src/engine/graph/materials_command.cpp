@@ -97,7 +97,11 @@ namespace {
 			if ( 0 <= material.indexMask ) out << ", mask " << mask;
 			if ( 0 <= material.indexBlendAlbedo ) out << ", blend " << blendAlbedo;
 			if ( 0 <= material.indexBlendNormal ) out << ", blend normal " << blendNormal;
-			if ( 0 <= material.indexDetail ) out << ", detail " << detail << " x" << material.factorDetailScale << " by " << material.factorDetail;
+			if ( 0 <= material.indexDetail ) {
+				out << ", detail " << detail;
+				if ( material.flags & pod::Material::Flags::DETAIL_AT_ST ) out << " at st"; else out << " x" << material.factorDetailScale;
+				out << " by " << material.factorDetail << " mode " << material.modeDetail;
+			}
 			out << ( empty ? "  [no albedo: it draws as its colour]" : "" ) << ( problem ? "  [PROBLEM]" : "" );
 			if ( !filter.empty() ) out << "\n    colour " << material.colorBase[0] << " " << material.colorBase[1] << " " << material.colorBase[2] << " " << material.colorBase[3] << ", metallic " << material.factorMetallic << ", roughness " << material.factorRoughness << ", occlusion " << material.factorOcclusion << ", alpha mode " << (int) material.modeAlpha << ( ( material.flags & pod::Material::Flags::UNLIT ) ? " unlit" : "" ) << " cutoff " << material.factorAlphaCutoff << ", cull " << (int) material.modeCull << ", emissive colour " << material.colorEmissive[0] << " " << material.colorEmissive[1] << " " << material.colorEmissive[2] << ", transmission " << material.factorTransmission << ", cubemap " << material.indexCubemap << ", mr " << material.indexMetallicRoughness
 				<< ( ( material.flags & pod::Material::Flags::TINTED_REFLECTION ) ? FMT_FORMAT( ", reflects its cube map at {:.3g} {:.3g} {:.3g} contrast {:.3g}", material.colorReflection[0], material.colorReflection[1], material.colorReflection[2], material.colorReflection[3] ) : limen::stl::string() )

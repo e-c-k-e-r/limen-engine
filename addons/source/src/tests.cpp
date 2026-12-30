@@ -205,6 +205,45 @@ TEST(Mdl_TheVerticesAreBoneRelativeAndNearTheirBones, {
 	EXPECT_TRUE( distant == 0 );
 })
 
+// an eye's iris (the eyes shader's $iris) is projected over its eyeball, facing ahead, in its second coordinates: its middle (0.5, 0.5) on the
+// eyeball's front, the eyeball no more than a few irises wide; its material lays the iris there over the eyeball
+TEST(Mdl_AnEyesIrisIsProjectedOverItsEyeballInItsSecondCoordinates, {
+	if ( !available() ) return;
+	Model model;
+	auto& import = model.import;
+	size_t eyes = 0;
+	pod::Vector2f lo = { FLT_MAX, FLT_MAX }, hi = { -FLT_MAX, -FLT_MAX };
+	pod::Vector3f front = {};
+	float frontS = 0.0f;
+	for ( const auto& name : import.model->meshes ) {
+		const auto& mesh = model.resources().meshes[name];
+		for ( const auto& view : mesh.buffer_views ) {
+			if ( !view.has( "st" ) || !view["st"].valid() ) continue;
+			for ( auto i = 0; i < view.vertex.count; ++i ) {
+				const auto st = limen::mesh::fetchVertexAttribute<pod::Vector2f>( view, view["st"], i );
+				if ( st.x == 0.0f && st.y == 0.0f ) continue;
+				++eyes;
+				lo = limen::vector::min( lo, st ); hi = limen::vector::max( hi, st );
+				// (the eyes' frontmost vertex, its iris's middle: HL2's humans rest facing Source's -y, the engine's +x)
+				const auto p = limen::mesh::fetchVertex( view, view["position"], i );
+				if ( eyes == 1 || p.x > front.x ) { front = p; frontS = std::abs( st.x - 0.5f ) + std::abs( st.y - 0.5f ); }
+			}
+		}
+	}
+	EXPECT_TRUE( eyes > 20 );
+	EXPECT_TRUE( lo.x < 0.5f && 0.5f < hi.x && lo.y < 0.5f && 0.5f < hi.y );
+	EXPECT_TRUE( lo.x > -1.0f && hi.x < 2.0f && lo.y > -1.0f && hi.y < 2.0f );
+	EXPECT_TRUE( frontS < 0.3f );
+
+	impl::addMaterial( import, "models/humans/male/eyeball_l" );
+	impl::Vmts vmts;
+	impl::loadMaterialImages( import, model.resources(), vmts );
+	const auto& eye = model.resources().materials["models/humans/male/eyeball_l"];
+	EXPECT_TRUE( eye.indexDetail >= 0 );
+	EXPECT_TRUE( ( eye.flags & pod::Material::Flags::DETAIL_AT_ST ) != 0 );
+	EXPECT_TRUE( eye.modeDetail == pod::Material::DetailMode::OVER );
+})
+
 // a model read in a skin of its own keeps its collision model, paired with its mesh by the mesh's name
 TEST(Mdl_AModelInAnotherSkinHasItsCollisionModel, {
 	const limen::stl::string barrel = "valve://models/props_c17/oildrum001.mdl";
@@ -544,6 +583,43 @@ TEST(KeyValues_ASteamLibraryFoldersFileHasItsPathsInItsNumberedBlocks, {
 		EXPECT_TRUE( folders->children[1].get( "path" ) == "D:\\Games\\SteamLibrary" );
 		EXPECT_TRUE( folders->children[0].find( "apps" )->block );
 	}
+})
+
+// a parameter under a condition (`srgb?`, `hdr?` hold here; `ldr?`, `360?` not; `!` turns it) is its parameter where it holds, over its own
+// unconditional one wherever that is; else left out (Source's CMaterial::ShouldSkipVar)
+TEST(Vmt_AConditionedParameterIsItsParameterWhereItsConditionHolds, {
+	ext::valve::Vmt vmt;
+	EXPECT_TRUE( ext::valve::parseVmt( vmt, R"vmt(
+"UnlitTwoTexture"
+{
+	"srgb?$color2" "[2.5 2.5 2.5]"
+	"$color2" "[1 1 1]"
+	"ldr?$alpha" "0.5"
+	"!ldr?$selfillum" "1"
+	"!hdr?$nocull" "1"
+}
+)vmt" ) );
+	EXPECT_TRUE( vmt.text( "$color2" ) == "[2.5 2.5 2.5]" );
+	EXPECT_FALSE( vmt.has( "$alpha" ) );
+	EXPECT_EQ( vmt.number( "$selfillum" ), 1.0f );
+	EXPECT_FALSE( vmt.has( "$nocull" ) );
+	EXPECT_FALSE( vmt.has( "srgb?$color2" ) );
+})
+
+// a material's Sine proxies on its tint leave it at their middle (Source's monitors' layers: dev_combinemonitor_b swings red .2-.3, green .3-.4),
+// its $color2 over 1 kept (dev_combinemonitor_3's `srgb?$color2` 2.5 times its Sine's .4-.41)
+TEST(Mdl_ATintASineSwingsIsItsMiddle, {
+	if ( !available() ) return;
+	Model model;
+	auto& import = model.import;
+	impl::addMaterial( import, "dev/dev_combinemonitor_b" );
+	impl::addMaterial( import, "dev/dev_combinemonitor_3" );
+	impl::Vmts vmts;
+	impl::loadMaterialImages( import, model.resources(), vmts );
+	const auto& b = model.resources().materials["dev/dev_combinemonitor_b"], & three = model.resources().materials["dev/dev_combinemonitor_3"];
+	EXPECT_NEAR( b.colorBase[0], 0.25f, 1.0e-4f ); EXPECT_NEAR( b.colorBase[1], 0.35f, 1.0e-4f ); EXPECT_NEAR( b.colorBase[2], 1.0f, 1.0e-4f );
+	EXPECT_NEAR( three.colorBase[0], 2.5f * 0.405f, 1.0e-3f );
+	EXPECT_TRUE( b.modeAlpha == pod::Material::AlphaMode::ADDITIVE );
 })
 
 // a VMT is a shader and a block of parameters, patches include a VMT with `insert` and `replace`

@@ -46,8 +46,30 @@ namespace impl {
 		int32_t numvertices;
 		int32_t vertexindex;
 		int32_t tangentsindex;
-		uint8_t pad[56];
+		int32_t numattachments;
+		int32_t attachmentindex;
+		int32_t numeyeballs;
+		int32_t eyeballindex;
+		uint8_t pad[40];
 	};
+
+	// an eye (a mesh of materialtype 1, its materialparam this): a sphere about `org` in its bone's space, its iris projected on it facing
+	// ahead (studiorender's R_StudioEyeballPosition)
+	struct mstudioeyeball_t {
+		int32_t sznameindex;
+		int32_t bone;
+		pod::Vector3f org;
+		float zoffset;
+		float radius;
+		pod::Vector3f up;
+		pod::Vector3f forward;
+		int32_t texture;
+		int32_t unused1;
+		float iris_scale;
+		int32_t unused2;
+		uint8_t rest[104];
+	};
+	static_assert( sizeof(mstudioeyeball_t) == 172, "mstudioeyeball_t is 172 bytes in the files" );
 
 	struct mstudiobodyparts_t {
 		int32_t sznameindex;
@@ -283,6 +305,31 @@ namespace impl {
 		pod::Vector3f kneeDir = {};
 	};
 
+	// an eye's iris over it, as coordinates of a vertex where it rests (Source's model space): the rows u, v of R_StudioEyeballPosition's projection,
+	// the eye looking ahead (its forward's opposite, as Source's when eyes don't move) turned out by its zoffset; false for a bone the file does not
+	// have
+	bool irisProjection( const uint8_t* mdl, size_t size, const impl::studiohdr_t* hdr, const impl::mstudioeyeball_t& eye, pod::Vector4f& u, pod::Vector4f& v ) {
+		if ( eye.bone < 0 || eye.bone >= hdr->numbones || eye.iris_scale <= 0.0f ) return false;
+		const size_t at = (size_t) hdr->boneindex + eye.bone * sizeof(impl::mstudiobone_t);
+		if ( at + sizeof(impl::mstudiobone_t) > size ) return false;
+		const auto& bone = *(const impl::mstudiobone_t*)( mdl + at );
+		// poseToBone: model to bone, rows of a turn and its move; its inverse carries the eye's place and up out of the bone
+		const float* m = bone.poseToBone;
+		const pod::Vector3f t = { m[3], m[7], m[11] };
+		auto out = [&]( const pod::Vector3f& p ) { return pod::Vector3f{ m[0] * p.x + m[4] * p.y + m[8] * p.z, m[1] * p.x + m[5] * p.y + m[9] * p.z, m[2] * p.x + m[6] * p.y + m[10] * p.z }; };
+		const pod::Vector3f org = out( eye.org - t );
+		pod::Vector3f up = limen::vector::normalize( out( eye.up ) );
+		pod::Vector3f forward = limen::vector::normalize( out( eye.forward ) ) * -1.0f;
+		pod::Vector3f right = limen::vector::normalize( limen::vector::cross( forward, up ) );
+		forward = limen::vector::normalize( forward + right * ( eye.zoffset * 2.0f ) );
+		right = limen::vector::normalize( limen::vector::cross( forward, up ) );
+		up = limen::vector::normalize( limen::vector::cross( right, forward ) );
+		const pod::Vector3f ru = right * -eye.iris_scale, rv = up * -eye.iris_scale;
+		u = { ru.x, ru.y, ru.z, 0.5f - limen::vector::dot( org, ru ) };
+		v = { rv.x, rv.y, rv.z, 0.5f - limen::vector::dot( org, rv ) };
+		return true;
+	}
+
 	// reads the mesh into `import`, bones too if given; `prefix` starts the mesh's name, mdlVariant ends it
 	// per body part, Source's pick: ( body / part base ) % part models; materials from skin family `skin`
 	bool restPose( const limen::stl::string& filename, const limen::stl::vector<impl::MdlBone>& model, float scale, limen::stl::vector<pod::Vector3f>& positions, limen::stl::vector<pod::Quaternion<>>& orientations );
@@ -497,6 +544,14 @@ namespace impl {
 				lodVertexStart += mdlMesh.vertexdata_lod[lod];
 				if ( m != chosen ) continue;
 
+				// an eye's: its iris projected over it, in its second coordinates (Source's eyes shader's $iris, a material's detail on them)
+				pod::Vector4f irisU = {}, irisV = {};
+				bool eye = false;
+				if ( mdlMesh.materialtype == 1 && 0 <= mdlMesh.materialparam && mdlMesh.materialparam < mdlModels[m].numeyeballs ) {
+					const size_t at = (size_t) ( (const uint8_t*) &mdlModels[m] - mdlBuffer.data() ) + mdlModels[m].eyeballindex + mdlMesh.materialparam * sizeof(impl::mstudioeyeball_t);
+					if ( at + sizeof(impl::mstudioeyeball_t) <= mdlBuffer.size() ) eye = impl::irisProjection( mdlBuffer.data(), mdlBuffer.size(), mdlHdr, *(const impl::mstudioeyeball_t*)( mdlBuffer.data() + at ), irisU, irisV );
+				}
+
 				auto& meshlet = meshlets.emplace_back();
 				limen::stl::unordered_map<uint16_t, uint32_t> vertRemap;
 
@@ -531,6 +586,10 @@ namespace impl {
 								}
 
 								vert.uv = srcVert.m_vecTexCoord;
+								if ( eye ) {
+									const auto& p = srcVert.m_vecPosition;
+									vert.st = { irisU.x * p.x + irisU.y * p.y + irisU.z * p.z + irisU.w, irisV.x * p.x + irisV.y * p.y + irisV.z * p.z + irisV.w };
+								}
 								vert.color = { 255, 255, 255, 255 };
 								vert.joints.x = srcVert.m_BoneWeights.numbones > 0 ? std::max<int8_t>(0, srcVert.m_BoneWeights.bone[0]) : 0;
 								vert.joints.y = srcVert.m_BoneWeights.numbones > 1 ? std::max<int8_t>(0, srcVert.m_BoneWeights.bone[1]) : 0;

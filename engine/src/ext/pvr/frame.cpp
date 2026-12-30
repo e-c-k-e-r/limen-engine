@@ -1911,7 +1911,9 @@ void ext::pvr::encode( State& s, const View& view, Frame& frame, const pod::Matr
 						if ( warned.emplace( ( (uint32_t) frame.punchThrough << 8 ) | reference ).second ) LIMEN_MSG_WARNING( "pvr: cut materials of cutoffs {:.3f} and {:.3f} in one frame: the PVR tests a frame's against one, the first's", frame.punchThrough / 255.0f, reference / 255.0f );
 					}
 				}
-				Pass passes[3];
+				// an iris over its eyeball at its st (DETAIL_AT_ST: Source's eyes), where it has no lightmap: a pass of its own over the first
+				const auto* iris = ( material->flags & pod::Material::Flags::DETAIL_AT_ST ) && material->modeDetail == pod::Material::DetailMode::OVER && sts.data && !lightmap ? ::textureOf( s, *scene, material->indexDetail ) : NULL;
+				Pass passes[4];
 				uint32_t count = 0;
 				{
 					HeaderDesc desc;
@@ -1939,6 +1941,19 @@ void ext::pvr::encode( State& s, const View& view, Frame& frame, const pod::Matr
 					::sample( desc, *blendAlbedo, Shading::MODULATE_ALPHA );
 					desc.texture.ignoreAlpha = true; // (as far as its vertices say, not its texels)
 					passes[count++] = { compile( desc ), List::TR, cull, false };
+				}
+				if ( iris ) {
+					HeaderDesc desc;
+					desc.list = List::TR;
+					desc.cull = cull;
+					desc.depth = Depth::GEQUAL; // (at its first pass's depth)
+					desc.depthWrite = false;
+					desc.alpha = true;
+					desc.source = Blend::SOURCE_ALPHA; desc.destination = Blend::INVERSE_SOURCE_ALPHA; // (by the iris's alpha)
+					desc.fog = fogged ? Fog::TABLE : Fog::NONE;
+					::sample( desc, *iris, Shading::MODULATE ); // (lit as its eyeball, its alpha the iris's)
+					desc.texture.clampU = desc.texture.clampV = true; // (none past its edges: no iris on the eyeball's sides)
+					passes[count++] = { compile( desc ), List::TR, cull, true };
 				}
 				if ( lightmap && albedo && uvs.data ) {
 					HeaderDesc desc;

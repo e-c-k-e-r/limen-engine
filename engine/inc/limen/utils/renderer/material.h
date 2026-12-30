@@ -68,10 +68,13 @@ namespace pod {
 		// NO_PORTAL: no portal is put on it (Source's SURF_NOPORTAL faces, Portal's black walls, and its models): limen::portal::takes
 		// TINTED_REFLECTION: its cube map's light added times `colorReflection`, whatever its roughness and the angle (Source's $envmap), not by its
 		// Fresnel
+		// DETAIL_AT_ST: its detail is read at its second coordinates (`st`) as they are, and none outside [0, 1] (Source's eyes: the iris projected
+		// over the eyeball)
 		struct Flags {
 			static constexpr int32_t UNLIT = 1;
 			static constexpr int32_t NO_PORTAL = 2;
 			static constexpr int32_t TINTED_REFLECTION = 4;
+			static constexpr int32_t DETAIL_AT_ST = 8;
 		};
 		int32_t flags = 0;
 		// its detail (Source's $detail): a texture over its albedo at `factorDetailScale` times its coordinates, as much as `factorDetail`, by `modeDetail`

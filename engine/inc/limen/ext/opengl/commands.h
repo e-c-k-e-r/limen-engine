@@ -66,6 +66,7 @@ namespace ext {
 				struct {
 					ext::opengl::Texture::Descriptor primary = {};
 					ext::opengl::Texture::Descriptor secondary = {};
+					bool over = false; // the secondary over the first by its alpha (an eye's iris at its st, clamped), not times it (a lightmap)
 				} textures;
 
 				struct {

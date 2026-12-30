@@ -18,6 +18,6 @@ namespace ext {
 		};
 		Water water( const limen::stl::string& color, const limen::stl::string& fogColor, float fogEnd, bool above );
 		// "{25 25 15}" (of 255) or "[0.1 0.1 0.06]" (of 1) as 0-1, false unless three
-		bool colorOf( const limen::stl::string& value, float out[3] );
+		bool colorOf( const limen::stl::string& value, float out[3], float most = 1.0f ); // (0 to `most`; a tint's may be over 1, as $color2's)
 	}
 }

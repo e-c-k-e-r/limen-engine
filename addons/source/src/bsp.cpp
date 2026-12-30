@@ -3028,6 +3028,7 @@ namespace impl {
 	void loadMaterialImages( limen::graph::ImportContext& import, limen::graph::Resources& resources, impl::Vmts& vmts, impl::Water* volumes ) {
 		limen::stl::vector<uint8_t> missing_pixels = { 255, 0, 255, 255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 0, 255, 255 };
 		limen::stl::vector<limen::graph::TextureAnimation> animations;
+		limen::stl::vector<limen::graph::MaterialAnimation> swings; // (materials' colours their Sine proxies swing)
 		limen::stl::unordered_map<limen::stl::string, limen::stl::string> feeds; // images that show a camera's feed, `images.feeds`
 		auto& surfaces = limen::graph::ofHolder<limen::sound::Surfaces>( import ).byMaterial;
 		static const ext::valve::Vmt none;
@@ -3069,12 +3070,42 @@ namespace impl {
 			if ( vmt.number( "$nocull" ) == 1 ) {
 				material.modeCull = pod::Material::CullMode::NONE;
 			}
-			// tint, $color or a model's $color2, and opacity, $alpha, multiply its texture
-			for ( const char* key : { "$color", "$color2" } ) {
-				float tint[3];
-				if ( ext::valve::colorOf( vmt.text( key ), tint ) ) for ( int i = 0; i < 3; ++i ) material.colorBase[i] *= tint[i];
+			// tint, $color or a model's $color2, and opacity, $alpha, multiply its texture; each as a Sine proxy swings it (materials.animated, its middle
+			// until it plays: Source's monitors' layers, a red, a green, a blue, greys, summed, flickering)
+			{
+				const pod::Vector4f before = material.colorBase;
+				struct Swung { int32_t of, channel; float min, max, period, offset; };
+				limen::stl::vector<Swung> swung;
+				float tints[2][3] = { { 1, 1, 1 }, { 1, 1, 1 } }, alpha = vmt.number( "$alpha", 1.0f );
+				for ( int k = 0; k < 2; ++k ) {
+					float read[3];
+					if ( ext::valve::colorOf( vmt.text( k == 0 ? "$color" : "$color2" ), read, 16.0f ) ) for ( int i = 0; i < 3; ++i ) tints[k][i] = read[i];
+				}
+				for ( size_t n = 1; n < 16; ++n ) {
+					const auto at = n == 1 ? limen::stl::string( "proxies/sine/" ) : FMT_FORMAT( "proxies/sine{}/", n );
+					if ( !vmt.has( at ) ) continue;
+					const float low = vmt.number( at + "sinemin", 0.0f ), high = vmt.number( at + "sinemax", 1.0f ), middle = ( low + high ) * 0.5f;
+					const float period = vmt.number( at + "sineperiod", 1.0f ), offset = vmt.number( at + "timeoffset", 0.0f );
+					const auto into = vmt.text( at + "resultvar" );
+					if ( into == "$alpha" ) { alpha = middle; swung.push_back( { 2, 3, low, high, period, offset } ); continue; }
+					for ( int k = 0; k < 2; ++k ) {
+						const limen::stl::string name = k == 0 ? "$color" : "$color2";
+						if ( into == name ) { for ( int i = 0; i < 3; ++i ) tints[k][i] = middle; swung.push_back( { k, -1, low, high, period, offset } ); }
+						else for ( int i = 0; i < 3; ++i ) if ( into == FMT_FORMAT( "{}[{}]", name, i ) ) { tints[k][i] = middle; swung.push_back( { k, i, low, high, period, offset } ); }
+					}
+				}
+				for ( int k = 0; k < 2; ++k ) for ( int i = 0; i < 3; ++i ) material.colorBase[i] *= tints[k][i];
+				material.colorBase[3] *= std::clamp( alpha, 0.0f, 1.0f );
+				// (each swing times what else multiplies its channel: the colour before, the other tint; all three of a colour's by the first's)
+				for ( const auto& w : swung ) {
+					limen::graph::MaterialAnimation swing;
+					swing.material = matName; swing.channel = w.channel;
+					swing.min = w.min; swing.max = w.max; swing.period = w.period; swing.offset = w.offset;
+					const int32_t c = w.channel < 0 ? 0 : w.channel;
+					swing.scale = c == 3 ? before[3] : before[c] * tints[w.of == 0 ? 1 : 0][c];
+					swings.emplace_back( std::move( swing ) );
+				}
 			}
-			material.colorBase[3] *= std::clamp( vmt.number( "$alpha", 1.0f ), 0.0f, 1.0f );
 			liquid = ext::valve::isWater( vmt.text( "shader" ), (int) vmt.number( "%compilewater" ), vmt.has( "$abovewater" ) );
 			if ( liquid ) {
 				const auto water = ext::valve::water( vmt.text( "$color" ), vmt.text( "$fogcolor" ), vmt.number( "$fogend", 0.0f ), vmt.number( "$abovewater", 1 ) != 0 );
@@ -3198,6 +3229,15 @@ namespace impl {
 					material.modeDetail = mode == 2 || mode == 3 ? mode : mode == 0 ? pod::Material::DetailMode::MOD2X : pod::Material::DetailMode::ADD;
 				}
 			}
+			// an eye's iris (the eyes shader's $iris): over its eyeball by its alpha, at its second coordinates, where readMdl projects it
+			if ( shader == "eyes" && !vmt.text( "$iris" ).empty() && material.indexDetail < 0 ) {
+				material.indexDetail = impl::vtfTexture( import, resources, vmt.text( "$iris" ) );
+				if ( material.indexDetail >= 0 ) {
+					material.modeDetail = pod::Material::DetailMode::OVER;
+					material.factorDetail = 1.0f;
+					material.flags |= pod::Material::Flags::DETAIL_AT_ST;
+				}
+			}
 			// UnlitTwoTexture's second texture: its base times it (a screen's scanlines, scrolled by its TextureScroll of $texture2transform)
 			if ( ( shader == "unlittwotexture" || shader == "monitorscreen" ) && !vmt.text( "$texture2" ).empty() && material.indexDetail < 0 ) {
 				const auto second = vmt.text( "$texture2" );
@@ -3257,6 +3297,16 @@ namespace impl {
 		}
 		impl::toggledMaterials( import, resources, animations );
 		if ( !animations.empty() ) limen::graph::builderOf( import ).set( "textures.animated", animations );
+		// (its copies swing as it does: `<material>|fullbright`, a toggle's)
+		if ( !swings.empty() ) {
+			const size_t own = swings.size();
+			for ( const auto& name : model.materials ) {
+				const size_t bar = name.find( '|' );
+				if ( bar == limen::stl::string::npos ) continue;
+				for ( size_t i = 0; i < own; ++i ) if ( name.compare( 0, bar, swings[i].material ) == 0 && swings[i].material.size() == bar ) { auto copy = swings[i]; copy.material = name; swings.emplace_back( std::move( copy ) ); }
+			}
+			limen::graph::builderOf( import ).set( "materials.animated", swings );
+		}
 		if ( !feeds.empty() ) limen::graph::builderOf( import ).set( "images.feeds", feeds );
 	}
 }

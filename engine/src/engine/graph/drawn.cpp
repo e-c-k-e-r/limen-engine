@@ -56,7 +56,8 @@ namespace {
 		if ( face == limen::graph::DrawDefaults::CW ) state.clockwise = true;
 		else if ( face == limen::graph::DrawDefaults::CCW ) state.clockwise = false;
 		if ( overrides.cull != 0xFF ) state.cull = (limen::renderer::Cull) overrides.cull;
-		// two-sided or blended materials
+		// two-sided or blended materials; all of what it draws added (none solid, none blended over: a tool's, unseen, aside): no depth written
+		bool added = false, other = false;
 		if ( name != "worldspawn" ) for ( auto& primitive : primitives ) {
 			const auto materialID = primitive.instance.materialID;
 			if ( materialID >= materials.keys.size() ) continue;
@@ -66,7 +67,10 @@ namespace {
 			if ( material.modeCull == pod::Material::CullMode::NONE ) state.cull = limen::renderer::Cull::NONE;
 			// forward tests the world's depth; sky is seen through the sky camera
 			if ( ( material.modeAlpha == pod::Material::AlphaMode::BLEND || material.modeAlpha == pod::Material::AlphaMode::ADDITIVE ) && !state.sky && !( state.view > 0.0f ) ) state.forward = true;
+			if ( material.modeAlpha == pod::Material::AlphaMode::ADDITIVE ) added = true;
+			else if ( !( material.colorBase[3] == 0.0f && material.indexAlbedo < 0 ) ) other = true;
 		}
+		state.depthWrite = !( state.forward && added && !other );
 		state.skinned = defaults.skinned;
 		state.instanced = !defaults.separate;
 		state.baking = root.hasComponent<limen::BakingBehavior::State>() && root.getComponent<limen::BakingBehavior::State>().active;
