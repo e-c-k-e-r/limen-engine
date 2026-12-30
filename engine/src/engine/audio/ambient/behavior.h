@@ -29,6 +29,7 @@ namespace limen {
 			float pitch = 1.0f;
 			pod::Vector2f fade = { 0, 0 }; // seconds in on start, out on stop
 			float volumeUnits = 1.0f, pitchUnits = 1.0f; // scale of Volume and Pitch inputs, Source's: 1/10, 1/100
+			limen::stl::string from; // the entity it sounds from, by its I/O name (Source's SourceEntityName: a radio's, an elevator's): played on it, going where it goes; none: itself
 
 			// runtime state, not properties
 			struct {
@@ -36,6 +37,7 @@ namespace limen {
 				bool restored = false; // from its record
 				float volume = 1.0f, pitch = 1.0f; // as set by Volume and Pitch
 				limen::stl::string file; // what plays
+				size_t voice = 0; // the entity it plays on (0: itself)
 				float gain = 1.0f; // fade multiplier on volume
 				float from = 1.0f, to = 1.0f; // fade gains
 				double faded = 0.0; float fading = 0.0f; // fade start, duration; 0: none

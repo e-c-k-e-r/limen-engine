@@ -87,6 +87,12 @@ namespace limen {
 		);
 		// derived state, once its description is read
 		void LIMEN_API loaded( State& );
+		// plays an emit on an entity's emitter as its sound:Emit does, unset fields from its `audio`: what has no AudioEmitterBehavior (a model's
+		// clip's sound, a script's) plays on its emitter component as it is, which its ObjectBehavior moves with it
+		void LIMEN_API emit( limen::Object&, const Emit& );
+		// stops what plays of a file on an entity's emitter as its sound:Stop does, on its own and on a channel it took (what has no
+		// AudioEmitterBehavior too: an elevator door's clip's sound stopped by the clip)
+		void LIMEN_API stop( limen::Object&, const limen::stl::string& filename );
 	}
 }
 

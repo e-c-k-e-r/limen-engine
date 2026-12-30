@@ -98,7 +98,6 @@ namespace {
 	}
 	// a sound script's soundlevel in decibels: SNDLVL_NORM (75), SNDLVL_GUNFIRE (140), SNDLVL_<n>dB, or a number, else its older attenuation (ATTN_NORM,
 	// 50 dB + 20 over it: soundflags.h's ATTN_TO_SNDLVL); 0 heard everywhere alike (SNDLVL_NONE, ATTN_NONE), NAN unset
-	constexpr float EVERYWHERE = 1.0e6f; // metres heard whole: everywhere
 	float levelOf( const ext::valve::KeyValues& script ) {
 		const auto number = []( const limen::stl::string& text, const limen::stl::unordered_map<limen::stl::string, float>& named, const char* prefix ) -> float {
 			const auto name = limen::string::uppercase( limen::string::trim( text ) );
@@ -153,10 +152,11 @@ namespace {
 		// its channel: a weapon's, an item's, a voice's, a body's cut the entity's last on it; auto and static play over others (snd_dma.cpp)
 		const auto channel = limen::string::lowercase( limen::string::trim( found->second.get( "channel" ) ) );
 		if ( channel == "chan_weapon" || channel == "chan_item" || channel == "chan_voice" || channel == "chan_body" || channel == "chan_stream" ) out.channel = channel.substr( 5 );
-		// its soundlevel as where it is heard whole (sound_shared.cpp); none: everywhere alike; unset: the entity's (Source's SNDLVL_NORM)
+		// its soundlevel as where it is heard whole (sound_shared.cpp); none: everywhere alike, not panned (snd_dma.cpp: "don't pan sounds with no
+		// attenuation"); unset: the entity's (Source's SNDLVL_NORM)
 		const float level = ::levelOf( found->second );
 		if ( level > 0.0f ) out.reference = ext::valve::soundlevelDistance( level );
-		else if ( level == 0.0f ) out.reference = ::EVERYWHERE;
+		else if ( level == 0.0f ) out.everywhere = true;
 		return !out.waves.empty();
 	}
 	static limen::init::Registration scriptSounds( []{ limen::sound::resolver( "script", &::script ); }, []{ limen::sound::resolver( "script", nullptr ); } );

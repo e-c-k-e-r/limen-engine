@@ -50,3 +50,33 @@ TEST_WHEN(Audio_ALoopIsKeptThroughADPCM, limen::unit_test::writable(), {
 	std::filesystem::remove_all( limen::vfs::resolveBase( folder ).c_str() );
 })
 #endif
+
+#if LIMEN_USE_PCM && LIMEN_USE_OPENAL
+// a paused source (its listener gone far off) given a new clip plays the new one, not its old one resumed (a hybrid's next line, SS2);
+// a live device only (LIMEN_HEADLESS_AUDIO=1 ALSOFT_DRIVERS=null)
+TEST_WHEN(Audio_APausedSourceTakesANewClip, !limen::audio::muted && AL_ACTIVE(), {
+	pod::PCM pcm;
+	pcm.sampleRate = 22050; pcm.channels = 1;
+	pcm.samples.resize( 22050 );
+	for ( size_t i = 0; i < pcm.samples.size(); ++i ) pcm.samples[i] = (int16_t) ( std::sin( i * 0.05f ) * 8000.0f );
+	limen::audio::Clip first, second;
+	first.streamed = second.streamed = false;
+	EXPECT_TRUE( limen::audio::load( first, pcm ) );
+	EXPECT_TRUE( limen::audio::load( second, pcm ) );
+	limen::audio::Source source;
+	limen::audio::initialize( source );
+	limen::audio::bind( source, &first );
+	limen::audio::play( source );
+	limen::audio::pause( source );
+	EXPECT_TRUE( limen::audio::paused( source ) );
+	alGetError();
+	limen::audio::bind( source, &second );
+	EXPECT_EQ( alGetError(), (ALenum) AL_NO_ERROR );
+	ALint buffer = 0;
+	source.alSource.get( AL_BUFFER, buffer );
+	EXPECT_EQ( buffer, (ALint) second.alBuffer.getIndex( 0 ) );
+	limen::audio::play( source );
+	EXPECT_TRUE( source.alSource.playing() );
+	limen::audio::destroy( source );
+})
+#endif

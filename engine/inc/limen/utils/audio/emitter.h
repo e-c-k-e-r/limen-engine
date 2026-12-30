@@ -33,6 +33,7 @@ namespace limen {
 		void update();
 		void update( const pod::Vector3f& position, const pod::Quaternion<>& orientation );
 		void updateAcoustics( const pod::Vector3f& position, const pod::Quaternion<>& orientation );
+		void releaseAcoustics(); // its reverb's effect slot given back (OpenAL has 64): while nothing of it plays spatially
 		void cleanup( bool purge = false );
 	};
 

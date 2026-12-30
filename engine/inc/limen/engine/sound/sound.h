@@ -27,6 +27,7 @@ namespace limen {
 			float reference = NAN; // metres heard whole, then falling as one over the distance (Source's soundlevel); nan: the emitter's
 			limen::stl::string channel; // an entity's sound on a channel cuts its last on it (Source's CHAN_WEAPON); "": they play over each other
 			int8_t loop = -1; // 0: play once, -1: as the file does
+			bool everywhere = false; // heard everywhere alike: not placed, not panned, nothing in its way (Source's SNDLVL_NONE)
 		};
 		// resolves a scheme's ref for an entity; false when it names nothing
 		using Resolver = bool (*)( const limen::stl::string& ref, limen::Entity* at, Resolved& );
@@ -101,7 +102,11 @@ namespace limen {
 		Wave LIMEN_API waveOf( int32_t materialID, const limen::stl::string& event );
 		// played once where `at` is, on no entity (a bullet's impact, an explosion): the current scene's, still there as it ends; the file, "" none
 		limen::stl::string LIMEN_API playAt( const pod::Vector3f& at, const Wave&, float radius = NAN );
-		limen::stl::string LIMEN_API playAt( const pod::Vector3f& at, const limen::stl::string& ref, const Play& = {} );
+		// what hears each sound played at a place, on an entity there or at the place (limen::MicrophoneBehavior's); null none
+		using Heard = void (*)( const pod::Vector3f& at, const Wave& );
+		void LIMEN_API listener( Heard );
+		// (a `schema:` or `tags:` one found from `from`'s graph, else the first of `also`'s: a weapon's, what it struck)
+		limen::stl::string LIMEN_API playAt( const pod::Vector3f& at, const limen::stl::string& ref, const Play& = {}, limen::Entity* from = NULL, limen::Entity* also = NULL );
 		// a graph's `sound.schemas` and `sound.surfaces`
 		struct LIMEN_API GraphSounds {
 			limen::stl::vector<Schema> schemas;

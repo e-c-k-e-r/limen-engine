@@ -4,6 +4,7 @@
 #include <limen/engine/graph/graph.h>
 #include <limen/engine/description/description.h>
 #include <limen/engine/object/object.h>
+#include <limen/utils/audio/audio.h>
 #include <limen/utils/tests/tests.h>
 
 #include <cmath>
@@ -80,3 +81,16 @@ TEST(Schemas_AnExportRoundTripsThemAsBytesAndJson, {
 	EXPECT_EQ( loaded.schemas[5].name, limen::stl::string( "cardfail" ) );
 })
 
+
+// what plays a sound with no AudioEmitterBehavior (a model's clip's, a script's on any entity) plays it on its emitter all the same: an elevator's
+// doors were silent
+TEST(Sound_AnEntityWithNoEmitterBehaviorPlaysOnItsEmitter, {
+	limen::Object root;
+	root.setUid();
+	auto& prop = root.createChild().as<limen::Object>();
+	prop.setUid();
+	const auto played = limen::sound::play( prop, "/sounds/ui/buttonclick.ogg" );
+	EXPECT_FALSE( played.empty() );
+	EXPECT_TRUE( prop.hasComponent<limen::AudioEmitter>() && !prop.getComponent<limen::AudioEmitter>().get().empty() );
+	root.removeChild( prop );
+})

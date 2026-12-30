@@ -313,8 +313,7 @@ void ext::al::Effect::set( ALenum name, ALfloat x ) {
 void ext::al::Effect::set( ALenum name, ALint x ) {
 }
 
-void ext::al::EffectSlot::initialize() {
-}
+bool ext::al::EffectSlot::initialize() { return false; }
 void ext::al::EffectSlot::destroy() {
 }
 ALuint ext::al::EffectSlot::getIndex() const { return this->m_index; }
@@ -366,9 +365,13 @@ void ext::al::Effect::set( ALenum name, ALint x ) {
 	AL_CHECK_RESULT_ENUM( alEffecti, this->m_index, name, x );
 }
 
-void ext::al::EffectSlot::initialize() {
+bool ext::al::EffectSlot::initialize() {
 	if ( this->m_index ) this->destroy();
-	AL_CHECK_RESULT(alGenAuxiliaryEffectSlots(1, &this->m_index));
+	if ( !AL_ACTIVE() ) return false;
+	// (its limit reached is no error: the caller goes without)
+	alGenAuxiliaryEffectSlots( 1, &this->m_index );
+	if ( alGetError() != AL_NO_ERROR ) this->m_index = 0;
+	return this->m_index != 0;
 }
 void ext::al::EffectSlot::destroy() {
 	if ( this->m_index && AL_ACTIVE() && alIsAuxiliaryEffectSlot(this->m_index) ) {

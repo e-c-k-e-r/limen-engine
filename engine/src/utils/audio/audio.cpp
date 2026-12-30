@@ -187,6 +187,8 @@ void limen::audio::bind( limen::audio::Source& source, limen::audio::Clip* clip 
 	if ( !clip ) return;
 	// muted: clips never load (no AL buffers exist), so there is nothing to attach or open
 	if ( limen::audio::muted ) return;
+	// what it held let go first: a paused source (its listener gone far off) refuses a buffer, and played it would resume its old clip
+	if ( source.alSource.getIndex() ) { source.alSource.stop(); source.alSource.set( AL_BUFFER, (ALint) 0 ); }
 
 	if ( !clip->streamed ) {
 		source.alSource.set( AL_BUFFER, (ALint)clip->alBuffer.getIndex(0) );

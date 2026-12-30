@@ -265,7 +265,7 @@ bool ext::valve::describesClass( const limen::stl::string& classname ) {
 		|| classname == "env_shake" || classname == "env_fade" || classname == "env_hudhint" || classname == "logic_autosave"
 		|| classname == "phys_ballsocket" || classname == "phys_constraint" || classname == "phys_hinge" || classname == "phys_slideconstraint" || classname == "phys_lengthconstraint"
 		|| classname == "phys_spring" || classname == "phys_ragdollconstraint" || classname == "phys_motor" || classname == "point_template" || classname == "env_entity_maker"
-		|| classname == "logic_collision_pair"
+		|| classname == "logic_collision_pair" || classname == "env_microphone"
 		|| classname == "env_texturetoggle" || classname == "material_modify_control" || classname == "env_soundscape" || classname == "env_soundscape_triggerable"
 		|| classname == "keyframe_rope" || classname == "move_rope"
 		|| ext::valve::portal::describesClass( classname );
@@ -317,6 +317,7 @@ bool ext::valve::describeClass( limen::graph::ImportContext& import, const pod::
 		b.set( "ambientSound.fade", pod::Vector2f{ std::clamp( (float) keys.number( "fadein", 0.0 ), 0.0f, 100.0f ), std::clamp( (float) keys.number( "fadeout", 0.0 ), 0.0f, 100.0f ) } );
 		b.set( "ambientSound.volumeUnits", 0.1f );
 		b.set( "ambientSound.pitchUnits", 0.01f );
+		if ( !keys.text( "SourceEntityName" ).empty() ) b.set( "ambientSound.from", keys.text( "SourceEntityName" ) ); // (a radio's music going where it is carried)
 		b.behavior( "AmbientSoundBehavior" );
 		ext::valve::sounding( b );
 		return true;
@@ -681,6 +682,14 @@ bool ext::valve::describeClass( limen::graph::ImportContext& import, const pod::
 	}
 	// the frame its target's or its material's textures show, by I/O (its textures: the importer's describeTextureFrames)
 	else if ( classname == "env_texturetoggle" || classname == "material_modify_control" ) b.behavior( "TextureFrameBehavior" );
+	// what is heard about its target (MaxRange units) heard again at its SpeakerName (env_microphone.cpp: Breen's broadcast relayed to the screens)
+	else if ( classname == "env_microphone" ) {
+		b.set( "microphone.target", keys.text( "target" ) );
+		b.set( "microphone.speaker", keys.text( "SpeakerName" ) );
+		b.set( "microphone.range", (float) keys.number( "MaxRange", 240.0 ) * units );
+		b.set( "microphone.on", keys.number( "StartDisabled", 0.0 ) == 0.0 );
+		b.behavior( "MicrophoneBehavior" );
+	}
 	// two kept from meeting while it is on (logic_collision_pair: StartDisabled 1, their collisions off as it starts; DisableCollisions and
 	// EnableCollisions): a joint that holds nothing (a see-saw's seat turns through its stand)
 	else if ( classname == "logic_collision_pair" ) {

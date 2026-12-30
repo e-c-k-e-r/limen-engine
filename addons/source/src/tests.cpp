@@ -1222,7 +1222,8 @@ TEST(SourceClass_ASwitchedOrPatternedLightIsALightControl, {
 	auto sun = entity( R"({ "classname": "light_environment", "targetname": "sun" })" );
 	EXPECT_FALSE( ::describeClass( sun ) ); // (a sun only where it is switched: style 32 and up)
 })
-// ambient_generic: a file or a sound script, volume a tenth of its health, pitch a hundredth, radius in metres; flags: everywhere, starts silent, not looped
+// ambient_generic: a file or a sound script, volume a tenth of its health, pitch a hundredth, radius in metres, played from its SourceEntityName; flags:
+// everywhere, starts silent, not looped
 TEST(SourceClass_AnAmbientGenericIsAnAmbientSound, {
 	auto loop = entity( R"({ "classname": "ambient_generic", "message": "d1_town.SmallFireLoop", "health": 5, "pitch": 150, "radius": 1000, "spawnflags": 1, "fadein": 2 })" );
 	EXPECT_TRUE( ::describeClass( loop ) );
@@ -1246,6 +1247,11 @@ TEST(SourceClass_AnAmbientGenericIsAnAmbientSound, {
 	::describeClass( looped );
 	EXPECT_TRUE( looped.description()["ambientSound"]["on"].as<bool>( false ) );
 	EXPECT_NEAR( looped.description()["ambientSound"]["volume"].as<float>( 0.0f ), 1.0f, 1.0e-6f ); // no health key: 10
+	EXPECT_EQ( looped.description()["ambientSound"]["from"].as<limen::stl::string>( "" ), limen::stl::string() );
+	// one with a SourceEntityName plays from that one (testchmb_a_00's radio music, going where the radio is carried)
+	auto radio = entity( R"({ "classname": "ambient_generic", "message": "Portal.room1_Radio", "SourceEntityName": "radio", "radius": 145 })" );
+	::describeClass( radio );
+	EXPECT_EQ( radio.description()["ambientSound"]["from"].as<limen::stl::string>( "" ), limen::stl::string( "radio" ) );
 })
 // func_breakable: Health and a Breakable, its material's sound, its flags, its brush's body; flags 1: only by Break, 0x200: the first impact, 0x400: no impacts
 // a prop_physics with a health key breaks too, one without is no Breakable

@@ -23,20 +23,34 @@ namespace {
 	constexpr float STEP = 0.1f; // fade step, seconds
 
 	double now( limen::Object& self ) { auto* state = limen::io::stateOf( self ); return state ? state->now() : limen::time::simulation::current; }
+	// the entity it plays on now: the one named `from`, else itself
+	limen::Object& voiceOf( limen::Object& self, const State& m ) {
+		auto* state = m.from.empty() ? nullptr : limen::io::stateOf( self );
+		if ( !state ) return self;
+		const auto found = limen::io::find( *state, m.from, "" );
+		return found.empty() || !found.front() ? self : found.front()->as<limen::Object>();
+	}
+	// the entity what plays plays on (itself, where that one is gone)
+	limen::Object& playing( limen::Object& self, const State& m ) {
+		auto* on = m.run.voice ? limen::Entity::find( m.run.voice ) : nullptr;
+		return on ? on->as<limen::Object>() : self;
+	}
 	// applies the current volume and pitch
-	void adjusted( limen::Object& self, State& m ) { limen::sound::adjust( self, m.run.file, std::max( 0.0f, m.run.volume ) * m.run.gain, m.run.pitch ); }
+	void adjusted( limen::Object& self, State& m ) { limen::sound::adjust( ::playing( self, m ), m.run.file, std::max( 0.0f, m.run.volume ) * m.run.gain, m.run.pitch ); }
 	// its sound from the start, stopping what played before
 	void start( limen::Object& self, State& m ) {
 		limen::sound::Resolved resolved;
-		if ( !m.run.file.empty() ) { limen::sound::stop( self, m.run.file ); m.run.file.clear(); }
+		if ( !m.run.file.empty() ) { limen::sound::stop( ::playing( self, m ), m.run.file ); m.run.file.clear(); }
 		if ( !limen::sound::resolve( m.sound, &self, resolved ) ) return;
 		const bool loop = m.loop == Loop::YES || ( m.loop == Loop::AUTO && resolved.loop > 0 );
 		const bool fileLoops = m.loop == Loop::AUTO && resolved.loop < 0;
-		m.run.file = limen::sound::play( self, resolved, { .loop = loop, .spatial = m.spatial, .unique = true, .fileLoops = fileLoops,
+		auto& voice = ::voiceOf( self, m );
+		m.run.voice = &voice == &self ? 0 : voice.uid();
+		m.run.file = limen::sound::play( voice, resolved, { .loop = loop, .spatial = m.spatial, .unique = true, .fileLoops = fileLoops,
 			.volume = std::max( 0.0f, m.run.volume ) * m.run.gain, .pitch = m.run.pitch, .radius = m.radius > 0.0f ? m.radius : NAN, .reference = m.reference > 0.0f ? m.reference : NAN } );
 	}
 	void silence( limen::Object& self, State& m ) {
-		limen::sound::stop( self, m.run.file );
+		limen::sound::stop( ::playing( self, m ), m.run.file );
 		m.run.file.clear();
 	}
 	// a fade between two gains over a duration, a step each tenth of a second; steps of an earlier fade are dropped
@@ -170,6 +184,7 @@ const limen::property::Table& limen::AmbientSoundBehavior::State::properties() {
 		LIMEN_PROPERTY( fade, "ambientSound.fade", "fade in/out, seconds" ),
 		LIMEN_PROPERTY( volumeUnits, "ambientSound.volumeUnits", "volume per unit of Volume" ).min( 0 ),
 		LIMEN_PROPERTY( pitchUnits, "ambientSound.pitchUnits", "pitch per unit of Pitch" ).min( 0 ),
+		LIMEN_PROPERTY( from, "ambientSound.from", "the entity it sounds from, by its I/O name: played on it, going where it goes; none: itself" ),
 	} );
 	return table;
 }

@@ -114,7 +114,7 @@ void limen::AudioEmitter::update( const pod::Vector3f& position, const pod::Quat
 			this->updateAcoustics( position, orientation );
 			this->m_acousticTimer.reset();
 		}
-	}
+	} else this->releaseAcoustics();
 
 	for ( auto& [ name, sources ] : this->m_container ) {
 		for ( auto& source : sources ) {
@@ -148,8 +148,9 @@ void limen::AudioEmitter::update( const pod::Vector3f& position, const pod::Quat
 void limen::AudioEmitter::updateAcoustics( const pod::Vector3f& position, const pod::Quaternion<>& orientation ) {
 	
 	if ( !m_efxInitialized ) {
+		// (none left: OpenAL's limit of them reached, it sounds dry until one is given back)
+		if ( !m_effectSlot.initialize() ) return;
 		m_effect.initialize();
-		m_effectSlot.initialize();
 		m_efxInitialized = true;
 	}
 
@@ -176,6 +177,15 @@ void limen::AudioEmitter::updateAcoustics( const pod::Vector3f& position, const 
 	m_effect.set( AL_REVERB_DECAY_HFRATIO, hfRatio );
 	m_effect.set( AL_REVERB_DIFFUSION, 1.0f );
 	m_effectSlot.set( AL_EFFECTSLOT_EFFECT, (ALint)m_effect.getIndex() );
+}
+
+void limen::AudioEmitter::releaseAcoustics() {
+	if ( !m_efxInitialized ) return;
+	// (a slot a source still sends to can't be deleted)
+	for ( auto& [ name, sources ] : this->m_container ) for ( auto& source : sources ) if ( source.alSource.getIndex() ) source.alSource.set( AL_AUXILIARY_SEND_FILTER, 0, 0, AL_FILTER_NULL );
+	m_effectSlot.destroy();
+	m_effect.destroy();
+	m_efxInitialized = false;
 }
 
 void limen::AudioEmitter::cleanup( bool purge ) {

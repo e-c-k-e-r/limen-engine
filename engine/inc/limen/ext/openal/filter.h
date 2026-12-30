@@ -34,7 +34,7 @@ namespace ext {
 		class EffectSlot {
 			ALuint m_index = 0;
 		public:
-			void initialize();
+			bool initialize(); // false: none left (OpenAL's limit)
 			void destroy();
 			ALuint getIndex() const;
 

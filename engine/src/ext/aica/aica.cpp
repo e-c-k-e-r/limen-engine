@@ -987,7 +987,7 @@ ALuint ext::al::Effect::getIndex() const { return 0; }
 void ext::al::Effect::set( ALenum name, ALfloat x ) {}
 void ext::al::Effect::set( ALenum name, ALint x ) {}
 
-void ext::al::EffectSlot::initialize() {}
+bool ext::al::EffectSlot::initialize() { return false; }
 void ext::al::EffectSlot::destroy() {}
 ALuint ext::al::EffectSlot::getIndex() const { return 0; }
 void ext::al::EffectSlot::set( ALenum name, ALfloat x ) {}

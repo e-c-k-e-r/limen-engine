@@ -8,6 +8,7 @@
 #include <limen/utils/audio/emitter.h>
 #include <limen/engine/asset/asset.h>
 #include <limen/engine/scene/scene.h>
+#include <limen/utils/math/transform.h>
 #include "../audio/emitter/behavior.h"
 
 #include <algorithm>
@@ -15,6 +16,7 @@
 #include <mutex>
 
 namespace {
+	limen::sound::Heard heard = nullptr; // (limen::sound::listener)
 	struct Resolvers { std::mutex mutex; limen::stl::unordered_map<limen::stl::string, limen::sound::Resolver> map; };
 	Resolvers& resolvers() { static auto* registry = new Resolvers; return *registry; }
 	// the listener's own entity: the player in control, whose sounds are heard as its own, before its ears (Source's: the view entity's, snd_dma.cpp's
@@ -65,9 +67,12 @@ limen::stl::string limen::sound::play( limen::Entity& entity, const Resolved& re
 	else if ( !limen::property::isUnset( resolved.reference ) ) emit.referenceDistance = resolved.reference;
 	emit.channel = resolved.channel;
 	if ( how.fileLoops ) emit.wantsLoop = 1; else emit.loop = how.loop;
-	emit.spatial = how.spatial && !::listening( entity );
+	emit.spatial = how.spatial && !resolved.everywhere && !::listening( entity );
 	emit.unique = how.unique;
-	entity.callHook( "sound:Emit.%UID%", emit );
+	// (on its emitter: one that no AudioEmitterBehavior hears, as a model's clips' sounds and a script's on any entity, plays on it all the same)
+	if ( entity.callHook( "sound:Emit.%UID%", emit ).empty() ) limen::AudioEmitterBehavior::emit( entity.as<limen::Object>(), emit );
+	// (heard where it is: what listens there)
+	if ( ::heard && emit.spatial && entity.hasComponent<pod::Transform<>>() ) ::heard( limen::transform::flatten( entity.getComponent<pod::Transform<>>() ).position, limen::sound::Wave{ emit.filename, emit.gain, pitch } );
 	return emit.filename;
 }
 limen::stl::string limen::sound::play( limen::Entity& entity, const limen::stl::string& ref, const Play& how ) {
@@ -79,7 +84,8 @@ void limen::sound::stop( limen::Entity& entity, const limen::stl::string& filena
 	if ( filename.empty() ) return;
 	limen::AudioEmitterBehavior::Stop payload;
 	payload.filename = filename;
-	entity.callHook( "sound:Stop.%UID%", payload );
+	// (on its emitter: one that no AudioEmitterBehavior hears stops all the same, as it played)
+	if ( entity.callHook( "sound:Stop.%UID%", payload ).empty() ) limen::AudioEmitterBehavior::stop( entity.as<limen::Object>(), filename );
 }
 void limen::sound::adjust( limen::Entity& entity, const limen::stl::string& filename, float volume, float pitch ) {
 	if ( filename.empty() || !entity.hasComponent<limen::AudioEmitter>() ) return;
@@ -99,6 +105,7 @@ namespace {
 	// the scene's sounds played at a place: their emitter is moved by nothing, each source stays where it was played
 	struct Points { limen::AudioEmitter emitter; };
 }
+void limen::sound::listener( Heard heard ) { ::heard = heard; }
 void limen::sound::remix( const limen::stl::string& mix ) {
 	const auto level = [&]( limen::AudioEmitter& emitter ) {
 		for ( auto& [ key, sources ] : emitter.get() ) for ( auto& source : sources ) if ( source.level.mix == mix ) limen::audio::level( source, mix, source.level.share );
@@ -128,11 +135,12 @@ limen::stl::string limen::sound::playAt( const pod::Vector3f& at, const Wave& wa
 	limen::audio::level( source, "sfx", wave.volume );
 	if ( !limen::property::isUnset( radius ) ) limen::audio::maxDistance( source, radius );
 	limen::audio::play( source );
+	if ( ::heard ) ::heard( at, limen::sound::Wave{ filename, wave.volume, wave.pitch } );
 	return filename;
 }
-limen::stl::string limen::sound::playAt( const pod::Vector3f& at, const limen::stl::string& ref, const Play& how ) {
+limen::stl::string limen::sound::playAt( const pod::Vector3f& at, const limen::stl::string& ref, const Play& how, limen::Entity* from, limen::Entity* also ) {
 	Resolved resolved;
-	if ( !resolve( ref, NULL, resolved ) ) return "";
+	if ( !resolve( ref, from, resolved ) && ( !also || !resolve( ref, also, resolved ) ) ) return "";
 	Wave wave;
 	wave.filename = resolved.waves[resolved.waves.size() == 1 ? 0 : (size_t) std::rand() % resolved.waves.size()];
 	wave.volume = ::pick( resolved.volume ) * how.volume;

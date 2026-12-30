@@ -20,7 +20,7 @@ namespace {
 	struct Spoken { limen::audio::Clip clip; };
 
 	// play an emit; unset fields come from the emitter's `audio`
-	void emitted( limen::AudioEmitterBehavior::State& metadata, limen::SoundEmitter& emitter, limen::AudioEmitterBehavior::Emit emit ) {
+	void emitted( const limen::AudioEmitterBehavior::State& metadata, limen::SoundEmitter& emitter, limen::AudioEmitterBehavior::Emit emit ) {
 		using limen::property::isUnset;
 		using limen::property::Toggle;
 		const auto& audio = metadata.audio;
@@ -68,6 +68,22 @@ namespace {
 	}
 }
 
+void limen::AudioEmitterBehavior::emit( limen::Object& self, const Emit& emit ) {
+	static const State none{};
+	const auto& metadata = self.hasComponent<State>() ? self.getComponent<State>() : none;
+	::emitted( metadata, self.getComponent<limen::SoundEmitter>(), emit );
+	self.wake(); // (its ObjectBehavior moves its emitter with it)
+}
+void limen::AudioEmitterBehavior::stop( limen::Object& self, const limen::stl::string& filename ) {
+	if ( filename.empty() || !self.hasComponent<limen::SoundEmitter>() ) return;
+	// (one on a channel is kept by the channel's name: found by its clip)
+	const limen::audio::Clip* clip = limen::asset::has( filename ) ? &limen::asset::get<limen::audio::Clip>( filename ) : nullptr;
+	for ( auto& [ key, sources ] : self.getComponent<limen::SoundEmitter>().get() ) {
+		const bool its = key == filename;
+		for ( auto& source : sources ) if ( its || ( source.clip && ( source.clip == clip || source.clip->filename == filename ) ) ) limen::audio::stop( source );
+	}
+	self.wake();
+}
 void limen::AudioEmitterBehavior::initialize( limen::Object& self ) {
 	auto& metadata = this->getComponent<limen::AudioEmitterBehavior::State>();
 	auto& emitter = this->getComponent<limen::SoundEmitter>();
@@ -76,13 +92,7 @@ void limen::AudioEmitterBehavior::initialize( limen::Object& self ) {
 
 	limen::AudioEmitterBehavior::loaded( metadata );
 
-	this->addHook( "sound:Stop.%UID%", [&]( limen::AudioEmitterBehavior::Stop& stop ){
-		this->wake();
-		auto& pools = emitter.get();
-		if ( pools.count( stop.filename ) > 0 ) {
-			for ( auto& source : pools[stop.filename] ) limen::audio::stop( source );
-		}
-	});
+	this->addHook( "sound:Stop.%UID%", [&]( limen::AudioEmitterBehavior::Stop& stop ){ limen::AudioEmitterBehavior::stop( self, stop.filename ); } );
 
 	// a sound by file, or a waveform from memory (speech): one at a time, a new one cuts the last
 	this->addHook( "sound:Emit.%UID%", [&]( limen::AudioEmitterBehavior::Emit& emit ){

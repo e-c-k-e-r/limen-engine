@@ -66,9 +66,9 @@ namespace {
 				m.run.struck.emplace_back( uid );
 				limen::damage::apply( *other, m.strike.damage, m.strike.kind, self.uid(), m.run.attacker ? m.run.attacker : self.uid() );
 				other->wake();
-				if ( !m.strike.sound.empty() ) limen::sound::playAt( ::middleOf( self ), m.strike.sound );
+				if ( !m.strike.sound.empty() ) limen::sound::playAt( ::middleOf( self ), m.strike.sound, {}, &self, other );
 			} else if ( !hurtable ) {
-				if ( !m.strike.bounce.empty() ) limen::sound::playAt( ::middleOf( self ), m.strike.bounce );
+				if ( !m.strike.bounce.empty() ) limen::sound::playAt( ::middleOf( self ), m.strike.bounce, {}, &self );
 				// its mark where it touched what is still (what moves would leave it behind), facing it, and its effect there (Source's cball_bounce)
 				if ( m.strike.mark.empty() && m.strike.effect.empty() ) continue;
 				for ( const auto& event : limen::physics::getCollisionEvents( body ) ) {
@@ -99,7 +99,7 @@ bool limen::ExplosiveBehavior::explode( limen::Object& self ) {
 	if ( m.run.exploded ) return false;
 	m.run.exploded = true;
 	const auto at = ::middleOf( self );
-	if ( !m.sound.empty() ) limen::sound::playAt( at, m.sound );
+	if ( !m.sound.empty() ) limen::sound::playAt( at, m.sound, {}, &self ); // (its `tags:` found from its own graph's schemas: a Dark blast's)
 	if ( m.flash > 0.0f ) limen::light::flash( at, { 1.0f, 0.75f, 0.4f }, m.flash, std::max( m.radius * 1.5f, 2.0f ), 0.2f );
 	if ( !m.sprite.image.empty() ) {
 		limen::effect::Sprite fire;
