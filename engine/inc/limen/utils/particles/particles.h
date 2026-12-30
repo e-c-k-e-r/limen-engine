@@ -12,7 +12,7 @@
 namespace pod {
 	struct LIMEN_API ParticleSettings {
 		enum Shape : uint8_t { POINT, SPHERE, BOX, RING };
-		enum Facing : uint8_t { EYE, VELOCITY };
+		enum Facing : uint8_t { EYE, VELOCITY, LEVEL }; // LEVEL: lying level, facing up (Source's world z aligned: a mist over water)
 		enum Simulation : uint8_t { AUTO, CLOSED, SIMULATED };
 		float rate = 10.0f; // a second
 		uint32_t cap = 64; // the most alive at once: past it the oldest go
@@ -31,7 +31,7 @@ namespace pod {
 		float damping = 0.0f; // (1/s) of their velocity
 		pod::Vector2f size = { 0.1f, 0.1f }; // (m) across at their start and end
 		pod::Vector4f colorStart = { 1, 1, 1, 1 }, colorEnd = { 1, 1, 1, 0 };
-		Facing facing = EYE; // to the eye, or along their velocity (stretched by `stretch` metres a m/s)
+		Facing facing = EYE; // to the eye, along their velocity (stretched by `stretch` metres a m/s), or level
 		float stretch = 0.0f;
 		bool local = false; // they move with the emitter
 		Simulation simulation = AUTO; // (the CPU's) closed where no attractor reaches them, else simulated

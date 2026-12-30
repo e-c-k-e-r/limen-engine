@@ -51,11 +51,14 @@ VertexOutput main( VertexInput input, uint viewIndex : SV_ViewID ) {
 	const float t = saturate( a.w / b.w );
 	const float4 size = emitter[EMITTER_SIZE], sheet = emitter[EMITTER_SHEET];
 	output.outColor = lerp( emitter[EMITTER_COLOR_START], emitter[EMITTER_COLOR_END], t );
-	// its frame: round and round by its fps, else over its life; the corner's place in that cell (its rows from the top)
+	// its frame: round and round by its fps, else over its life, else (fps below 0) its own at random (by its place and its life, which it keeps);
+	// the corner's place in that cell (its rows from the top) of its sheet's region
 	const uint columns = max( uint( sheet.x ), 1u ), rows = max( uint( sheet.y ), 1u ), frames = columns * rows;
-	const uint frame = sheet.z > 0.0 ? uint( a.w * sheet.z ) % frames : min( frames - 1u, uint( t * float( frames ) ) );
+	const uint own = particleHash( slot * 0x9E3779B9u ^ asuint( b.w ) );
+	const uint frame = sheet.z < 0.0 ? own % frames : sheet.z > 0.0 ? uint( a.w * sheet.z ) % frames : min( frames - 1u, uint( t * float( frames ) ) );
 	const float2 cell = float2( float( frame % columns ), float( frame / columns ) );
-	output.outUv = ( cell + float2( corner.x * 0.5 + 0.5, 0.5 - corner.y * 0.5 ) ) / float2( float( columns ), float( rows ) );
+	const float4 region = emitter[EMITTER_REGION];
+	output.outUv = region.xy + ( cell + float2( corner.x * 0.5 + 0.5, 0.5 - corner.y * 0.5 ) ) / float2( float( columns ), float( rows ) ) * ( region.zw - region.xy );
 
 	const float4x4 projection = camera.viewport[viewIndex].projection;
 	const float4x4 view = portal > 0 ? portals.views[min( portal - 1, 7u )].view : camera.viewport[viewIndex].view;
@@ -64,7 +67,12 @@ VertexOutput main( VertexInput input, uint viewIndex : SV_ViewID ) {
 	const float half = lerp( size.x, size.y, t ) * 0.5, across = half * sheet.w;
 	float3 x = right * across, y = up * half;
 	const float speed = sqrt( dot( velocity, velocity ) );
-	if ( size.w > 0.5 && speed > 1.0e-4 ) {
+	if ( size.w > 1.5 ) {
+		// lying level, facing up, turned about up at random
+		const float turn = float( particleHash( own ) & 0xFFFFu ) / 65535.0 * 6.28318530718;
+		x = float3( cos( turn ), 0, sin( turn ) ) * across;
+		y = float3( -sin( turn ), 0, cos( turn ) ) * half;
+	} else if ( size.w > 0.5 && speed > 1.0e-4 ) {
 		// along its way, stretched by how fast it goes, its face to the eye
 		const float3 eye = -( right * view[0][3] + up * view[1][3] + back * view[2][3] );
 		const float3 axis = velocity / speed;

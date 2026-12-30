@@ -417,6 +417,8 @@ void ext::vulkan::worldSprites( const limen::renderer::WorldSprites& frame ) {
 		group.texture = 0; group.depth = true; group.blend = 0;
 		group.vertices.resize( 4 ); group.indices = { 0, 1, 2, 0, 2, 3 };
 	}
+	static limen::stl::vector<ext::vulkan::BufferWrite> writes;
+	writes.clear();
 	for ( auto& [ key, group ] : groups ) {
 		auto& batch = ::spriteBatches[key];
 		batch.mesh.clear();
@@ -427,7 +429,8 @@ void ext::vulkan::worldSprites( const limen::renderer::WorldSprites& frame ) {
 		// (drawn in a scene before this one: this scene's has none to draw as nothing; one is made only to draw something)
 		if ( !group.texture && !graphics.count( key ) ) { batch.drawn = false; continue; }
 		auto& graphic = graphics[key];
-		if ( graphic.initialized ) { if ( graphic.updateMesh( batch.mesh ) ) ext::vulkan::states::rebuild = true; batch.drawn = group.texture != 0; continue; }
+		// (what fits where it is: written with the others' in one copy after)
+		if ( graphic.initialized ) { if ( graphic.updateMesh( batch.mesh, &writes ) ) ext::vulkan::states::rebuild = true; batch.drawn = group.texture != 0; continue; }
 		if ( !group.texture ) continue;
 		std::lock_guard<std::mutex> lock( ::texturesMutex );
 		const auto& texture = ::valid( group.texture ) ? ::textures[group.texture].texture : ext::vulkan::Texture2D::empty;
@@ -466,6 +469,7 @@ void ext::vulkan::worldSprites( const limen::renderer::WorldSprites& frame ) {
 		graphic.initializeMesh( batch.mesh );
 		batch.drawn = true;
 	}
+	ext::vulkan::updateBuffers( writes );
 }
 // particles moved on the GPU: an emitter a scene graphic in the forward pass, its cap's quads drawn from its places (base/particles/vert), which its compute
 // pipeline ("particles", dispatched before the frame's passes) sends out and moves each frame by what its emitter's buffer says
@@ -485,12 +489,24 @@ namespace {
 		pod::Matrix4f model, inverse;
 		pod::Vector4f velocity, extents, direction, gravity, motion, size, colorStart, colorEnd, sheet;
 		uint32_t spawn[4] = {}, flags[4] = {};
-		pod::Vector4f time;
+		pod::Vector4f time, region;
 		GpuAttractor attractors[8];
 	};
-	static_assert( sizeof( GpuAttractor ) == 8 * 16 && offsetof( GpuEmitter, attractors ) == 20 * 16, "common/particles.slangh's rows" );
-	struct ParticleBatch { limen::Mesh mesh; size_t emitterBuffer = 0, placesBuffer = 0; bool seen = false; };
+	static_assert( sizeof( GpuAttractor ) == 8 * 16 && offsetof( GpuEmitter, attractors ) == 21 * 16, "common/particles.slangh's rows" );
+	// an emitter's graphic (by its key among the scene's) and its buffers: its places, its frame's emitter. Its emitter gone, it is told so once (its
+	// particles go) and kept for the next emitter of its shape (its cap, picture and blend) from the frame after: an effect played again (a portal's,
+	// a shot's) makes no graphic, so no pipelines and no recording of every draw again
+	struct ParticleBatch {
+		limen::Mesh mesh;
+		size_t emitterBuffer = 0, placesBuffer = 0;
+		size_t owner = 0; // its emitter's uid, 0 none
+		uint32_t cap = 0; uint64_t texture = 0; int blend = 0; // its shape
+		bool seen = false;
+		uint64_t told = 0; // the frame its particles were told gone in (0: not told)
+	};
 	limen::stl::unordered_map<limen::stl::string, ParticleBatch> particleBatches;
+	limen::stl::unordered_map<size_t, limen::stl::string> particleOwners; // an emitter's batch's key
+	uint64_t particleFrames = 0, particleKeys = 0;
 
 	GpuEmitter gpuEmitterOf( const limen::renderer::ParticleEmitterFrame& e, const limen::stl::vector<pod::ParticleAttractor>& attractors, float dt ) {
 		const auto& s = e.settings;
@@ -504,7 +520,7 @@ namespace {
 		if ( s.local ) { const auto turned = limen::matrix::multiply( g.inverse, pod::Vector4f{ gravity.x, gravity.y, gravity.z, 0.0f } ); gravity = { turned.x, turned.y, turned.z }; }
 		g.gravity = { gravity.x, gravity.y, gravity.z, s.damping };
 		g.motion = { s.speed.x, s.speed.y, s.lifetime.x, s.lifetime.y };
-		g.size = { s.size.x, s.size.y, s.stretch, s.facing == pod::ParticleSettings::VELOCITY ? 1.0f : 0.0f };
+		g.size = { s.size.x, s.size.y, s.stretch, s.facing == pod::ParticleSettings::VELOCITY ? 1.0f : s.facing == pod::ParticleSettings::LEVEL ? 2.0f : 0.0f };
 		g.colorStart = s.colorStart; g.colorEnd = s.colorEnd;
 		g.sheet = { (float) std::max<uint32_t>( e.columns, 1 ), (float) std::max<uint32_t>( e.rows, 1 ), e.fps, e.aspect };
 		g.spawn[0] = (uint32_t) e.spawned; g.spawn[1] = e.count; g.spawn[2] = std::max<uint32_t>( s.cap, 1 ); g.spawn[3] = s.seed;
@@ -526,6 +542,7 @@ namespace {
 		}
 		g.flags[0] = ( s.surface ? 1u : 0u ) | ( s.local ? 2u : 0u ); g.flags[1] = s.mask; g.flags[2] = pulling;
 		g.time = { dt, s.radial.x, s.radial.y, 0 };
+		g.region = e.region;
 		return g;
 	}
 }
@@ -538,17 +555,34 @@ void ext::vulkan::particles( const limen::renderer::Particles& frame ) {
 	auto& graphics = *held;
 	// (another scene's graphics: its batches went with it)
 	static limen::renderer::SceneId batchesScene = 0;
-	if ( batchesScene != graphScene ) { ::particleBatches.clear(); batchesScene = graphScene; }
+	if ( batchesScene != graphScene ) { ::particleBatches.clear(); ::particleOwners.clear(); batchesScene = graphScene; }
+	++::particleFrames;
 	for ( auto& [ key, batch ] : ::particleBatches ) batch.seen = false;
+	// the frame's emitters' buffers written together, one copy (each its own copy was a staging buffer and a submission an emitter a frame)
+	static limen::stl::vector<GpuEmitter> written;
+	static limen::stl::vector<ext::vulkan::BufferWrite> writes;
+	written.clear(); writes.clear();
+	written.reserve( 2 * frame.emitters.size() + ::particleBatches.size() ); // (what writes point at does not move)
 	for ( const auto& e : frame.emitters ) {
-		// (by what its graphic is made with: its places, its picture and its blend)
+		// its batch: its own while its shape holds, else one of its shape another emitter left, else a new one
 		const uint32_t cap = std::max<uint32_t>( e.settings.cap, 1 );
-		const auto key = FMT_FORMAT( "particles:{}:{}:{}:{}", e.owner, cap, e.texture, (int) e.blend );
+		const auto fits = [&]( const ParticleBatch& b ) { return b.cap == cap && b.texture == (uint64_t) e.texture && b.blend == (int) e.blend; };
+		limen::stl::string key;
+		if ( auto own = ::particleOwners.find( e.owner ); own != ::particleOwners.end() ) {
+			if ( fits( ::particleBatches[own->second] ) ) key = own->second;
+			else { ::particleBatches[own->second].owner = 0; ::particleOwners.erase( own ); }
+		}
+		if ( key.empty() ) {
+			for ( auto& [ k, b ] : ::particleBatches ) if ( !b.owner && b.told && b.told < ::particleFrames && fits( b ) ) { key = k; break; }
+			if ( key.empty() ) key = FMT_FORMAT( "particles:{}:{}:{}:{}", ++::particleKeys, cap, e.texture, (int) e.blend );
+			::particleOwners[e.owner] = key;
+		}
 		auto& batch = ::particleBatches[key];
-		batch.seen = true;
+		batch.seen = true; batch.owner = e.owner; batch.told = 0;
+		batch.cap = cap; batch.texture = (uint64_t) e.texture; batch.blend = (int) e.blend;
 		const GpuEmitter gpu = ::gpuEmitterOf( e, frame.attractors, frame.dt );
 		auto& graphic = graphics[key];
-		if ( graphic.initialized ) { graphic.updateBuffer( (const void*) &gpu, sizeof( gpu ), batch.emitterBuffer ); continue; }
+		if ( graphic.initialized ) { writes.emplace_back( ext::vulkan::BufferWrite{ &graphic.buffers.at( batch.emitterBuffer ), &written.emplace_back( gpu ), sizeof( GpuEmitter ) } ); continue; }
 		// its quads, each a place's
 		limen::stl::vector<ParticleVertex> vertices;
 		limen::stl::vector<uint32_t> indices;
@@ -606,15 +640,18 @@ void ext::vulkan::particles( const limen::renderer::Particles& frame ) {
 		graphic.initializeMesh( batch.mesh );
 		ext::vulkan::states::rebuild = true;
 	}
-	// one whose emitter is gone: its particles gone too
+	// one whose emitter is gone: its particles gone too, told once, and it free for another of its shape
 	for ( auto& [ key, batch ] : ::particleBatches ) {
-		if ( batch.seen ) continue;
+		if ( batch.seen || batch.told ) continue;
+		if ( batch.owner ) { if ( auto own = ::particleOwners.find( batch.owner ); own != ::particleOwners.end() && own->second == key ) ::particleOwners.erase( own ); batch.owner = 0; }
 		auto found = graphics.find( key );
 		if ( found == graphics.end() || !found->second.initialized ) continue;
 		GpuEmitter gone;
-		gone.spawn[2] = 1; gone.flags[0] = 4u;
-		found->second.updateBuffer( (const void*) &gone, sizeof( gone ), batch.emitterBuffer );
+		gone.spawn[2] = batch.cap; gone.flags[0] = 4u; // (all its places: the compute goes no further than its cap)
+		writes.emplace_back( ext::vulkan::BufferWrite{ &found->second.buffers.at( batch.emitterBuffer ), &written.emplace_back( gone ), sizeof( GpuEmitter ) } );
+		batch.told = ::particleFrames;
 	}
+	ext::vulkan::updateBuffers( writes );
 }
 void ext::vulkan::debug( const limen::renderer::Debug& frame ) {
 	if ( limen::scene::scenes.empty() ) return;

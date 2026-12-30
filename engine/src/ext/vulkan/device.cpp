@@ -1,4 +1,5 @@
 #if LIMEN_USE_VULKAN
+#include <limen/utils/debug/profile.h>
 
 #include <mutex>
 #include <limen/engine/scene/settings.h>
@@ -730,6 +731,7 @@ void ext::vulkan::Device::flushCommandBuffer( ext::vulkan::CommandBuffer& comman
 			this->waitTimeline( submitInfo, uploads, this->framesGraphics.semaphore, this->framesGraphics.submitted.last(), VK_PIPELINE_STAGE_TRANSFER_BIT );
 			this->waitTimeline( submitInfo, uploads, this->framesCompute.semaphore, this->framesCompute.submitted.last(), VK_PIPELINE_STAGE_TRANSFER_BIT );
 		}
+		LIMEN_PROFILE_ZONE( "upload: submitted" );
 		auto lock = this->lockQueue( queue );
 
 		if ( !commandBuffer.immediate && commandBuffer.queueType == QueueEnum::TRANSFER ) this->signalUploads( submitInfo, uploads );
@@ -869,6 +871,7 @@ VkResult ext::vulkan::Device::submitFrame( QueueEnum queueType, VkSubmitInfo* su
 		submitInfo.pNext = &own.timeline;
 	}
 	auto lock = this->lockQueue( queue );
+	LIMEN_PROFILE_ZONE( "frame: submitted" );
 	const VkResult result = vkQueueSubmit( queue, count, submits, fence );
 	VK_CHECK_QUEUE_CHECKPOINT( queue, result );
 	return result;

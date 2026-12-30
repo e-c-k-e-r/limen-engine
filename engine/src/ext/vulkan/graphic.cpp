@@ -95,7 +95,7 @@ void ext::vulkan::Graphic::initializeMesh( limen::Mesh& mesh, bool buffer ) {
 		descriptor.inputs.instance.count = 1;
 	}
 }
-bool ext::vulkan::Graphic::updateMesh( limen::Mesh& mesh ) {
+bool ext::vulkan::Graphic::updateMesh( limen::Mesh& mesh, limen::stl::vector<ext::vulkan::BufferWrite>* writes ) {
 	mesh.updateDescriptor();
 
 	descriptor.inputs.vertex = mesh.vertex;
@@ -116,7 +116,9 @@ bool ext::vulkan::Graphic::updateMesh( limen::Mesh& mesh ) {
 		for ( size_t i = 0; i < descriptor.inputs.NAME.attributes.size(); ++i ) {\
 			auto& attribute = descriptor.inputs.NAME.attributes[i];\
 			if ( attribute.pointer && attribute.length > 0 ) {\
-				rebuild = updateBuffer( (const void*) attribute.pointer, attribute.length, this->metadata.buffers[#NAME"["+attribute.descriptor.name+"]"] ) || rebuild;\
+				const auto& buffer = this->buffers.at( this->metadata.buffers[#NAME"["+attribute.descriptor.name+"]"] );\
+				if ( writes && buffer.staged && attribute.length <= buffer.allocationInfo.size ) writes->emplace_back( ext::vulkan::BufferWrite{ &buffer, (const void*) attribute.pointer, attribute.length } );\
+				else rebuild = updateBuffer( (const void*) attribute.pointer, attribute.length, buffer ) || rebuild;\
 			} else attribute.buffer = -1;\
 		}\
 	}

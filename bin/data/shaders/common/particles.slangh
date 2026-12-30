@@ -12,16 +12,17 @@ static const uint EMITTER_EXTENTS = 9; // xyz its shape's, w its shape (0 point,
 static const uint EMITTER_DIRECTION = 10; // xyz their way, w how far from it (degrees)
 static const uint EMITTER_GRAVITY = 11; // xyz (in its space when they are local), w damping
 static const uint EMITTER_MOTION = 12; // speed from, to; life from, to
-static const uint EMITTER_SIZE = 13; // size at start, at end; stretch; facing (0 eye, 1 velocity)
+static const uint EMITTER_SIZE = 13; // size at start, at end; stretch; facing (0 eye, 1 velocity, 2 level)
 static const uint EMITTER_COLOR_START = 14;
 static const uint EMITTER_COLOR_END = 15;
-static const uint EMITTER_SHEET = 16; // columns, rows, fps, its picture's frame's width over its height
+static const uint EMITTER_SHEET = 16; // columns, rows, fps (less than 0: each its own frame at random), its picture's frame's width over its height
 static const uint EMITTER_SPAWN = 17; // (as bits) spawned before this frame, how many now, its cap, its seed
 static const uint EMITTER_FLAGS = 18; // (as bits) 1 on its surface, 2 local, 4 hidden; its mask; how many attractors; 0
 static const uint EMITTER_TIME = 19; // x: the frame's seconds; y, z: how fast away from its shape's middle, from, to
+static const uint EMITTER_REGION = 20; // the part of its picture its sheet's frames are in: left, top, right, bottom
 // each attractor: its inverse (4 columns); its middle (xyz) and shape (w: 0 sphere, 1 box); its -z (xyz); its extents (xyz) and strength (w);
 // attenuation, directionality, its mask (as bits)
-static const uint EMITTER_ATTRACTORS = 20;
+static const uint EMITTER_ATTRACTORS = 21;
 static const uint ATTRACTOR_ROWS = 8;
 static const uint ATTRACTORS = 8;
 

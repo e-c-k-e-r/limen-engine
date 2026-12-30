@@ -1,4 +1,5 @@
 #include <limen/engine/effect/effect.h>
+#include <limen/utils/debug/profile.h>
 #include <cstdlib>
 #include <limen/engine/particles/behavior.h>
 #include <limen/engine/portal/behavior.h>
@@ -214,6 +215,7 @@ void limen::effect::draw( float dt ) {
 	limen::stl::vector<Shown> placed;
 	auto& controller = scene.getController();
 	const pod::PhysicsBody* eyeBody = controller.hasComponent<pod::PhysicsBody>() ? &controller.getComponent<pod::PhysicsBody>() : nullptr;
+	{ LIMEN_PROFILE_ZONE( "effects: held" );
 	for ( auto it = ::held.begin(); it != ::held.end(); ) {
 		auto* entity = limen::Entity::find( it->first );
 		if ( !entity ) { it = ::held.erase( it ); continue; }
@@ -274,6 +276,7 @@ void limen::effect::draw( float dt ) {
 		}
 		placed.emplace_back( s );
 		++it;
+	}
 	}
 	for ( auto& s : ::shown ) { s.drawn = true; if ( s.sprite.follow ) s.sprite.follow( s.sprite.at ); }
 	for ( const auto* list : { &::shown, &placed } ) for ( const auto& s : *list ) {
@@ -362,5 +365,6 @@ void limen::effect::draw( float dt ) {
 	}
 	limen::particles::sprites( sprites ); // (the CPU's particles)
 	limen::portal::frames( sprites ); // (the portals' frames)
+	LIMEN_PROFILE_ZONE( "effects: to the renderer" );
 	limen::renderer::worldSprites( limen::renderer::WorldSprites{ sprites, view, projection } );
 }

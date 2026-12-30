@@ -107,6 +107,23 @@ namespace impl {
 	};
 #pragma pack(pop)
 
+	// a 7.3 VTF's resource (its dictionary after its header: a 3 byte tag, flags, an offset into the file or, flag 2, the value itself): where it
+	// is; false: before 7.3, or none of that tag
+	bool resourceAt( const limen::stl::vector<uint8_t>& buffer, uint32_t tag, uint32_t& at ) {
+		if ( buffer.size() < 80 ) return false;
+		const auto* header = (const VTFHeader*) buffer.data();
+		if ( header->version[0] != 7 || header->version[1] < 3 ) return false;
+		uint32_t count = 0;
+		std::memcpy( &count, buffer.data() + 68, 4 );
+		for ( uint32_t i = 0; i < count && 80 + ( i + 1 ) * 8 <= buffer.size(); ++i ) {
+			const uint8_t* entry = buffer.data() + 80 + i * 8;
+			if ( ( (uint32_t) entry[0] | ( (uint32_t) entry[1] << 8 ) | ( (uint32_t) entry[2] << 16 ) ) != tag ) continue;
+			std::memcpy( &at, entry + 4, 4 );
+			return true;
+		}
+		return false;
+	}
+
 	inline size_t getMipSize( uint32_t format, int width, int height ) {
 		int blocksX = (width + 3) / 4;
 		int blocksY = (height + 3) / 4;
@@ -413,6 +430,8 @@ bool ext::valve::loadVtf( pod::Image& image, const limen::stl::string& filename 
 	if ( header->lowResImageFormat != 0xFFFFFFFF ) {
 		offset += impl::getMipSize(header->lowResImageFormat, header->lowResImageWidth, header->lowResImageHeight);
 	}
+	// (7.3: where its picture is, as its resources say: a sheet's, or another resource's, may be before it)
+	if ( uint32_t at = 0; impl::resourceAt( buffer, 0x30, at ) && at < buffer.size() ) offset = at;
 	int numFaces = 1;
 	int numFrames = std::max<int>(1, header->frames);
 	if ( singleFaceSize > 0 && numFrames > 0 ) {
@@ -570,3 +589,33 @@ static limen::init::Registration valveImageLoaders( []{
 	} );
 }, []{ limen::asset::unregisterLoader( { "vtf", "vmt" }, TYPE_HASH( pod::Image ) ); } );
 #endif
+bool ext::valve::vtfSheet( const limen::stl::string& filename, Sheet& sheet ) {
+	sheet = {};
+	limen::stl::vector<uint8_t> buffer;
+	if ( !limen::io::readAsBuffer( buffer, filename ) || buffer.size() < 80 || strncmp( (const char*) buffer.data(), "VTF", 3 ) != 0 ) return false;
+	uint32_t at = 0;
+	if ( !impl::resourceAt( buffer, 0x10, at ) || (size_t) at + 12 > buffer.size() ) return false;
+	// its size, its version (1: four pictures a frame, the first drawn), its sequences: each its number, clamped, its frames, its length; each frame
+	// how long and its part of the picture (psheet.cpp's CSheet)
+	size_t p = (size_t) at + 4;
+	bool ok = true;
+	const auto i32 = [&]() -> int32_t { int32_t v = 0; if ( p + 4 > buffer.size() ) { ok = false; return 0; } std::memcpy( &v, buffer.data() + p, 4 ); p += 4; return v; };
+	const auto f32 = [&]() -> float { float v = 0; if ( p + 4 > buffer.size() ) { ok = false; return 0; } std::memcpy( &v, buffer.data() + p, 4 ); p += 4; return v; };
+	const int32_t version = i32(), sequences = i32();
+	const int32_t pictures = version ? 4 : 1;
+	for ( int32_t s = 0; s < sequences && ok && s < 64; ++s ) {
+		Sheet::Sequence sequence;
+		sequence.number = i32();
+		sequence.clamp = i32() != 0;
+		const int32_t frames = i32();
+		f32(); // (its length: the sum of its frames')
+		for ( int32_t f = 0; f < frames && ok && f < 512; ++f ) {
+			Sheet::Frame frame;
+			frame.seconds = f32();
+			for ( int32_t k = 0; k < pictures; ++k ) { const float l = f32(), t = f32(), r = f32(), b = f32(); if ( k == 0 ) frame.uv = { l, t, r, b }; }
+			sequence.frames.emplace_back( frame );
+		}
+		sheet.sequences.emplace_back( std::move( sequence ) );
+	}
+	return ok && !sheet.sequences.empty();
+}

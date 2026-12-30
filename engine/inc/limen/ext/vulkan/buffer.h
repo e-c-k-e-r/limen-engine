@@ -86,5 +86,10 @@ namespace ext {
 			uint32_t instances = 1;
 			bool aliased = false;
 		};
+
+		// buffers written whole at once, each as Buffer::update writes one (its copies for the frames in flight, the first time): the staged ones from one
+		// staging buffer in one submission, not one each (a frame's particle emitters'); one bigger than it was made is made again, as update does
+		struct LIMEN_API BufferWrite { const ext::vulkan::Buffer* buffer = NULL; const void* data = NULL; VkDeviceSize length = 0; };
+		void LIMEN_API updateBuffers( const limen::stl::vector<BufferWrite>& writes );
 	}
 }

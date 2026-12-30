@@ -518,10 +518,10 @@ void limen::scene::tick() {
 	{ LIMEN_PROFILE_ZONE("graph: animation"); limen::animator::tick( scene, limen::physics::time::delta ); }
 	{ LIMEN_PROFILE_ZONE("graph tick"); ::lateTick( scene ); }
 
-	limen::debug::draw( limen::time::delta );
-	limen::text::drawWorlds( limen::time::delta );
+	{ LIMEN_PROFILE_ZONE("debug draw"); limen::debug::draw( limen::time::delta ); }
+	{ LIMEN_PROFILE_ZONE("world text"); limen::text::drawWorlds( limen::time::delta ); }
 	{ LIMEN_PROFILE_ZONE("particles"); limen::particles::update( limen::time::delta ); }
-	limen::effect::draw( limen::time::delta );
+	{ LIMEN_PROFILE_ZONE("effects"); limen::effect::draw( limen::time::delta ); }
 	{ LIMEN_PROFILE_ZONE("gui flush"); limen::gui::flush(); }
 }
 void limen::scene::render() {

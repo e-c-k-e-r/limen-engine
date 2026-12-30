@@ -137,7 +137,9 @@ namespace ext {
 
 			// raster
 			void initializeMesh( limen::Mesh& mesh, bool buffer = true );
-			bool updateMesh( limen::Mesh& mesh );
+			// its mesh's buffers written again (true: one was made bigger, its draws are to be recorded again); `writes`: what fits added to them instead,
+			// for ext::vulkan::updateBuffers to write with others in one copy
+			bool updateMesh( limen::Mesh& mesh, limen::stl::vector<ext::vulkan::BufferWrite>* writes = NULL );
 			// raytrace; skinned: `copies` of the skinned vertices one after another (an object's each), a BLAS of each draw for each, draw-major
 			void generateBottomAccelerationStructures( size_t copies = 1 );
 			// the scene's one TLAS, created empty with room for `capacity` so readers always have one and grown when needed

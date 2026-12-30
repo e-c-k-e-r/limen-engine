@@ -168,9 +168,10 @@ namespace limen {
 			pod::Vector3f velocity = {};
 			uint64_t spawned = 0; // sent out before this frame
 			uint32_t count = 0; // sent out over this frame
-			TextureId texture = 0; // its picture, a sheet of columns by rows of frames (fps 0: over a particle's life)
+			TextureId texture = 0; // its picture, a sheet of columns by rows of frames in `region` of it (fps 0: over a particle's life; less: each its own at random)
 			uint32_t columns = 1, rows = 1;
 			float fps = 0.0f, aspect = 1.0f; // (a frame's width over its height)
+			pod::Vector4f region = { 0, 0, 1, 1 }; // left, top, right, bottom
 			WorldSprite::Blend blend = WorldSprite::ADDITIVE;
 		};
 		struct LIMEN_API Particles {

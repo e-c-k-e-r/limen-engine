@@ -24,10 +24,12 @@ namespace limen {
 			uint32_t burst = 0; // sent out at once as it starts (Start sends out as many again)
 			float duration = 0.0f; // (s) how long it sends them out once started; 0: until stopped
 			pod::ParticleSettings settings;
-			// its picture: a sheet of columns by rows of frames (a VTF's frames each its own), its frames a second round and round (0: over a particle's life)
+			// its picture: a sheet of columns by rows of frames in `region` of it (a VTF's frames each its own), its frames a second round and round (0: over
+			// a particle's life; less: each its own frame at random, held: Source's Sequence Random over a sheet of single frames)
 			limen::stl::string image = "effect://disk";
 			uint32_t columns = 1, rows = 1;
 			float fps = 0.0f;
+			pod::Vector4f region = { 0, 0, 1, 1 }; // left, top, right, bottom
 			uint8_t blend = 1; // limen::renderer::WorldSprite::Blend: over what is behind by its alpha, added (light, fire), darkening
 
 			// runtime state, not properties: its share of a particle owed, those to send out at once, where it was (its velocity), how many it has sent out
@@ -61,6 +63,7 @@ namespace limen {
 			limen::stl::string image;
 			uint32_t burst = 0, columns = 1, rows = 1;
 			float duration = 0.0f, fps = 0.0f;
+			pod::Vector4f region = { 0, 0, 1, 1 };
 			uint8_t blend = 1;
 		};
 		using Effects = std::function<bool( const limen::stl::string& name, limen::stl::vector<Part>& out )>;

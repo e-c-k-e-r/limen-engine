@@ -1,4 +1,5 @@
 #include <limen/engine/particles/behavior.h>
+#include <limen/engine/object/behavior.h>
 #include <limen/engine/effect/effect.h>
 #include <limen/engine/description/description.h>
 #include <limen/engine/io/io.h>
@@ -31,12 +32,15 @@ namespace {
 	limen::stl::vector<pod::ParticleAttractor> pulling; // the frame's
 
 	pod::Matrix4f modelOf( limen::Object& self ) { return limen::transform::model( limen::transform::flatten( self.getComponent<pod::Transform<>>() ) ); }
+	// queued for deletion: out of the game now, though freed (and out of the lists) a frame later (a scene loaded over its own: its emitters'
+	// last frame would be sent out into the new one's)
+	bool gone( limen::Object& self ) { return self.getComponent<limen::ObjectBehavior::State>().system.markedForDeletion; }
 
 	limen::stl::vector<std::pair<limen::stl::string, limen::particles::Effects>> effectSources;
 	std::mutex effectsMutex;
 	void apply( Emitting& m, const limen::particles::Part& part ) {
 		m.settings = part.settings; m.image = part.image; m.burst = part.burst; m.duration = part.duration;
-		m.columns = part.columns; m.rows = part.rows; m.fps = part.fps; m.blend = part.blend;
+		m.columns = part.columns; m.rows = part.rows; m.fps = part.fps; m.blend = part.blend; m.region = part.region;
 		m.run.bursts = m.emitting ? part.burst : 0;
 	}
 	// its effect's parts: the first its own, the rest emitters of their own under it (made as it is first moved, not as it is made)
@@ -142,7 +146,7 @@ void limen::particles::update( float dt ) {
 	::pulling.clear();
 	for ( auto* self : ::attractors ) {
 		const auto& m = self->getComponent<Attracting>();
-		if ( !m.active ) continue;
+		if ( !m.active || ::gone( *self ) ) continue;
 		auto a = m.attractor;
 		a.model = ::modelOf( *self );
 		::pulling.emplace_back( a );
@@ -152,8 +156,9 @@ void limen::particles::update( float dt ) {
 	static limen::stl::vector<limen::renderer::ParticleEmitterFrame> frames;
 	frames.clear();
 	// (an effect's parts made as its emitter is first moved: what is made now is moved from the next frame)
-	for ( size_t i = 0; i < ::emitters.size(); ++i ) if ( auto& m = ::emitters[i]->getComponent<Emitting>(); !m.run.parted ) ::parted( *::emitters[i], m );
+	for ( size_t i = 0; i < ::emitters.size(); ++i ) if ( auto& m = ::emitters[i]->getComponent<Emitting>(); !m.run.parted && !::gone( *::emitters[i] ) ) ::parted( *::emitters[i], m );
 	for ( auto* self : ::emitters ) {
+		if ( ::gone( *self ) ) { ::running.erase( self->uid() ); continue; }
 		auto& m = self->getComponent<Emitting>();
 		// (its randoms its own: its seed mixed with which it is)
 		pod::ParticleSettings settings = m.settings;
@@ -189,7 +194,8 @@ void limen::particles::update( float dt ) {
 				f.texture = picture->frames.front();
 				const bool layered = picture->frames.size() > 1;
 				f.columns = layered ? 1 : std::max<uint32_t>( m.columns, 1 ); f.rows = layered ? 1 : std::max<uint32_t>( m.rows, 1 );
-				f.aspect = picture->aspect * (float) f.rows / (float) f.columns;
+				f.region = layered ? pod::Vector4f{ 0, 0, 1, 1 } : m.region;
+				f.aspect = picture->aspect * ( ( f.region.z - f.region.x ) / std::max( 1.0e-6f, f.region.w - f.region.y ) ) * (float) f.rows / (float) f.columns;
 			}
 			f.fps = m.fps;
 			f.blend = (limen::renderer::WorldSprite::Blend) m.blend;
@@ -218,18 +224,21 @@ void limen::particles::sprites( limen::stl::vector<limen::renderer::WorldSprite>
 		const bool layered = picture->frames.size() > 1;
 		const uint32_t columns = std::max<uint32_t>( m.columns, 1 ), rows = std::max<uint32_t>( m.rows, 1 );
 		const uint32_t frames = layered ? (uint32_t) picture->frames.size() : columns * rows;
-		const float aspect = layered ? picture->aspect : picture->aspect * (float) rows / (float) columns;
+		const pod::Vector4f region = layered ? pod::Vector4f{ 0, 0, 1, 1 } : m.region;
+		const float aspect = layered ? picture->aspect : picture->aspect * ( ( region.z - region.x ) / std::max( 1.0e-6f, region.w - region.y ) ) * (float) rows / (float) columns;
 		found->second.each( ::modelOf( *self ), [&]( const limen::particles::Emitter::Shown& p ) {
 			limen::renderer::WorldSprite w;
 			w.blend = (limen::renderer::WorldSprite::Blend) m.blend;
 			w.color = s.colorStart + ( s.colorEnd - s.colorStart ) * p.t;
 			if ( w.color.w <= 0.0f ) return;
-			const uint32_t frame = m.fps > 0.0f ? (uint32_t) ( (uint64_t) ( p.age * m.fps ) % frames ) : std::min( frames - 1, (uint32_t) ( p.t * frames ) );
+			const uint32_t frame = m.fps < 0.0f ? std::min( frames - 1, (uint32_t) ( limen::particles::random( s.seed, p.index, 31 ) * frames ) )
+				: m.fps > 0.0f ? (uint32_t) ( (uint64_t) ( p.age * m.fps ) % frames ) : std::min( frames - 1, (uint32_t) ( p.t * frames ) );
 			if ( layered ) w.texture = picture->frames[frame];
 			else {
 				w.texture = picture->frames[0];
 				const float column = (float) ( frame % columns ), row = (float) ( frame / columns );
-				w.uv = { column / columns, row / rows, ( column + 1 ) / columns, ( row + 1 ) / rows };
+				const float width = ( region.z - region.x ) / columns, height = ( region.w - region.y ) / rows;
+				w.uv = { region.x + column * width, region.y + row * height, region.x + ( column + 1 ) * width, region.y + ( row + 1 ) * height };
 			}
 			const float half = ( s.size.x + ( s.size.y - s.size.x ) * p.t ) * 0.5f;
 			const float across = half * aspect;
@@ -241,6 +250,12 @@ void limen::particles::sprites( limen::stl::vector<limen::renderer::WorldSprite>
 				w.facing = limen::renderer::WorldSprite::AXIS;
 				w.axis = p.velocity / speed;
 				w.corners[0] = { -across, -along, 0 }; w.corners[1] = { -across, along, 0 }; w.corners[2] = { across, along, 0 }; w.corners[3] = { across, -along, 0 };
+			} else if ( s.facing == pod::ParticleSettings::LEVEL ) {
+				// lying level, facing up, turned about up at random
+				const float turn = limen::particles::random( s.seed, p.index, 30 ) * 6.28318530718f;
+				const pod::Vector3f x = pod::Vector3f{ std::cos( turn ), 0, std::sin( turn ) } * across, z = pod::Vector3f{ -std::sin( turn ), 0, std::cos( turn ) } * half;
+				w.facing = limen::renderer::WorldSprite::FIXED;
+				w.corners[0] = p.position - x + z; w.corners[1] = p.position - x - z; w.corners[2] = p.position + x - z; w.corners[3] = p.position + x + z;
 			} else {
 				w.facing = limen::renderer::WorldSprite::EYE;
 				w.corners[0] = { -across, -half, 0 }; w.corners[1] = { -across, half, 0 }; w.corners[2] = { across, half, 0 }; w.corners[3] = { across, -half, 0 };
@@ -294,7 +309,7 @@ const limen::property::Table& limen::ParticleEmitterBehavior::State::properties(
 		LIMEN_PROPERTY( settings.size, "particles.size", "how big (m): at their start, at their end" ),
 		LIMEN_PROPERTY( settings.colorStart, "particles.colorStart", "their colour at their start" ),
 		LIMEN_PROPERTY( settings.colorEnd, "particles.colorEnd", "their colour at their end" ),
-		LIMEN_PROPERTY( settings.facing, "particles.facing", "to the eye, or along their way" ).named( { { "eye", S::EYE }, { "velocity", S::VELOCITY } } ),
+		LIMEN_PROPERTY( settings.facing, "particles.facing", "to the eye, along their way, or lying level" ).named( { { "eye", S::EYE }, { "velocity", S::VELOCITY }, { "level", S::LEVEL } } ),
 		LIMEN_PROPERTY( settings.stretch, "particles.stretch", "facing their way: how much longer a m/s (m)" ).min( 0 ),
 		LIMEN_PROPERTY( settings.local, "particles.local", "they move with it" ),
 		LIMEN_PROPERTY( settings.simulation, "particles.simulation", "how the CPU moves them: closed (worked out from their age) where no attractor reaches them, else simulated" ).named( { { "auto", S::AUTO }, { "closed", S::CLOSED }, { "simulated", S::SIMULATED } } ),
@@ -303,7 +318,8 @@ const limen::property::Table& limen::ParticleEmitterBehavior::State::properties(
 		LIMEN_PROPERTY( image, "particles.image", "their picture" ).file(),
 		LIMEN_PROPERTY( columns, "particles.columns", "its sheet's frames across" ).min( 1 ),
 		LIMEN_PROPERTY( rows, "particles.rows", "its sheet's frames down" ).min( 1 ),
-		LIMEN_PROPERTY( fps, "particles.fps", "its frames a second, round and round; 0: over their life" ).min( 0 ),
+		LIMEN_PROPERTY( fps, "particles.fps", "its frames a second, round and round; 0: over their life; less: each its own at random" ),
+		LIMEN_PROPERTY( region, "particles.region", "the part of its picture its sheet's frames are in: left, top, right, bottom" ),
 		LIMEN_PROPERTY( blend, "particles.blend", "over what is behind by their alpha, added to it, or darkening it" ).named( { { "alpha", 0 }, { "additive", 1 }, { "modulate", 2 } } ),
 	} );
 	return table;

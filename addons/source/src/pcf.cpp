@@ -137,6 +137,41 @@ namespace {
 		return ::blends[material] = blend;
 	}
 
+	// a material's sheet (its $basetexture's VTF's, read once): its frames as a grid of columns by rows in a region of the picture, where they are one
+	// (mksheet's sheets: frames alike, side by side); and whether each sequence is a single frame (a particle takes one at random: Sequence Random)
+	struct Grid { uint32_t columns = 1, rows = 1; pod::Vector4f region = { 0, 0, 1, 1 }; bool single = false, read = false; };
+	limen::stl::unordered_map<limen::stl::string, Grid> grids;
+	Grid gridOf( const limen::stl::string& material ) {
+		if ( const auto found = ::grids.find( material ); found != ::grids.end() ) return found->second;
+		Grid grid;
+		ext::valve::Vmt vmt;
+		ext::valve::Sheet sheet;
+		auto texture = ext::valve::loadVmt( vmt, "materials/" + material ) ? vmt.text( "$basetexture" ) : limen::stl::string();
+		if ( !texture.empty() && ext::valve::vtfSheet( "valve://materials/" + limen::string::lowercase( limen::string::replace( texture, "\\", "/" ) ) + ".vtf", sheet ) ) {
+			// its distinct frames' lefts and tops: a grid where every frame is a cell of the region they span
+			limen::stl::vector<pod::Vector4f> frames;
+			bool single = true;
+			for ( const auto& sequence : sheet.sequences ) {
+				single &= sequence.frames.size() <= 1;
+				for ( const auto& frame : sequence.frames ) if ( std::none_of( frames.begin(), frames.end(), [&]( const auto& f ) { return limen::vector::norm( f - frame.uv ) < 1.0e-4f; } ) ) frames.emplace_back( frame.uv );
+			}
+			limen::stl::vector<float> lefts, tops;
+			const auto add = []( limen::stl::vector<float>& to, float v ) { if ( std::none_of( to.begin(), to.end(), [&]( float u ) { return std::fabs( u - v ) < 1.0e-3f; } ) ) to.emplace_back( v ); };
+			pod::Vector4f region = { 1, 1, 0, 0 };
+			for ( const auto& f : frames ) { add( lefts, f.x ); add( tops, f.y ); region = { std::min( region.x, f.x ), std::min( region.y, f.y ), std::max( region.z, f.z ), std::max( region.w, f.w ) }; }
+			const uint32_t columns = (uint32_t) std::max<size_t>( 1, lefts.size() ), rows = (uint32_t) std::max<size_t>( 1, tops.size() );
+			bool even = !frames.empty() && frames.size() == (size_t) columns * rows;
+			const float width = ( region.z - region.x ) / columns, height = ( region.w - region.y ) / rows;
+			for ( const auto& f : frames ) even &= std::fabs( ( f.z - f.x ) - width ) < 0.01f && std::fabs( ( f.w - f.y ) - height ) < 0.01f;
+			// (not a grid: its first frame alone)
+			if ( even ) { grid.columns = columns; grid.rows = rows; grid.region = region; }
+			else if ( !frames.empty() ) grid.region = frames.front();
+			grid.single = single && even && frames.size() > 1;
+			grid.read = true;
+		}
+		return ::grids[material] = grid;
+	}
+
 	// Source's axes and units as the engine's (a direction's: its axes alone)
 	pod::Vector3f placed( const pod::Vector3f& v ) { return ::impl::convertPos( v ); }
 	pod::Vector3f turned( const pod::Vector3f& v ) { return ::impl::convertPos( v, 1.0f ); }
@@ -255,9 +290,13 @@ namespace {
 				fade = { c.x, c.y, c.z };
 			}
 		} );
+		bool level = false, randomFrame = false;
 		each( "renderers", [&]( const Element& op, const limen::stl::string& function ) {
 			if ( function == "render_sprite_trail" ) trails = true;
+			// (orientation_type 2: PARTICLE_ORIENTATION_WORLD_Z_ALIGNED, lying level)
+			if ( function == "render_animated_sprites" && (int) op.number( "orientation_type", 0.0f ) == 2 ) level = true;
 		} );
+		each( "initializers", [&]( const Element& op, const limen::stl::string& function ) { if ( function == "Sequence Random" && op.number( "sequence_max", 0.0f ) > op.number( "sequence_min", 0.0f ) ) randomFrame = true; } );
 		// its scale where it ends: as far between as its life reaches into the scale's time
 		if ( scaleTo > scaleFrom ) endScale = startScale + ( endScale - startScale ) * std::clamp( ( 0.5f * ( s.lifetime.x + s.lifetime.y ) - scaleFrom ) / ( scaleTo - scaleFrom ), 0.0f, 1.0f );
 		const float across = 2.0f * radius * ::impl::sourceToMeters;
@@ -266,7 +305,14 @@ namespace {
 		const pod::Vector3f end = fade.x >= 0.0f ? pod::Vector3f{ fade.x * tint.x, fade.y * tint.y, fade.z * tint.z } : pod::Vector3f{ s.colorStart.x, s.colorStart.y, s.colorStart.z };
 		s.colorEnd = { end.x, end.y, end.z, fadesOut ? 0.0f : s.colorStart.w };
 		if ( trails ) { s.facing = S::VELOCITY; s.stretch = trail; }
-		if ( !material.empty() ) { part.image = "valve://materials/" + material; part.blend = ::blendOf( material ); }
+		else if ( level ) s.facing = S::LEVEL;
+		if ( !material.empty() ) {
+			part.image = "valve://materials/" + material; part.blend = ::blendOf( material );
+			// its sheet's frames: one at random of single frames (Sequence Random), else over its life
+			const auto grid = ::gridOf( material );
+			part.columns = grid.columns; part.rows = grid.rows; part.region = grid.region;
+			if ( grid.single && randomFrame ) part.fps = -1.0f;
+		}
 		if ( s.rate > 0.0f || part.burst > 0 ) effect.parts.emplace_back( part );
 		// its children: each a part of its own (four deep at most)
 		if ( depth >= 4 ) return;

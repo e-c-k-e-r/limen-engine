@@ -246,6 +246,46 @@ bool ext::vulkan::Buffer::update( const void* data, VkDeviceSize length ) const 
 	device->flushCommandBuffer(commandBuffer);
 	return false;
 }
+void ext::vulkan::updateBuffers( const limen::stl::vector<BufferWrite>& writes ) {
+	struct Copy { VkBuffer to; size_t first, count; };
+	STATIC_THREAD_LOCAL(limen::stl::vector<uint8_t>, blob);
+	STATIC_THREAD_LOCAL(limen::stl::vector<VkBufferCopy>, regions);
+	STATIC_THREAD_LOCAL(limen::stl::vector<Copy>, copies);
+	bool afterFrames = false;
+	ext::vulkan::Device* device = NULL;
+	for ( const auto& w : writes ) {
+		const auto* b = w.buffer;
+		if ( !b || !b->buffer || !w.length || !w.data ) continue;
+		// (what Buffer::update does alone: made again bigger, or written where it is mapped)
+		if ( w.length > b->allocationInfo.size || !b->staged ) { b->update( w.data, w.length ); continue; }
+		VkDeviceSize length = w.length;
+		if ( b->count > 1 && b->stride && length > b->stride ) length = b->stride;
+		const bool broadcast = !b->written;
+		b->written = true;
+		afterFrames = afterFrames || !broadcast;
+		if ( !device ) device = b->device ? b->device : &ext::vulkan::device;
+		const VkDeviceSize at = blob.size();
+		blob.insert( blob.end(), (const uint8_t*) w.data, (const uint8_t*) w.data + length );
+		Copy copy{ b->buffer, regions.size(), 0 };
+		if ( broadcast && b->count > 1 ) {
+			for ( size_t i = 0; i < b->count; ++i ) regions.emplace_back( VkBufferCopy{ at, b->getOffset( i ), length } );
+		} else {
+			const VkDeviceSize offset = VK_UBO_USE_N_BUFFERS && b->count == ext::vulkan::swapchain.buffers ? b->getOffset( states::currentBuffer ) : 0;
+			regions.emplace_back( VkBufferCopy{ at, offset, length } );
+		}
+		copy.count = regions.size() - copy.first;
+		copies.emplace_back( copy );
+	}
+	if ( copies.empty() ) return;
+	Buffer staging = device->fetchTransientBuffer( blob.data(), blob.size(), VK_BUFFER_USAGE_TRANSFER_SRC_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT );
+	if ( !staging.buffer ) return;
+	auto commandBuffer = device->fetchCommandBuffer( QueueEnum::TRANSFER );
+	commandBuffer.afterFrames = afterFrames; // (over what a frame may be reading: the frames submitted before it finish first)
+		device->LIMEN_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, "copyBuffers" );
+		if ( afterFrames ) ::afterCopies( commandBuffer );
+		for ( const auto& copy : copies ) vkCmdCopyBuffer( commandBuffer, staging.buffer, copy.to, (uint32_t) copy.count, regions.data() + copy.first );
+	device->flushCommandBuffer( commandBuffer );
+}
 bool ext::vulkan::Buffer::download( void* data, VkDeviceSize length ) const {
 	if ( !buffer || !data || !length || length > allocationInfo.size ) return false;
 	ext::vulkan::Device* device = this->device ? this->device : &ext::vulkan::device;

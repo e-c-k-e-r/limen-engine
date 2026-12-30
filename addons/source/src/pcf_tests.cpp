@@ -1,5 +1,6 @@
 // Source's particle systems (ext::valve::readPcf): Portal's portals.pcf read as the engine's emitters, `test Valve_Pcf`
 #include <limen/ext/valve/pcf.h>
+#include <limen/ext/valve/vtf.h>
 #include <limen/utils/io/file.h>
 #include <limen/utils/tests/tests.h>
 #include <cmath>
@@ -45,4 +46,24 @@ TEST_WHEN(Valve_PcfEffectsByNameAreTheGames, limen::io::exists( "valve://particl
 		EXPECT_NEAR( s.lifetime.x, 1.0f, 1.0e-5f );
 	}
 	EXPECT_TRUE( !limen::particles::effect( "no_such_effect", parts ) );
+})
+
+// the mist over Portal's goo: its smoke a sheet's single frames (particle/smoke1's VTF 7.3, its picture after its sheet), each particle one of them at
+// random, lying level (render_animated_sprites' orientation_type 2), `test Valve_PcfMist`
+TEST_WHEN(Valve_PcfMistIsLevelSheetFramesAtRandom, limen::io::exists( "valve://particles/environment.pcf" ) && limen::io::exists( "valve://materials/particle/smoke1/smoke1.vtf" ), {
+	limen::stl::vector<limen::particles::Part> parts;
+	EXPECT_TRUE( limen::particles::effect( "water_mist_1024_512", parts ) );
+	if ( parts.empty() ) return;
+	const auto& part = parts.front();
+	EXPECT_EQ( part.settings.facing, pod::ParticleSettings::LEVEL );
+	EXPECT_LT( part.fps, 0.0f );
+	EXPECT_EQ( part.columns, 6u );
+	EXPECT_EQ( part.rows, 1u );
+	EXPECT_NEAR( part.region.w, 0.662f, 0.01f ); // (its frames in its top two thirds)
+	// its picture read from where its resources say, after its sheet: smoke, not the sheet's numbers
+	pod::Image image;
+	EXPECT_TRUE( ext::valve::loadVtf( image, "valve://materials/particle/smoke1/smoke1.vtf" ) );
+	size_t clear = 0;
+	for ( size_t i = 3; i < image.pixels.size(); i += 4 ) clear += image.pixels[i] == 0;
+	EXPECT_GT( clear, image.pixels.size() / 4 / 4 ); // (much of a puff's sheet is clear)
 })
