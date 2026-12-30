@@ -517,8 +517,8 @@ TEST(Npc_AWordThatHoldsWhileAQuestBitIsSetAndUntilItIsHurt, {
 	limen::io::detach( self ); limen::io::forget( key );
 })
 
-// one hurt by one its allies tolerate: those that see it within its `shared` reach are provoked as it is, and know where the one that did it is;
-// one past its reach is not
+// one hurt by one its allies tolerate: those that see it within its `shared` reach are provoked as it is, and know the one that did it as it
+// does, where it was, enough to make it their enemy unseen (Source's squad); one past its reach is not
 TEST(Npc_AnAllyThatSeesItHurtIsProvokedAsItIs, {
 	Clock clock( 7400.0 );
 	const size_t key = 0x40B20009;
@@ -543,6 +543,12 @@ TEST(Npc_AnAllyThatSeesItHurtIsProvokedAsItIs, {
 	EXPECT_EQ( limen::npc::regard( near, attacker ).disposition, limen::npc::HATE );
 	EXPECT_EQ( limen::npc::regard( far, attacker ).disposition, limen::npc::NEUTRAL );
 	EXPECT_EQ( near.getComponent<limen::NpcBehavior::State>().run.known.size(), (size_t) 1 );
+	if ( !near.getComponent<limen::NpcBehavior::State>().run.known.empty() ) {
+		const auto& told = near.getComponent<limen::NpcBehavior::State>().run.known.front();
+		EXPECT_EQ( (int) told.level, 3 );
+		EXPECT_TRUE( told.seen >= 0.0 );
+		EXPECT_NEAR( told.at.x, -10.0f, 1.0e-3f ); // (where the one that did it was)
+	}
 	EXPECT_TRUE( far.getComponent<limen::NpcBehavior::State>().run.known.empty() );
 	EXPECT_EQ( near.getComponent<limen::NpcBehavior::State>().run.hurt, -1.0 ); // (provoked, not hurt)
 	clock.at( 7416.0 );

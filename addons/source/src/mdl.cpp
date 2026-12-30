@@ -385,6 +385,8 @@ namespace impl {
 		}
 	}
 
+	// each eye's bone (eye.N) by its model and eyeball, made as its mesh is read
+	limen::stl::unordered_map<limen::stl::string, int32_t> eyeJoints;
 	// what each bone's vertices are carried by from the bind pose to the rest pose, where they differ (none: as they are)
 	limen::stl::vector<pod::Matrix4f> posing;
 	if ( rested && bones && !bones->empty() ) {
@@ -547,9 +549,27 @@ namespace impl {
 				// an eye's: its iris projected over it, in its second coordinates (Source's eyes shader's $iris, a material's detail on them)
 				pod::Vector4f irisU = {}, irisV = {};
 				bool eye = false;
+				int32_t eyeJoint = -1;
 				if ( mdlMesh.materialtype == 1 && 0 <= mdlMesh.materialparam && mdlMesh.materialparam < mdlModels[m].numeyeballs ) {
 					const size_t at = (size_t) ( (const uint8_t*) &mdlModels[m] - mdlBuffer.data() ) + mdlModels[m].eyeballindex + mdlMesh.materialparam * sizeof(impl::mstudioeyeball_t);
-					if ( at + sizeof(impl::mstudioeyeball_t) <= mdlBuffer.size() ) eye = impl::irisProjection( mdlBuffer.data(), mdlBuffer.size(), mdlHdr, *(const impl::mstudioeyeball_t*)( mdlBuffer.data() + at ), irisU, irisV );
+					if ( at + sizeof(impl::mstudioeyeball_t) <= mdlBuffer.size() ) {
+						const auto& eyeball = *(const impl::mstudioeyeball_t*)( mdlBuffer.data() + at );
+						eye = impl::irisProjection( mdlBuffer.data(), mdlBuffer.size(), mdlHdr, eyeball, irisU, irisV );
+						// (a bone of its own at its middle under its own bone, which its vertices go with: turned, the iris on it turns, where it looks,
+						// Source's moving the projection; named eye.N, after the file's bones)
+						if ( eye && bones && 0 <= eyeball.bone && eyeball.bone < mdlHdr->numbones ) {
+							const auto key = FMT_FORMAT( "eye.{}.{}", m, mdlMesh.materialparam );
+							if ( const auto found = eyeJoints.find( key ); found != eyeJoints.end() ) eyeJoint = found->second;
+							else {
+								impl::MdlBone joint;
+								joint.name = FMT_FORMAT( "eye.{}", eyeJoints.size() );
+								joint.parent = eyeball.bone;
+								joint.position = impl::convertPos( eyeball.org, scale );
+								eyeJoint = eyeJoints[key] = (int32_t) bones->size();
+								bones->emplace_back( std::move( joint ) );
+							}
+						}
+					}
 				}
 
 				auto& meshlet = meshlets.emplace_back();
@@ -615,6 +635,8 @@ namespace impl {
 									if ( limen::vector::norm( normal ) > 0.0f ) vert.normal = limen::vector::normalize( normal );
 									if ( limen::vector::norm( tangent ) > 0.0f ) { tangent = limen::vector::normalize( tangent ); vert.tangent = { tangent.x, tangent.y, tangent.z, vert.tangent.w }; }
 								}
+								// (an eye's with its eye's bone alone, once posed by the bones it had)
+								if ( eyeJoint >= 0 ) { vert.joints = { (uint16_t) eyeJoint, 0, 0, 0 }; vert.weights = { 1, 0, 0, 0 }; }
 
 								auto& bounds = meshlet.primitive.instance.bounds;
 								if ( vertRemap.size() == 1 ) {

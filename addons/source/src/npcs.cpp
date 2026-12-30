@@ -266,6 +266,8 @@ namespace {
 		// (its aim bends its body by the pose parameters its sequences' aim layers are weighed by: Source's yaw turns left)
 		b.set( "npc.aim.parameters.yaw", limen::stl::string( "aim_yaw" ) ).set( "npc.aim.parameters.pitch", limen::stl::string( "aim_pitch" ) ).set( "npc.aim.parameters.ways", pod::Vector2f{ -1, 1 } );
 		b.set( "npc.look.node", limen::stl::string( "ValveBiped.Bip01_Head1" ) ); // (a scene's look turns its head: the biped's)
+		// (its eyes, the import's eye.N bones, the rest of the way; the player looked at within 128 units, Source's actors' idle look)
+		b.set( "npc.look.eyes", limen::stl::string( "eye." ) ).set( "npc.look.near", 128.0f * UNITS );
 		b.set( "attack.reach", 1024.0f * UNITS ).set( "attack.lost", 1.5f ).set( "attack.grace.player", 0.3f ).set( "attack.grace.other", 0.2f );
 		b.set( "attack.fire.burst", 4u ).set( "attack.fire.pause", 0.8f );
 		b.set( "attack.activities", limen::stl::vector<limen::stl::string>{ "ACT_RANGE_ATTACK1" } );

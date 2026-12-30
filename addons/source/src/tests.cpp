@@ -132,13 +132,14 @@ TEST(Mdl_ASkeletonIsNodesAndASkinWhoseInverseBindMatricesUndoTheBindPose, {
 	if ( !available() ) return;
 	Model model;
 	auto& import = model.import;
-	EXPECT_TRUE( import.model->nodes.size() == 57 ); // 56 bones, and the model
+	EXPECT_TRUE( import.model->nodes.size() == 59 ); // 56 bones, its two eyes' (eye.0, eye.1, after them), and the model
 	EXPECT_TRUE( import.model->skins.size() == 1 );
 	auto& skin = model.resources().skins[import.model->skins[0]];
-	EXPECT_TRUE( skin.joints.size() == 56 );
-	EXPECT_TRUE( skin.inverseBindMatrices.size() == 56 );
-	EXPECT_TRUE( import.model->nodes[56].skin == 0 && import.model->nodes[56].mesh == 0 );
-	for ( size_t i = 0; i < 56; ++i ) {
+	EXPECT_TRUE( skin.joints.size() == 58 );
+	EXPECT_TRUE( skin.inverseBindMatrices.size() == 58 );
+	EXPECT_TRUE( import.model->nodes[58].skin == 0 && import.model->nodes[58].mesh == 0 );
+	EXPECT_TRUE( limen::graph::nameOf( import, 56 ) == "eye.0" && limen::graph::nameOf( import, 57 ) == "eye.1" );
+	for ( size_t i = 0; i < 58; ++i ) {
 		EXPECT_TRUE( skin.joints[i] == (int32_t) i );
 		EXPECT_TRUE( import.model->nodes[i].parent < (int32_t) i ); // a bone comes after the one it hangs from
 	}

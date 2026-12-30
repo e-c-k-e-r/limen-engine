@@ -289,36 +289,65 @@ namespace {
 	pod::Vector3f facing( limen::Object& self, const State& m ) {
 		return limen::quaternion::rotate( ::worldOf( self ).orientation, limen::NpcBehavior::directionOf( m.run.turned ) );
 	}
-	// its head toward what it looks at, over where its aim is turned (back to it once the look is over), a step at a time
+	// its head toward what it looks at, over where its aim is turned (back to it once the look is over), a step at a time; its eyes the rest of the
+	// way, quicker; with nothing to look at, the player within its `near` and in front of it
 	template<typename F> void lookAbout( limen::Object& self, State& m, float dt, F&& toward ) {
 		auto& l = m.run.looking;
-		if ( m.look.node.empty() || ( !l.target && l.turned.x == 0.0f && l.turned.y == 0.0f ) ) return;
+		if ( m.look.node.empty() && m.look.eyes.empty() ) return;
 		auto* root = ::rootOf( self );
 		auto* animator = root ? limen::animator::of( *root ) : nullptr;
 		if ( !animator ) return;
 		if ( !l.found ) {
 			l.found = true;
 			const auto& model = limen::graph::modelOf( *root );
-			l.node = ::nodeNamed( self, m.look.node );
-			if ( l.node < 0 ) return;
 			const float restYaw = m.aim.rest.x / DEGREES;
-			limen::animator::add( model, *animator, l.node );
-			l.yawAxis = ::underParent( animator, model, l.node, { 0, 1, 0 } );
-			l.pitchAxis = ::underParent( animator, model, l.node, { std::cos( restYaw ), 0, -std::sin( restYaw ) } );
+			const pod::Vector3f right = { std::cos( restYaw ), 0, -std::sin( restYaw ) };
+			l.node = m.look.node.empty() ? -1 : ::nodeNamed( self, m.look.node );
+			if ( l.node >= 0 ) {
+				limen::animator::add( model, *animator, l.node );
+				l.yawAxis = ::underParent( animator, model, l.node, { 0, 1, 0 } );
+				l.pitchAxis = ::underParent( animator, model, l.node, right );
+			}
+			for ( int32_t n = 0; !m.look.eyes.empty() && n < 8; ++n ) {
+				const int32_t node = ::nodeNamed( self, m.look.eyes + std::to_string( n ) );
+				if ( node < 0 ) break;
+				limen::animator::add( model, *animator, node );
+				l.eyes.push_back( { node, ::underParent( animator, model, node, { 0, 1, 0 } ), ::underParent( animator, model, node, right ) } );
+			}
 		}
-		if ( l.node < 0 ) return;
-		pod::Vector2f goal = {};
-		auto* target = l.target && ::now() < l.until ? ::find( l.target ) : nullptr;
-		if ( target && target->hasComponent<pod::Transform<>>() ) {
-			goal = toward( npc::eyeOf( *target ) ) - m.run.turned;
+		if ( l.node < 0 && l.eyes.empty() ) return;
+		// what it looks at: a scene's, else the player near and in front
+		limen::Object* target = l.target && ::now() < l.until ? ::find( l.target ) : nullptr;
+		if ( !target ) l.target = 0;
+		pod::Vector2f wanted = {}; // (off its aim, degrees, the shorter way round)
+		const auto off = [&]( limen::Object& at ) {
+			pod::Vector2f goal = toward( npc::eyeOf( at ) ) - m.run.turned;
 			while ( goal.x > 180.0f ) goal.x -= 360.0f;
 			while ( goal.x < -180.0f ) goal.x += 360.0f;
-			goal = { std::clamp( goal.x, -m.look.limits.x, m.look.limits.x ), std::clamp( goal.y, -m.look.limits.y, m.look.limits.y ) };
-		} else l.target = 0;
-		const float most = m.look.speed * dt;
-		const auto step = [&]( float from, float to ) { return from < to ? std::min( to, from + most ) : std::max( to, from - most ); };
-		l.turned = { step( l.turned.x, goal.x ), step( l.turned.y, goal.y ) };
-		animator->turns[l.node] = limen::quaternion::multiply( limen::quaternion::axisAngle( l.yawAxis, l.turned.x / DEGREES ), limen::quaternion::axisAngle( l.pitchAxis, l.turned.y / DEGREES ) );
+			return goal;
+		};
+		if ( target && target->hasComponent<pod::Transform<>>() ) wanted = off( *target );
+		else if ( m.look.near > 0.0f && !limen::scene::scenes.empty() && !m.run.dead ) {
+			auto& player = limen::scene::current().getPlayer().as<limen::Object>();
+			if ( &player != &self && limen::vector::norm( npc::eyeOf( player ) - limen::NpcBehavior::eyeAt( self ) ) <= m.look.near ) {
+				const auto goal = off( player );
+				if ( std::fabs( goal.x ) <= m.look.limits.x + m.look.eyeLimits.x && std::fabs( goal.y ) <= m.look.limits.y + m.look.eyeLimits.y ) wanted = goal;
+			}
+		}
+		const auto step = [&]( float from, float to, float most ) { return from < to ? std::min( to, from + most ) : std::max( to, from - most ); };
+		if ( l.node >= 0 ) {
+			const pod::Vector2f goal = { std::clamp( wanted.x, -m.look.limits.x, m.look.limits.x ), std::clamp( wanted.y, -m.look.limits.y, m.look.limits.y ) };
+			const float most = m.look.speed * dt;
+			l.turned = { step( l.turned.x, goal.x, most ), step( l.turned.y, goal.y, most ) };
+			animator->turns[l.node] = limen::quaternion::multiply( limen::quaternion::axisAngle( l.yawAxis, l.turned.x / DEGREES ), limen::quaternion::axisAngle( l.pitchAxis, l.turned.y / DEGREES ) );
+		}
+		if ( !l.eyes.empty() ) {
+			// (the rest of the way past its head's turn, three times as quick as it)
+			const pod::Vector2f goal = { std::clamp( wanted.x - l.turned.x, -m.look.eyeLimits.x, m.look.eyeLimits.x ), std::clamp( wanted.y - l.turned.y, -m.look.eyeLimits.y, m.look.eyeLimits.y ) };
+			const float most = m.look.speed * 3.0f * dt;
+			l.eyesTurned = { step( l.eyesTurned.x, goal.x, most ), step( l.eyesTurned.y, goal.y, most ) };
+			for ( const auto& eye : l.eyes ) animator->turns[eye.node] = limen::quaternion::multiply( limen::quaternion::axisAngle( eye.yawAxis, l.eyesTurned.x / DEGREES ), limen::quaternion::axisAngle( eye.pitchAxis, l.eyesTurned.y / DEGREES ) );
+		}
 	}
 	// where its aim goes now: its goal by what it aims at, then a step toward it
 	void turn( limen::Object& self, State& m, float dt ) {
@@ -803,7 +832,15 @@ void limen::NpcBehavior::hurt( limen::Object& self, float amount, size_t attacke
 				if ( !o.on || !o.memory.hurts || npc::regard( *other, self ).disposition != npc::LIKE || limen::vector::norm( npc::centreOf( *other ) - centre ) > m.memory.shared ) continue;
 				if ( !::clear( *other, self, npc::eyeOf( *other ), centre ) ) continue;
 				o.run.provoked = ::now(); o.run.provokedBy = attacker;
-				sense( *other, attacker, 2, at, false );
+				// (told of it as a squad's are, Source's CAI_Squad::UpdateEnemyMemory: known as the one hurt knows it, where it was, its enemy with no
+				// reaction of its own to wait out, whether it sees it or not)
+				auto* k = ::knownOf( o, attacker );
+				if ( !k ) { o.run.known.emplace_back( Known{ attacker } ); k = &o.run.known.back(); k->since = ::now(); }
+				const uint8_t level = std::min<uint8_t>( 3, o.memory.most );
+				if ( level > k->level ) { k->level = level; k->since = ::now(); }
+				k->peak = std::max( k->peak, k->level );
+				k->contact = ::now(); k->at = at;
+				if ( k->seen < 0.0 ) { k->seen = ::now(); k->aim = at; }
 				other->wake();
 			}
 		}
@@ -904,8 +941,17 @@ void limen::NpcBehavior::tick( limen::Object& self ) {
 static limen::init::Registration NpcBehaviorSleeper( []{ limen::scene::registerSleeper( &limen::NpcBehavior::tick, limen::scene::SLEEP_NPC ); } );
 // `npc`: each NPC, how alert it is, its enemy, what it does; `npc <name or uid>`: and what it knows
 static limen::init::Registration NpcCommands( []{
-	limen::console::registerCommand( "npc", "the NPCs: npc [name or uid] | npc hurt <name or uid> <amount> (by the player)", []( const limen::stl::vector<limen::stl::string>& args ) -> limen::stl::string {
+	limen::console::registerCommand( "npc", "the NPCs: npc [name or uid] | npc hurt <name or uid> <amount> (by the player) | npc goto <name or uid> <x> <y> <z> [run]", []( const limen::stl::vector<limen::stl::string>& args ) -> limen::stl::string {
 		limen::stl::string out;
+		// (one sent somewhere, as a task of its would: what it does there is its schedule's)
+		if ( args.size() >= 5 && args[0] == "goto" ) {
+			for ( auto* actor : limen::npc::actors() ) if ( actor && ( actor->name() == args[1] || std::to_string( actor->uid() ) == args[1] ) ) {
+				const pod::Vector3f at = { (float) std::atof( args[2].c_str() ), (float) std::atof( args[3].c_str() ), (float) std::atof( args[4].c_str() ) };
+				const auto going = limen::npc::moveTo( *actor, at, args.size() >= 6 && args[5] == "run" );
+				return FMT_FORMAT( "{} going: {}", actor->uid(), (int) going );
+			}
+			return "no such NPC";
+		}
 		// (one hurt by the player, as a shot of its would)
 		if ( args.size() >= 3 && args[0] == "hurt" ) {
 			for ( auto* actor : limen::npc::actors() ) if ( actor && ( actor->name() == args[1] || std::to_string( actor->uid() ) == args[1] ) ) {
@@ -929,6 +975,7 @@ static limen::init::Registration NpcCommands( []{
 			if ( named.empty() ) continue;
 			auto* root = ::rootOf( self );
 			auto* animator = root ? limen::animator::of( *root ) : nullptr;
+			out += FMT_FORMAT( "  look: head node {} turned ({:.1f}, {:.1f}), {} eyes turned ({:.1f}, {:.1f}), target #{}\n", m.run.looking.node, m.run.looking.turned.x, m.run.looking.turned.y, m.run.looking.eyes.size(), m.run.looking.eyesTurned.x, m.run.looking.eyesTurned.y, m.run.looking.target );
 			out += FMT_FORMAT( "  aim nodes yaw {} ({}) pitch {}; its graph's root #{}, animator {}, turns {}, moves {}\n", m.run.yaw, m.aim.yaw, m.run.pitch, root ? root->uid() : 0, animator ? "yes" : "no",
 				animator ? animator->turns.size() : 0, animator ? animator->moves.size() : 0 );
 			if ( animator ) out += FMT_FORMAT( "  animating {} at {:.2f}s{}, {} queued, {} joints, {} skins, {} players{}\n", animator->timed.empty() ? limen::stl::string( "nothing" ) : animator->timed, animator->time,
@@ -1081,6 +1128,9 @@ const limen::property::Table& limen::NpcBehavior::State::properties() {
 		LIMEN_PROPERTY( look.node, "npc.look.node", "the node its head's look turns (a scene's look at one); none: it looks with its aim" ),
 		LIMEN_PROPERTY( look.limits, "npc.look.limits", "how far its head turns off its aim: yaw, pitch, degrees" ),
 		LIMEN_PROPERTY( look.speed, "npc.look.speed", "degrees a second its head turns" ).min( 0 ),
+		LIMEN_PROPERTY( look.eyes, "npc.look.eyes", "its eyes' nodes, named this and a number (eye.0, eye.1): turned the rest of the way its head looks" ),
+		LIMEN_PROPERTY( look.eyeLimits, "npc.look.eye limits", "how far its eyes turn off its head: yaw, pitch, degrees" ),
+		LIMEN_PROPERTY( look.near, "npc.look.near", "metres within which it looks at the player in front of it, with nothing else to; 0 never" ).min( 0 ),
 		LIMEN_PROPERTY( aim.speed, "npc.aim.speed", "degrees a second its aim turns; 0 at once" ).min( 0 ),
 		LIMEN_PROPERTY( aim.follow, "npc.aim.follow", "the share of the way left it turns each second, no faster than its speed; 0: its speed alone" ).min( 0 ),
 		LIMEN_PROPERTY( aim.yawLimits, "npc.aim.yaw limits", "its least and most yaw off its rest, degrees" ),

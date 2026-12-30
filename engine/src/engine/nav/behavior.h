@@ -56,6 +56,9 @@ namespace limen {
 		// false without a mesh or an area at either end; the way kept `radius` m off the ends of the edges it crosses (a body's: 0, the mesh's own).
 		// `body`: the walker's, at `from` (its feet), swept to see which area an end off the mesh reaches (a rail's bars stop it, not a ray)
 		bool LIMEN_API route( const pod::Vector3f& from, const pod::Vector3f& to, limen::nav::Path& path, float radius = 0.0f, const pod::PhysicsBody* body = nullptr );
+		// a body walks straight from where it is, its feet at `from`, to `to`: nothing of the world in its way (swept a little over the floor, the
+		// doors walkers open let by) and a floor under the line all the way within `step` of it (Source's local route: CAI_MoveProbe's ground move)
+		bool LIMEN_API walks( const pod::PhysicsBody& body, const pod::Vector3f& from, const pod::Vector3f& to, float step );
 		// a link from one area to another a walker could not get along, not taken by a way for `seconds` (Source's MarkCurWaypointFailedLink: 4 s)
 		void LIMEN_API block( int32_t from, int32_t to, float seconds );
 		// room name of the area under a point, "" for none

@@ -130,8 +130,9 @@ namespace limen {
 				pod::Vector2f sweep = { 60, 15 }, sweepRate = { 2, 1 }; // its search's reach to either side (degrees), and its rate (radians a second)
 			} aim;
 			// its head's look (a scene's: Source's LOOKAT): its `node` turned toward what it looks at, on top of its aim, as far as `limits` (yaw,
-			// pitch, degrees) at `speed` degrees a second
-			struct { limen::stl::string node; pod::Vector2f limits = { 70, 40 }; float speed = 240.0f; } look;
+			// pitch, degrees) at `speed` degrees a second; its eyes (the nodes named `eyes` and a number: eye.0, eye.1) the rest of the way, as far as
+			// `eyeLimits`; the player looked at, with nothing else to, while within `near` metres in front of it (Source's actors'; 0 never)
+			struct { limen::stl::string node, eyes; pod::Vector2f limits = { 70, 40 }, eyeLimits = { 30, 20 }; float speed = 240.0f, near = 0.0f; } look;
 			limen::stl::unordered_map<limen::stl::string, limen::stl::vector<limen::stl::string>> activities; // clips by activity (Source's ACT_*)
 			limen::stl::unordered_map<limen::stl::string, Line> lines; // what it says by what it comes to (limen::npc::line)
 			float apart = 0.0f; // metres within which it says nothing over an ally that is talking (Source's squads speak in turn); 0: it does
@@ -201,7 +202,9 @@ namespace limen {
 				struct { limen::stl::string file; int32_t priority = 0; } saying; // the line it is saying (until `talked`): its file, its priority
 				limen::stl::unordered_map<limen::stl::string, double> said; // when each line may be said again
 				bool beaming = false, glowing = false;
-				struct { size_t target = 0; double until = -1.0; pod::Vector2f turned = {}; int32_t node = -1; bool found = false; pod::Vector3f yawAxis = { 0, 1, 0 }, pitchAxis = { 1, 0, 0 }; } looking; // what its head looks at, until when
+				struct { size_t target = 0; double until = -1.0; pod::Vector2f turned = {}; int32_t node = -1; bool found = false; pod::Vector3f yawAxis = { 0, 1, 0 }, pitchAxis = { 1, 0, 0 };
+					struct Eye { int32_t node = -1; pod::Vector3f yawAxis = { 0, 1, 0 }, pitchAxis = { 1, 0, 0 }; };
+					limen::stl::vector<Eye> eyes; pod::Vector2f eyesTurned = {}; } looking; // what its head looks at, until when; its eyes
 				// where it is going: its way, the step it goes to, how it goes, how it is getting on, the activity it plays for it
 				struct {
 					pod::Vector3f goal = {}; limen::nav::Path path; size_t next = 0; float within = 0.0f;

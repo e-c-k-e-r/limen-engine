@@ -1,8 +1,14 @@
 // The areas that can be walked and the way through them (`test Nav`)
 #include <limen/engine/nav/nav.h>
 #include <limen/utils/tests/tests.h>
+#include <limen/utils/math/physics/impl.h>
+#include <limen/utils/math/physics/common.h>
+#include <limen/utils/math/physics/broadphase/bvh.h>
+#include <limen/engine/object/object.h>
+#include "behavior.h"
 
 #include <cmath>
+#include <deque>
 
 namespace {
 	limen::nav::Area rect( uint32_t key, float x0, float z0, float x1, float z1, float y = 0.0f ) {
@@ -301,4 +307,30 @@ TEST(Nav_AnAreaMayBeAPolygonOnAPlane, {
 	EXPECT_TRUE( limen::nav::unpack( bytes.data(), bytes.size(), back, error ) );
 	EXPECT_EQ( back.areas.size(), (size_t) 2 );
 	if ( back.areas.size() == 2 ) EXPECT_EQ( back.areas[1].corners.size(), (size_t) 3 );
+})
+
+// a body walks straight where nothing of the world is in its way and a floor is under it all the way: round a wall's end, not through it, nor over
+// a gap between two floors (NavBehavior::walks, Source's local route)
+TEST(Nav_ABodyWalksStraightWhereTheWorldLetsItAndAFloorIsUnderIt, {
+	const auto saved = limen::physics::settings;
+	{
+		limen::physics::World world;
+		std::deque<limen::Object> objects;
+		auto add = [&]( const auto& shape, float mass, const pod::Vector3f& at ) -> pod::PhysicsBody& {
+			auto& object = objects.emplace_back();
+			object.getComponent<pod::Transform<>>().position = at;
+			return limen::physics::initialize( limen::physics::create( world, object, mass ), shape );
+		};
+		add( pod::OBB{ .center = {}, .extent = { 2.5f, 0.5f, 3.0f } }, 0.0f, { 1.5f, -0.5f, 0.0f } ); // (a floor, x -1 to 4)
+		add( pod::OBB{ .center = {}, .extent = { 2.0f, 0.5f, 3.0f } }, 0.0f, { 8.0f, -0.5f, 0.0f } ); // (another past a gap, x 6 to 10)
+		add( pod::OBB{ .center = {}, .extent = { 0.1f, 1.0f, 1.5f } }, 0.0f, { 2.0f, 1.0f, 1.5f } ); // (a wall at x 2, z 0 to 3)
+		auto& walker = add( pod::Capsule{ 0.3f, pod::Vector3f{ 0, 0.6f, 0 } }, 80.0f, { 0.0f, 0.9f, 0.0f } ); // (1.8 m, its feet at 0)
+		for ( auto* b : world.bodies ) b->bounds = impl::computeAABB( *b );
+		impl::buildBroadphaseBVH( world.dynamicBvh, world.bodies );
+		EXPECT_TRUE( limen::NavBehavior::walks( walker, { 0, 0, 0 }, { 3.0f, 0, -1.5f }, 0.45f ) );
+		EXPECT_FALSE( limen::NavBehavior::walks( walker, { 0, 0, 0 }, { 3.0f, 0, 1.5f }, 0.45f ) );
+		EXPECT_FALSE( limen::NavBehavior::walks( walker, { 0, 0, 0 }, { 8.0f, 0, 0 }, 0.45f ) );
+		for ( auto& o : objects ) limen::physics::destroy( o );
+	}
+	limen::physics::settings = saved;
 })

@@ -20,6 +20,9 @@ namespace {
 	using Going = limen::npc::Going;
 	constexpr double REPLAN = 1.0; // seconds a way is kept for a goal that moved a little
 	constexpr double CHECK = 1.5; // seconds over which it is to get a quarter of its walk on, or it stalled
+	constexpr float SCAN = 9.75f; // metres along its way it looks for a step it walks to straight (Source's SimplifyPathForward: 32 feet)
+	constexpr size_t SAMPLES = 4; // steps it tries (Source's: 4 points)
+	constexpr float DIRECT = 30.0f; // metres off a goal it tries to walk straight to, past its scan (its local route)
 	double now() { return limen::time::simulation::current; }
 	pod::Vector3f placeOf( limen::Object& self ) { return limen::transform::flatten( self.getComponent<pod::Transform<>>() ).position; }
 	float across( const pod::Vector3f& v ) { return std::sqrt( v.x * v.x + v.z * v.z ); }
@@ -54,6 +57,23 @@ namespace {
 		// step is, is passed by, or it would turn round to it)
 		const auto here = ::placeOf( self );
 		while ( path.steps.size() >= 2 && ::across( path.steps[1].at - here ) <= ::across( path.steps[1].at - path.steps[0].at ) ) path.steps.erase( path.steps.begin() );
+		// (one that walks: straight to the goal where it walks there straight, else to the furthest step within its scan it does, Source's local
+		// route and its way simplified forward; not by the node graph's nodes, some behind it, a way planned again as it chases started from)
+		if ( const auto* body = m.move.motor == "path" ? nullptr : ::simulated( self ); body && path.steps.size() >= 2 ) {
+			const auto feet = here - pod::Vector3f{ 0, m.move.above + m.move.feet, 0 };
+			// (the furthest it may go to straight: none past a ladder's foot, none past its scan along the way)
+			size_t reach = path.steps.size() - 1;
+			const bool ladder = std::any_of( path.steps.begin(), path.steps.end(), []( const limen::nav::Step& step ) { return step.kind != limen::nav::WALK; } );
+			float along = ::across( path.steps[0].at - feet );
+			for ( size_t i = 1; i < path.steps.size(); ++i ) {
+				along += ::across( path.steps[i].at - path.steps[i - 1].at );
+				if ( path.steps[i].kind != limen::nav::WALK || along > SCAN ) { reach = i - 1; break; }
+			}
+			size_t first = 0;
+			if ( !ladder && reach + 1 < path.steps.size() && ::across( path.steps.back().at - feet ) <= DIRECT && limen::NavBehavior::walks( *body, feet, path.steps.back().at, m.move.step ) ) first = path.steps.size() - 1;
+			for ( size_t i = reach, tries = 0; first == 0 && i >= 1 && tries < SAMPLES; --i, ++tries ) if ( limen::NavBehavior::walks( *body, feet, path.steps[i].at, m.move.step ) ) first = i;
+			if ( first > 0 ) path.steps.erase( path.steps.begin(), path.steps.begin() + first );
+		}
 		go.path = std::move( path );
 		return true;
 	}
@@ -236,6 +256,9 @@ void limen::NpcBehavior::locomote( limen::Object& self, float dt ) {
 		if ( ahead && ahead->object && ahead->object != &self ) limen::MakeWayBehavior::ask( *ahead->object, self, wish );
 	}
 	if ( body && speed > 0.0f ) wish = ::steer( *body, wish, 0.6f, m.move.step, limen::physics::settings.groundedThreshold, (uint32_t) body->collider.mask & ~(uint32_t) pod::Collider::CATEGORY_TRIGGER );
+	// (the player still in its way, at hand, no way round: it waits, as Source's are blocked by the player, not shoving them; held long, its stall
+	// check gives up the way)
+	if ( body && speed > 0.0f ) if ( const auto* ahead = ::walkerAhead( *body, wish, 0.1f ); ahead && ( (uint32_t) ahead->collider.category & (uint32_t) pod::Collider::CATEGORY_PLAYER ) ) { speed = 0.0f; wish = {}; }
 	if ( body ) {
 		// (its feet drag on nothing as it walks, held to its way by its own walk: a stair's nosings its round foot rides held it to a crawl, Source's
 		// NPCs step and are not slid; standing, its own friction holds it on a slope)

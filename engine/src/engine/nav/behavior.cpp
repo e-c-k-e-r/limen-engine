@@ -405,6 +405,22 @@ bool limen::NavBehavior::route( const pod::Vector3f& from, const pod::Vector3f& 
 	auto* metadata = first();
 	return metadata && inWorld( *metadata, from, to, path, radius, body );
 }
+bool limen::NavBehavior::walks( const pod::PhysicsBody& body, const pod::Vector3f& from, const pod::Vector3f& to, float step ) {
+	if ( !body.world ) return false;
+	constexpr float LIFT = 0.25f; // (over a curb, under a lintel: as a way's ends are reached)
+	const uint32_t world = (uint32_t) pod::Collider::CATEGORY_STATIC | (uint32_t) pod::Collider::CATEGORY_CLIP;
+	if ( limen::physics::sweep( body, pod::Vector3f{ 0, LIFT, 0 }, to - from, *body.world, world & (uint32_t) body.collider.mask, 0.01f, &::passes ).hit ) return false;
+	// (its floor every half metre: no drop, no gap, no climb on the way)
+	const float length = std::sqrt( ( to.x - from.x ) * ( to.x - from.x ) + ( to.z - from.z ) * ( to.z - from.z ) );
+	const int32_t samples = std::max<int32_t>( 1, (int32_t) std::ceil( length / 0.5f ) );
+	for ( int32_t i = 1; i <= samples; ++i ) {
+		const pod::Vector3f at = from + ( to - from ) * ( (float) i / samples );
+		pod::Ray ray; ray.origin = at + pod::Vector3f{ 0, step + 0.1f, 0 }; ray.direction = { 0, -1, 0 };
+		const auto hit = limen::physics::rayCast( ray, *body.world, &body, 2.0f * step + 0.2f, world );
+		if ( !hit.hit || std::fabs( ray.origin.y - hit.contact.penetration - at.y ) > step ) return false;
+	}
+	return true;
+}
 void limen::NavBehavior::block( int32_t from, int32_t to, float seconds ) {
 	auto* metadata = first();
 	if ( !metadata || from < 0 || to < 0 || from == to ) return;
