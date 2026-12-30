@@ -561,6 +561,14 @@ pod::Mount limen::vfs::createDiskMount( const limen::stl::string& uri, int prior
 }
 
 limen::stl::vector<pod::Mount> limen::vfs::mounts;
+namespace {
+	// the highest priority first, of one priority the first mounted (under the lock)
+	void order() {
+		std::stable_sort( limen::vfs::mounts.begin(), limen::vfs::mounts.end(), [](const pod::Mount& a, const pod::Mount& b) {
+			return a.priority != b.priority ? a.priority > b.priority : a.sequence < b.sequence;
+		});
+	}
+}
 
 limen::vfs::Mount limen::vfs::mount( const pod::Mount& mount, bool temp ) {
 	size_t hash = {};
@@ -573,13 +581,26 @@ limen::vfs::Mount limen::vfs::mount( const pod::Mount& mount, bool temp ) {
 		if ( hash == hash2 ) return limen::vfs::Mount{ hash, nullptr, false };
 	}
 
+	static uint64_t mounted = 0;
 	mounts.emplace_back( mount );
 	if ( !mounts.back().owner ) mounts.back().owner = limen::init::current().id; // (whose it is: an addon's, as it opens)
-	std::stable_sort( mounts.begin(), mounts.end(), [](const pod::Mount& a, const pod::Mount& b) {
-		return a.priority > b.priority;
-	});
+	mounts.back().sequence = ++mounted;
+	::order();
 
 	return limen::vfs::Mount{ hash, &mount, temp };
+}
+bool limen::vfs::setPriority( const limen::vfs::Mount& mount, int priority ) {
+	limen::vfs::Lock lock;
+	auto it = std::find_if( mounts.begin(), mounts.end(), [&](const pod::Mount& m) {
+		size_t hash = {};
+		limen::hash( hash, m.prefix, m.path );
+		return hash == mount.hash;
+	});
+	if ( it == mounts.end() ) return false;
+	if ( it->priority == priority ) return true;
+	it->priority = priority;
+	::order();
+	return true;
 }
 
 namespace {
@@ -950,6 +971,20 @@ int limen::vfs::priorityOf( const limen::stl::string& path ) {
 	return INT_MIN;
 }
 
+size_t limen::vfs::mountOf( const limen::stl::string& path ) {
+	limen::stl::string prefix, relative;
+	limen::io::splitUri(path, prefix, relative);
+	limen::vfs::Lock lock;
+	for ( auto& mount : limen::vfs::mounts ) {
+		if ( prefix.empty() && mount.priority < 0 ) continue;
+		if ( !::valid_prefix( mount, prefix ) ) continue;
+		if ( !mount.exists || !mount.exists( mount, relative ) ) continue;
+		size_t hash = {};
+		limen::hash( hash, mount.prefix, mount.path );
+		return hash;
+	}
+	return 0;
+}
 bool limen::vfs::isPhysical( const limen::stl::string& path ) {
 	limen::stl::string prefix, relative;
 	limen::io::splitUri(path, prefix, relative);

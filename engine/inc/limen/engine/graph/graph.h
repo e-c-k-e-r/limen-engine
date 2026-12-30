@@ -212,8 +212,8 @@ namespace limen {
 			struct Material {
 				pod::Vector4f base = { NAN, NAN, NAN, NAN }, emissive = { NAN, NAN, NAN, NAN };
 				pod::Vector3f absorption = { NAN, NAN, NAN };
-				float metallic = NAN, roughness = NAN, occlusion = NAN, alphaCutoff = NAN, transmission = NAN, ior = NAN, thickness = NAN;
-				limen::stl::string albedo, normal, emissiveTexture, occlusionTexture, metallicRoughness, transmissionTexture, mask, blendAlbedo, blendNormal;
+				float metallic = NAN, roughness = NAN, occlusion = NAN, alphaCutoff = NAN, transmission = NAN, ior = NAN, thickness = NAN, detailScale = NAN, detailFactor = NAN;
+				limen::stl::string albedo, normal, emissiveTexture, occlusionTexture, metallicRoughness, transmissionTexture, mask, blendAlbedo, blendNormal, detail;
 				limen::stl::string blend, tint, reflection, glow, alpha;
 				static const limen::property::Table& properties();
 			};

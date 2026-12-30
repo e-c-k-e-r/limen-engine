@@ -10,6 +10,7 @@
 #include <limen/ext/valve/sky.h>
 #include <limen/ext/valve/falloff.h>
 #include <limen/ext/valve/vpk.h>
+#include <limen/ext/valve/addon.h>
 #include <limen/ext/valve/common.h>
 #include <limen/ext/valve/keyvalues.h>
 #include <limen/ext/zlib/zlib.h>
@@ -1279,7 +1280,7 @@ namespace impl {
 
 	// a brush model's faces by what draws them: the world, its 3d skybox, its water, and additive or translucent ones
 	// those get a node of their own drawn forward: the deferred world adds nothing to what is behind it, nor lets it through
-	void gatherModelFaces( limen::graph::ImportContext& import, impl::BspContext& context, int m, limen::stl::unordered_map<uint64_t, impl::Meshlet>& meshlets, limen::stl::unordered_map<uint64_t, impl::Meshlet>& skyboxMeshlets, limen::stl::unordered_map<int32_t, impl::Meshlet>& waterMeshlets, limen::stl::unordered_map<uint64_t, impl::Meshlet>& addedMeshlets ) {
+	void gatherModelFaces( limen::graph::ImportContext& import, impl::BspContext& context, int m, limen::stl::unordered_map<uint64_t, impl::Meshlet>& meshlets, limen::stl::unordered_map<uint64_t, impl::Meshlet>& skyboxMeshlets, limen::stl::unordered_map<int32_t, impl::Meshlet>& waterMeshlets, limen::stl::unordered_map<uint64_t, impl::Meshlet>& addedMeshlets, limen::stl::unordered_map<uint64_t, impl::Meshlet>* liquidMeshlets = NULL ) {
 		const auto& model = context.models[m];
 		const auto& graphModel = *import.model;
 		limen::stl::vector<int8_t> forward( m == 0 ? graphModel.materials.size() : 0, -1 ); // per material, read once; -1 not yet
@@ -1291,6 +1292,17 @@ namespace impl {
 				forward[materialID] = mode == pod::Material::AlphaMode::ADDITIVE || mode == pod::Material::AlphaMode::BLEND;
 			}
 			return forward[materialID] == 1;
+		};
+		// a slime's surface (%compileslime: lightmapped, not warped as water's is; Portal's goo): drawn as it is, but the liquid under it is
+		// gone into, not stood on
+		limen::stl::vector<int8_t> slimy( forward.size(), -1 );
+		const auto slime = [&]( size_t materialID ) {
+			if ( materialID >= slimy.size() ) return false;
+			if ( slimy[materialID] < 0 ) {
+				const auto* vmt = context.vmtOf( graphModel.materials[materialID] );
+				slimy[materialID] = vmt && vmt->number( "%compileslime" ) != 0;
+			}
+			return slimy[materialID] == 1;
 		};
 		for ( auto i = 0; i < model.numfaces; ++i ) {
 			const auto faceID = model.firstface + i;
@@ -1333,11 +1345,12 @@ namespace impl {
 			}
 
 			const bool isWater = !isSkybox && m == 0 && face.dispinfo == -1 && ( context.texinfos[face.texinfo].flags & 0x8 ) != 0;
-			const bool isAdded = !isSkybox && !isWater && added( materialID );
+			const bool isLiquid = !isSkybox && !isWater && liquidMeshlets && slime( materialID );
+			const bool isAdded = !isSkybox && !isWater && !isLiquid && added( materialID );
 
 			// read brush
 			uint64_t mletKey = ((uint64_t)faceID << 32) | (uint32_t)materialID;
-			auto& meshlet = (isSkybox ? skyboxMeshlets[mletKey] : ( isWater ? waterMeshlets[materialID] : isAdded ? addedMeshlets[mletKey] : meshlets[mletKey] )); // skybox faces keyed by face too: lit by their lightmaps
+			auto& meshlet = (isSkybox ? skyboxMeshlets[mletKey] : ( isWater ? waterMeshlets[materialID] : isLiquid ? (*liquidMeshlets)[mletKey] : isAdded ? addedMeshlets[mletKey] : meshlets[mletKey] )); // skybox faces keyed by face too: lit by their lightmaps
 			meshlet.primitive.instance.materialID = materialID;
 			meshlet.primitive.instance.lightmapID = faceID; // preserve face index for atlasing
 
@@ -1498,7 +1511,48 @@ namespace impl {
 		}
 	}
 
-	// faces with no lightmap draw full bright, e.g. cs_office ceiling light covers: a copy of their material, `<material>|fullbright`
+	// the texture an import has of a name: its place among the model's textures, which is what a material names (not its image's: a VTF's frames are
+	// images of their own, so the two lists part after one); -1 if none
+	int32_t textureOf( limen::graph::ImportContext& import, const limen::stl::string& name ) {
+		const auto& textures = limen::graph::ownModel( import ).textures;
+		const auto found = std::find( textures.begin(), textures.end(), name );
+		return found == textures.end() ? -1 : (int32_t) ( found - textures.begin() );
+	}
+	// a VTF a material names (materials/<name>.vtf) as a texture, read once an import and shared by every material that names it; -1 if it can't be read
+	int32_t vtfTexture( limen::graph::ImportContext& import, limen::graph::Resources& resources, const limen::stl::string& name, limen::renderer::TextureKind kind = limen::renderer::TextureKind::FLAT ) {
+		if ( resources.images.map.count( name ) > 0 ) return resources.images[name].data.pixels.empty() ? -1 : impl::textureOf( import, name );
+		int32_t textureID = -1;
+		impl::addMaterial( import, name, textureID );
+		auto& image = resources.images[name];
+		image.kind = kind;
+		return ext::valve::loadVtf( image.data, FMT_FORMAT( "materials/{}.vtf", name ) ) ? textureID : -1;
+	}
+	// a self-shadowing bump map's texels (Source's $ssbump: how much light comes from each of three ways about the normal, bumpBasis) as a normal map's
+	// (their ways summed) and an occlusion map's (their sum over a flat open texel's, the three ways' cosines' sqrt(3): less in what it shadows); false if
+	// not 8-bit RGBA
+	bool ssbumpMaps( const pod::Image& ssbump, pod::Image& normal, pod::Image& occlusion ) {
+		const size_t count = (size_t) ssbump.size.x * ssbump.size.y;
+		if ( ssbump.bpp != 32 || ssbump.channels != 4 || count == 0 || ssbump.pixels.size() < count * 4 ) return false;
+		static const pod::Vector3f basis[3] = { { 0.81649658f, 0.0f, 0.57735027f }, { -0.40824829f, 0.70710678f, 0.57735027f }, { -0.40824829f, -0.70710678f, 0.57735027f } };
+		limen::stl::vector<uint8_t> normals( count * 4 ), lets( count * 4 );
+		const auto byte = []( float v ) { return (uint8_t) std::lround( std::clamp( v, 0.0f, 1.0f ) * 255.0f ); };
+		double sum = 0.0;
+		for ( size_t i = 0; i < count; ++i ) {
+			const float x = ssbump.pixels[i * 4 + 0] / 255.0f, y = ssbump.pixels[i * 4 + 1] / 255.0f, z = ssbump.pixels[i * 4 + 2] / 255.0f;
+			auto n = basis[0] * x + basis[1] * y + basis[2] * z;
+			const float length = limen::vector::norm( n );
+			n = length > 1.0e-6f ? n / length : pod::Vector3f{ 0, 0, 1 };
+			normals[i * 4 + 0] = byte( n.x * 0.5f + 0.5f ); normals[i * 4 + 1] = byte( n.y * 0.5f + 0.5f ); normals[i * 4 + 2] = byte( n.z * 0.5f + 0.5f ); normals[i * 4 + 3] = 255;
+			const uint8_t open = byte( ( x + y + z ) / 1.7320508f );
+			lets[i * 4 + 0] = lets[i * 4 + 1] = lets[i * 4 + 2] = open; lets[i * 4 + 3] = 255;
+			sum += x + y + z;
+		}
+		limen::image::load( normal, normals, ssbump.size, 8, 4 );
+		limen::image::load( occlusion, lets, ssbump.size, 8, 4 );
+		LIMEN_MSG_DEBUG_IN( Asset, "ssbump {}: its texels' mean sum {:.3f}", ssbump.filename, sum / (double) count );
+		return true;
+	}
+	// faces with no lightmap draw full bright, e.g. cs_office ceiling light covers: a copy of their material, `<material>|fullbright`,
 	// finished by fullbrightMaterials once the vmts are read, after the faces
 	constexpr const char* FULLBRIGHT = "|fullbright";
 	uint32_t fullbrightMaterial( limen::graph::ImportContext& import, limen::graph::Resources& resources, uint32_t matID ) {
@@ -1835,19 +1889,22 @@ namespace impl {
 		if ( const auto& fog = context.skyFog; fog.enabled ) builder.set( "fog.enabled", true ).set( "fog.color", fog.color ).set( "fog.start", fog.start ).set( "fog.end", fog.end );
 	}
 
-	// the world's additive and translucent faces, lit by an atlas of their lightmaps like a brush model, as solid as the rest of the world
-	void compileAdded( limen::graph::ImportContext& import, limen::graph::Resources& resources, impl::BspContext& context, const impl::Lightmaps& faceLightmaps, limen::stl::unordered_map<uint64_t, impl::Meshlet>& addedMeshlets ) {
+	// the world's additive and translucent faces (`added`), lit by an atlas of their lightmaps like a brush model, as solid as the rest of the world;
+	// or its slimes' surfaces (`liquid`), lit alike, a liquid's (compileWaterVolumes) top, not solid
+	void compileAdded( limen::graph::ImportContext& import, limen::graph::Resources& resources, impl::BspContext& context, const impl::Lightmaps& faceLightmaps, limen::stl::unordered_map<uint64_t, impl::Meshlet>& addedMeshlets, const char* kind = "added" ) {
 		auto& model = limen::graph::ownModel( import );
-		const limen::stl::string meshName = "model_0_added";
+		const limen::stl::string meshName = FMT_FORMAT( "model_0_{}", kind );
+		const bool solid = limen::stl::string( kind ) != "liquid";
 		model.meshes.emplace_back( meshName );
 		auto& mesh = resources.meshes[meshName];
 		auto& primitives = resources.primitives[meshName];
-		impl::compileBrushModel( import, resources, context, "lightmap.model_0_added", faceLightmaps, addedMeshlets, mesh, primitives );
-		LIMEN_MSG_DEBUG_IN( Asset, "{} draws of the world are additive or translucent, drawn forward", primitives.size() );
+		impl::compileBrushModel( import, resources, context, "lightmap." + meshName, faceLightmaps, addedMeshlets, mesh, primitives );
+		LIMEN_MSG_DEBUG_IN( Asset, "{} draws of the world are {}", primitives.size(), solid ? "additive or translucent, drawn forward" : "a slime's surface, not solid" );
 		const auto nodeID = model.nodes.size();
 		auto& node = model.nodes.emplace_back();
 		node.mesh = (int32_t) ( model.meshes.size() - 1 );
-		limen::graph::builderOf( import, node ).name( "worldspawn_added" ).set( "physics.type", "mesh" ).set( "physics.category", "static" );
+		auto& builder = limen::graph::builderOf( import, node ).name( FMT_FORMAT( "worldspawn_{}", kind ) );
+		if ( solid ) builder.set( "physics.type", "mesh" ).set( "physics.category", "static" );
 		model.root.children.emplace_back( nodeID );
 	}
 
@@ -1888,6 +1945,15 @@ namespace impl {
 			const int32_t material = materialOf( side );
 			return material < 0 || material >= (int32_t) model.materials.size() || model.materials[material].starts_with( "tools/" );
 		};
+		// the tool material a kind of brush with no texture is drawn (not drawn) with
+		int32_t tools[3] = { -1, -1, -1 };
+		const auto toolOf = [&]( int kind ) -> int32_t {
+			if ( tools[kind] >= 0 ) return tools[kind];
+			const limen::stl::string name = kind == 2 ? "tools/toolsplayerclip" : "tools/toolsnodraw";
+			const auto found = std::find( model.materials.begin(), model.materials.end(), name );
+			int32_t textureID = -1;
+			return tools[kind] = found != model.materials.end() ? (int32_t) std::distance( model.materials.begin(), found ) : (int32_t) impl::addMaterial( import, name, textureID );
+		};
 		// what it is: 0 solid, 1 a grate, 2 a player clip; -1 none of them (water, monster clips, areaportals)
 		const auto kindOf = []( int32_t contents ) {
 			if ( contents & ( 0x1 | 0x2 | 0x4000 ) ) return 0; // CONTENTS_SOLID, WINDOW, MOVEABLE
@@ -1910,7 +1976,9 @@ namespace impl {
 				unseen = drawsNothing( side );
 				if ( material < 0 ) material = materialOf( side );
 			}
-			if ( !unseen || material < 0 ) continue;
+			if ( !unseen ) continue;
+			// (a clip's sides often have no texture at all: d1_trainstation_03's window clips, that keep the player in where a TV is thrown out; a tool's)
+			if ( material < 0 ) material = toolOf( kind );
 			auto& meshlet = meshlets[kind][(uint64_t) material];
 			meshlet.primitive.instance.materialID = (uint32_t) material;
 			meshlet.primitive.instance.lightmapID = -1;
@@ -2089,7 +2157,8 @@ namespace impl {
 			limen::stl::unordered_map<uint64_t, impl::Meshlet> skyboxMeshlets; // segregate skybox geometry
 			limen::stl::unordered_map<int32_t, impl::Meshlet> waterMeshlets; // and the world's water
 			limen::stl::unordered_map<uint64_t, impl::Meshlet> addedMeshlets; // and what is added to the world
-			impl::gatherModelFaces( import, context, m, meshlets, skyboxMeshlets, waterMeshlets, addedMeshlets );
+			limen::stl::unordered_map<uint64_t, impl::Meshlet> liquidMeshlets; // and its slimes' surfaces
+			impl::gatherModelFaces( import, context, m, meshlets, skyboxMeshlets, waterMeshlets, addedMeshlets, m == 0 ? &liquidMeshlets : NULL );
 
 			if ( !meshlets.empty() ) {
 				auto meshName = FMT_FORMAT("model_{}", m);
@@ -2109,6 +2178,7 @@ namespace impl {
 			if ( !skyboxMeshlets.empty() ) impl::compileSkybox( import, resources, context, m, faceLightmaps, skyboxMeshlets );
 			if ( !waterMeshlets.empty() ) impl::compileWater( import, resources, m, waterMeshlets );
 			if ( !addedMeshlets.empty() ) impl::compileAdded( import, resources, context, faceLightmaps, addedMeshlets );
+			if ( !liquidMeshlets.empty() ) impl::compileAdded( import, resources, context, faceLightmaps, liquidMeshlets, "liquid" );
 			if ( m == 0 ) impl::compileInvisible( import, resources, context, faceLightmaps );
 		}
 	}
@@ -2260,13 +2330,29 @@ namespace impl {
 		};
 
 		size_t decals = 0, overlays = 0;
-		for ( const auto& decal : context.decals ) {
+		// a decal over earlier ones it overlaps a layer higher, as source draws a later one over them (coplanar, they fought: litter by HL2's dumpsters)
+		limen::stl::vector<float> reaches( context.decals.size(), 0.0f );
+		limen::stl::vector<int32_t> layers( context.decals.size(), 0 );
+		for ( size_t index = 0; index < context.decals.size(); ++index ) {
+			const auto& name = model.materials[context.decals[index].material];
+			const auto* vmt = context.vmtOf( name );
+			const float scale = vmt ? vmt->number( "$decalscale", 1.0f ) : 1.0f;
+			const auto size = resources.images[name].data.size;
+			reaches[index] = 0.5f * scale * std::sqrt( float( size.x * size.x + size.y * size.y ) );
+			for ( size_t under = 0; under < index; ++under ) {
+				if ( reaches[under] <= 0.0f || limen::vector::distance( context.decals[index].origin, context.decals[under].origin ) >= reaches[index] + reaches[under] ) continue;
+				layers[index] = std::max( layers[index], layers[under] + 1 );
+			}
+		}
+		for ( size_t index = 0; index < context.decals.size(); ++index ) {
+			const auto& decal = context.decals[index];
 			const auto& name = model.materials[decal.material];
 			const auto* vmt = context.vmtOf( name );
 			const float scale = vmt ? vmt->number( "$decalscale", 1.0f ) : 1.0f;
 			const auto size = resources.images[name].data.size;
 			if ( size.x == 0 || size.y == 0 ) continue;
 			const float hw = size.x * scale * 0.5f, hh = size.y * scale * 0.5f;
+			const float lift = DECAL_LIFT * ( 1.0f + 0.25f * std::min( layers[index], 12 ) );
 			bool any = false;
 			for ( int32_t i = 0; i < world.numfaces; ++i ) {
 				const int32_t faceID = world.firstface + i;
@@ -2280,7 +2366,7 @@ namespace impl {
 					else { T = { 0, 0, -1 }; S = limen::vector::cross( normal, T ); T = limen::vector::cross( S, normal ); }
 					const pod::Vector3f o = impl::convertPos( decal.origin ), s = impl::convertPos( limen::vector::normalize( S ), 1.0f ), t = impl::convertPos( limen::vector::normalize( T ), 1.0f ), n = impl::convertPos( normal, 1.0f );
 					const float w = hw * impl::sourceToMeters, h = hh * impl::sourceToMeters, reach = std::max( DECAL_PLANE, std::min( hw, hh ) ) * impl::sourceToMeters;
-					any = layDisplaced( faceID, decal.material, DECAL_LIFT, [&]() {
+					any = layDisplaced( faceID, decal.material, lift, [&]() {
 						for ( const auto& c : corners ) { const auto d = c.p - o; if ( std::fabs( limen::vector::dot( d, s ) ) <= w + reach && std::fabs( limen::vector::dot( d, t ) ) <= h + reach && std::fabs( limen::vector::dot( d, n ) ) <= reach ) return true; }
 						return false;
 					}, [&]() {
@@ -2306,7 +2392,7 @@ namespace impl {
 				keep( [&]( const pod::Vector3f& p ) { return hw + limen::vector::dot( p - decal.origin, S ); } );
 				keep( [&]( const pod::Vector3f& p ) { return hh - limen::vector::dot( p - decal.origin, T ); } );
 				keep( [&]( const pod::Vector3f& p ) { return hh + limen::vector::dot( p - decal.origin, T ); } );
-				any = lay( faceID, decal.material, DECAL_LIFT, [&]( const pod::Vector3f& p ) {
+				any = lay( faceID, decal.material, lift, [&]( const pod::Vector3f& p ) {
 					return pod::Vector2f{ ( limen::vector::dot( p - decal.origin, S ) + hw ) / ( 2.0f * hw ), ( limen::vector::dot( p - decal.origin, T ) + hh ) / ( 2.0f * hh ) };
 				} ) || any;
 			}
@@ -2695,6 +2781,10 @@ namespace impl {
 		int32_t spawnID = -1;
 		limen::stl::vector<size_t> spawns;
 		limen::stl::unordered_map<limen::stl::string, size_t> targets;
+		// what an areaportal window fades in as it is seen from afar (its fading part: dev_windowportal), a stand-in for the rooms behind it, which
+		// Source leaves out until it is near; nothing is left out here, so it is never needed
+		limen::stl::unordered_set<limen::stl::string> standIns;
+		for ( const auto& entity : context.nodeEntities ) if ( entity.text( "classname" ) == "func_areaportalwindow" && !entity.text( "target" ).empty() ) standIns.insert( entity.text( "target" ) );
 
 		auto& graphModel = limen::graph::ownModel( import );
 		for ( auto nodeID : graphModel.root.children ) {
@@ -2762,9 +2852,13 @@ namespace impl {
 				entity.bodied = true;
 			} else if ( model.starts_with("*") ) {
 				int modelID = std::stoi( model.substr(1) );
-				if ( 0 <= modelID && modelID < context.modelToMesh.size() ) {
+				// (an illusionary drawn by none (rendermode 10: kRenderNone), as HL2's windows' lighting panels, lit for the bake alone, or an areaportal
+				// window's stand-in is nothing: it meets nothing either)
+				const bool nothing = classname == "func_illusionary" && ( entity.number( "rendermode", 0.0 ) == 10.0 || standIns.count( entity.text( "targetname" ) ) );
+				if ( 0 <= modelID && modelID < context.modelToMesh.size() && !nothing ) {
 					node.mesh = context.modelToMesh[modelID];
 				}
+				if ( nothing ) entity.bodied = true; // (no body to give it)
 				if ( classname == "func_ladder" && 0 <= modelID && modelID < (int) context.models.size() ) impl::attachLadder( import, context, modelID, builder );
 			} else if ( model.length() > 4 && model.ends_with(".mdl") ) {
 				// a variant per body and skin: a static prop's from the lump, an entity's from its keys
@@ -2953,6 +3047,9 @@ namespace impl {
 			if ( vmt.number( "$phong" ) == 1 ) {
 				material.factorRoughness = std::min(material.factorRoughness, 0.5f);
 			}
+			// a slime's surface (a lightmapped material vbsp makes a slime volume of: Portal's goo) is a liquid's, smooth: what it reflects ripples
+			// with its scrolling bumps
+			if ( vmt.number( "%compileslime" ) != 0 && !vmt.has( "$roughness" ) ) material.factorRoughness = 0.15f;
 			material.modeAlpha = impl::alphaModeOf( vmt );
 			// UnlitGeneric is drawn as its colour, whatever lights it
 			if ( vmt.text( "shader" ) == "unlitgeneric" ) material.flags |= pod::Material::Flags::UNLIT;
@@ -3019,86 +3116,75 @@ namespace impl {
 					material.factorRoughness = glossy.roughness;
 					material.factorMetallic = glossy.metallic;
 				}
-				auto matName = vmt.text( "$envmap" );
-				auto vtfPath = FMT_FORMAT("materials/{}.vtf", matName);
-
-				// retrieve
-				if ( matName == "env_cubemap" ) {
-					// the nearest reflection probe: a world face's own (findClosestCubemap), a model's its object's (limen::renderer::setProbe)
-				} else if ( resources.images.map.count(matName) > 0 ) {
-					material.indexCubemap = resources.textures[matName].index;
+				// env_cubemap: the nearest reflection probe, a world face's own (findClosestCubemap), a model's its object's (limen::renderer::setProbe)
+				const auto envmapName = vmt.text( "$envmap" );
+				if ( envmapName != "env_cubemap" ) material.indexCubemap = impl::vtfTexture( import, resources, envmapName, limen::renderer::TextureKind::CUBE );
+			}
+			// a self-shadowing bump map (Source's $ssbump): its normal map, and the share of its face's flat lightmap it lets in as its occlusion (Source
+			// lights it by three bumped lightmaps, of which a flat one is the mean)
+			if ( vmt.number( "$ssbump" ) == 1 && !vmt.text( "$bumpmap" ).empty() ) {
+				const auto bumpName = vmt.text( "$bumpmap" );
+				const auto normalName = bumpName + "#ssbump-normal", occlusionName = bumpName + "#ssbump-occlusion";
+				if ( resources.images.map.count( normalName ) > 0 && resources.images.map.count( occlusionName ) > 0 ) {
+					material.indexNormal = impl::textureOf( import, normalName );
+					material.indexOcclusion = impl::textureOf( import, occlusionName );
 				} else {
-					int32_t textureID = -1;
-					impl::addMaterial( import, matName, textureID );
-
-					auto& image = resources.images[matName].data;
-					resources.images[matName].kind = limen::renderer::TextureKind::CUBE;
-					
-					if ( ext::valve::loadVtf( image, vtfPath ) ) {
-						material.indexCubemap = textureID;
+					pod::Image bump;
+					if ( ext::valve::loadVtf( bump, FMT_FORMAT( "materials/{}.vtf", bumpName ) ) ) {
+						int32_t normalID = -1, occlusionID = -1;
+						impl::addMaterial( import, normalName, normalID );
+						impl::addMaterial( import, occlusionName, occlusionID );
+						if ( impl::ssbumpMaps( bump, resources.images[normalName].data, resources.images[occlusionName].data ) ) {
+							material.indexNormal = normalID;
+							material.indexOcclusion = occlusionID;
+							material.factorOcclusion = 1.0f;
+						}
 					}
 				}
-			}
-			// bumpmap
-			if ( vmt.number( "$ssbump" ) == 1 ) {
-				// to-do: handle bumpmaps
 			// normal map
 			} else if ( !vmt.text( liquid || refract ? "$normalmap" : "$bumpmap" ).empty() ) {
-				auto matName = vmt.text( liquid || refract ? "$normalmap" : "$bumpmap" );
-				auto vtfPath = FMT_FORMAT("materials/{}.vtf", matName);
-
-				// retrieve
-				if ( resources.images.map.count(matName) > 0 ) {
-					material.indexNormal = resources.textures[matName].index;
-				} else {
-					int32_t textureID = -1;
-					impl::addMaterial( import, matName, textureID );
-
-					auto& image = resources.images[matName].data;
-					if ( ext::valve::loadVtf( image, vtfPath ) ) {
-						material.indexNormal = textureID;
-					}
+				material.indexNormal = impl::vtfTexture( import, resources, vmt.text( liquid || refract ? "$normalmap" : "$bumpmap" ) );
+			}
+			// its normal map scrolled as a TextureScroll over $bumptransform says (a liquid's ripples: Portal's goo), once a normal map
+			if ( material.indexNormal >= 0 ) {
+				const auto bump = vmt.text( liquid || refract ? "$normalmap" : "$bumpmap" );
+				for ( size_t n = 1; !bump.empty(); ++n ) {
+					const auto at = n == 1 ? limen::stl::string( "proxies/texturescroll/" ) : FMT_FORMAT( "proxies/texturescroll{}/", n );
+					if ( !vmt.has( at ) ) break;
+					if ( vmt.text( at + "texturescrollvar" ) != "$bumptransform" ) continue;
+					if ( std::any_of( animations.begin(), animations.end(), [&]( const auto& a ) { return a.texture == bump; } ) ) break;
+					const float rate = vmt.number( at + "texturescrollrate", 1.0f ), angle = vmt.number( at + "texturescrollangle", 0.0f ) * 3.14159265f / 180.0f;
+					limen::graph::TextureAnimation animation;
+					animation.texture = bump;
+					animation.frames = { bump };
+					animation.scroll = { rate * std::cos( angle ), rate * std::sin( angle ) };
+					animations.emplace_back( std::move( animation ) );
+					break;
 				}
 			}
 			// metallic/roughness/occlusion map
-			if ( !vmt.text( "$mrao" ).empty() ) {
-				auto matName = vmt.text( "$mrao" );
-				auto vtfPath = FMT_FORMAT("materials/{}.vtf", matName);
-
-				// retrieve
-				if ( resources.images.map.count(matName) > 0 ) {
-					material.indexMetallicRoughness = resources.textures[matName].index;
-				} else {
-					int32_t textureID = -1;
-					impl::addMaterial( import, matName, textureID );
-
-					auto& image = resources.images[matName].data;
-					if ( ext::valve::loadVtf( image, vtfPath ) ) material.indexMetallicRoughness = textureID;
-				}
-			}
+			if ( !vmt.text( "$mrao" ).empty() ) material.indexMetallicRoughness = impl::vtfTexture( import, resources, vmt.text( "$mrao" ) );
 			// effect masks: reflection in the base's or normal map's alpha, or $envmapmask's red; tint by base alpha, a model's $blendtintbybasealpha
 			if ( vmt.number( "$basealphaenvmapmask" ) == 1 ) material.maskReflection = pod::Material::Mask::ALBEDO_A;
 			else if ( vmt.number( "$normalmapalphaenvmapmask" ) == 1 && material.indexNormal >= 0 ) material.maskReflection = pod::Material::Mask::NORMAL_A;
 			else if ( !vmt.text( "$envmapmask" ).empty() ) {
-				auto maskName = vmt.text( "$envmapmask" );
-				if ( resources.images.map.count( maskName ) > 0 ) material.indexMask = resources.textures[maskName].index;
-				else {
-					int32_t textureID = -1;
-					impl::addMaterial( import, maskName, textureID );
-					if ( ext::valve::loadVtf( resources.images[maskName].data, FMT_FORMAT( "materials/{}.vtf", maskName ) ) ) material.indexMask = textureID;
-				}
+				material.indexMask = impl::vtfTexture( import, resources, vmt.text( "$envmapmask" ) );
 				if ( material.indexMask >= 0 ) material.maskReflection = pod::Material::Mask::R;
 			}
 			if ( vmt.number( "$blendtintbybasealpha" ) == 1 ) material.maskTint = pod::Material::Mask::ALBEDO_A;
 			// blended toward by vertex alpha, a displacement's $basetexture2 and $bumpmap2
 			for ( const auto& [ key, slot ] : { std::pair<const char*, int32_t pod::Material::*>{ "$basetexture2", &pod::Material::indexBlendAlbedo }, { "$bumpmap2", &pod::Material::indexBlendNormal } } ) {
-				const auto blendName = vmt.text( key );
-				if ( blendName.empty() ) continue;
-				if ( resources.images.map.count( blendName ) > 0 ) material.*slot = resources.textures[blendName].index;
-				else {
-					int32_t textureID = -1;
-					impl::addMaterial( import, blendName, textureID );
-					if ( ext::valve::loadVtf( resources.images[blendName].data, FMT_FORMAT( "materials/{}.vtf", blendName ) ) ) material.*slot = textureID;
+				if ( !vmt.text( key ).empty() ) material.*slot = impl::vtfTexture( import, resources, vmt.text( key ) );
+			}
+			// its detail (Source's $detail): over its base at $detailscale times its coordinates, as much as $detailblendfactor, by $detailblendmode
+			// (0 mod2x, 1 added, 2 over it by its alpha, 3 toward it; the self-lit ones of 5 and 6 as added)
+			if ( !vmt.text( "$detail" ).empty() ) {
+				material.indexDetail = impl::vtfTexture( import, resources, vmt.text( "$detail" ) );
+				if ( material.indexDetail >= 0 ) {
+					material.factorDetailScale = vmt.number( "$detailscale", 4.0f );
+					material.factorDetail = vmt.number( "$detailblendfactor", 1.0f );
+					const int mode = (int) vmt.number( "$detailblendmode", 0.0f );
+					material.modeDetail = mode == 2 || mode == 3 ? mode : mode == 0 ? pod::Material::DetailMode::MOD2X : pod::Material::DetailMode::ADD;
 				}
 			}
 			// albedo map
@@ -3196,6 +3282,8 @@ void ext::valve::loadBsp( limen::graph::ImportContext& import, const limen::stl:
 		LIMEN_MSG_ERROR("Invalid VBSP magic number: {:X}", header->magic);
 		return;
 	}
+	// its game's files before another's of the same name, as long as it is what is played
+	ext::valve::preferGameOf( filename );
 
 	limen::graph::preprocess( import, filename );
 	auto& resources = limen::graph::ofHolder<limen::graph::Resources>( import );

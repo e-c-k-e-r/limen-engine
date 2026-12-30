@@ -71,6 +71,17 @@ namespace pod {
 			static constexpr int32_t NO_PORTAL = 2;
 		};
 		int32_t flags = 0;
+		// its detail (Source's $detail): a texture over its albedo at `factorDetailScale` times its coordinates, as much as `factorDetail`, by `modeDetail`
+		struct DetailMode {
+			static constexpr int32_t MOD2X = 0; // the albedo times twice it (grey leaves it)
+			static constexpr int32_t ADD = 1; // added
+			static constexpr int32_t OVER = 2; // over it by its alpha
+			static constexpr int32_t TOWARD = 3; // toward it
+		};
+		int32_t indexDetail = -1;
+		float factorDetailScale = 4.0f;
+		float factorDetail = 1.0f;
+		int32_t modeDetail = DetailMode::MOD2X;
 	};
 
 	struct LIMEN_API Texture {

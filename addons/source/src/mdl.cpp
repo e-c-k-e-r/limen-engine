@@ -403,6 +403,10 @@ namespace impl {
 
 		std::replace(cdPath.begin(), cdPath.end(), '\\', '/');
 		std::transform(cdPath.begin(), cdPath.end(), cdPath.begin(), ::tolower);
+		// (one slash between its parts and after it, as Source's file system reads it: doll01's "models\props_c17\\")
+		cdPath.erase( std::unique( cdPath.begin(), cdPath.end(), []( char a, char b ) { return a == '/' && b == '/'; } ), cdPath.end() );
+		if ( !cdPath.empty() && cdPath.front() == '/' ) cdPath.erase( cdPath.begin() );
+		if ( !cdPath.empty() && cdPath.back() != '/' ) cdPath += '/';
 		cdmaterials[i] = cdPath;
 	}
 

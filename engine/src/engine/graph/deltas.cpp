@@ -93,6 +93,8 @@ void limen::graph::applyMaterial( pod::Material& material, const limen::graph::I
 	factor( material.factorTransmission, delta.transmission );
 	factor( material.factorIor, delta.ior );
 	factor( material.factorThickness, delta.thickness );
+	factor( material.factorDetailScale, delta.detailScale );
+	factor( material.factorDetail, delta.detailFactor );
 	// a texture by its slot's property name, iAlbedo ... iMask; a mask by its effect's, mTint ...
 	const auto& table = limen::graph::Importer::Material::properties();
 	const auto stringOf = [&]( const char* prefix, const char* name ) -> const limen::stl::string& {
@@ -130,10 +132,12 @@ const limen::property::Table& limen::graph::Importer::Material::properties() {
 		LIMEN_PROPERTY( metallic, "fMetallic", "metallic" ), LIMEN_PROPERTY( roughness, "fRoughness", "roughness" ), LIMEN_PROPERTY( occlusion, "fOcclusion", "occlusion" ),
 		LIMEN_PROPERTY( alphaCutoff, "fAlphaCutoff", "alpha cutoff" ), LIMEN_PROPERTY( transmission, "fTransmission", "transmission" ), LIMEN_PROPERTY( ior, "fIor", "index of refraction" ),
 		LIMEN_PROPERTY( thickness, "fThickness", "thickness" ),
+		LIMEN_PROPERTY( detailScale, "fDetailScale", "detail texture's scale of its coordinates" ), LIMEN_PROPERTY( detailFactor, "fDetail", "how much of its detail" ),
 		LIMEN_PROPERTY( albedo, "iAlbedo", "albedo texture: key or number" ), LIMEN_PROPERTY( normal, "iNormal", "normal texture" ), LIMEN_PROPERTY( emissiveTexture, "iEmissive", "emissive texture" ),
 		LIMEN_PROPERTY( occlusionTexture, "iOcclusion", "occlusion texture" ), LIMEN_PROPERTY( metallicRoughness, "iMetallicRoughness", "metallic-roughness texture" ),
 		LIMEN_PROPERTY( transmissionTexture, "iTransmission", "transmission texture" ), LIMEN_PROPERTY( mask, "iMask", "mask texture" ),
 		LIMEN_PROPERTY( blendAlbedo, "iBlendAlbedo", "blend albedo texture" ), LIMEN_PROPERTY( blendNormal, "iBlendNormal", "blend normal texture" ),
+		LIMEN_PROPERTY( detail, "iDetail", "detail texture" ),
 		LIMEN_PROPERTY( blend, "mBlend", "blend mask source" ), LIMEN_PROPERTY( tint, "mTint", "tint mask source" ), LIMEN_PROPERTY( reflection, "mReflection", "reflection mask source" ),
 		LIMEN_PROPERTY( glow, "mGlow", "glow mask source" ), LIMEN_PROPERTY( alpha, "modeAlpha", "alpha mode (opaque, blend, mask, emissive, additive)" ),
 	} );

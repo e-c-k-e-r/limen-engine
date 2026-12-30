@@ -45,6 +45,7 @@ namespace pod {
 		// how a file is encoded when its name does not say ("json", "msgpack"; "": by its name)
 		limen::stl::string (*format)(pod::Mount&, const limen::stl::string&) = nullptr;
 		uint64_t owner = 0; // what mounted it: limen::init::current() as it was (an addon's library or its service), 0 the engine
+		uint64_t sequence = 0; // when it was mounted: of mounts of one priority, the one mounted first is read first, whatever priorities change since
 	};
 
 }
@@ -93,6 +94,10 @@ namespace limen {
 		uint64_t LIMEN_API ownerOf( const limen::stl::string& path );
 		// the priority of the mount a path is read from (INT_MIN: none has it)
 		int LIMEN_API priorityOf( const limen::stl::string& path );
+		// the mount a path is read from (its handle's hash; 0: none has it)
+		size_t LIMEN_API mountOf( const limen::stl::string& path );
+		// a mount read before or after others from now on (a higher priority first); false if it isn't mounted
+		bool LIMEN_API setPriority( const limen::vfs::Mount&, int priority );
 
 		// how data/ is laid out: each scheme and the folder under a root it reads (data:// the root itself)
 		struct LIMEN_API Scheme {

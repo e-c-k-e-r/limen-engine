@@ -30,6 +30,7 @@ const limen::stl::vector<limen::graph::MaterialTexture>& limen::graph::materialT
 		{ "mask", &pod::Material::indexMask, U::DATA },
 		{ "blendAlbedo", &pod::Material::indexBlendAlbedo, U::COLOR },
 		{ "blendNormal", &pod::Material::indexBlendNormal, U::DATA },
+		{ "detail", &pod::Material::indexDetail, U::DATA }, // (read as it is: Source's mod2x takes its grey as no change)
 	};
 	return textures;
 }

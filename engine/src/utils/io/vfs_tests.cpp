@@ -111,4 +111,29 @@ TEST(Vfs_AMountSaysWhatMountedIt, {
 	EXPECT_TRUE( limen::init::remove( handle ) );
 	EXPECT_FALSE( limen::vfs::exists( "zzowned://scenes/dctest/scene.json" ) );
 })
+
+// of two mounts of one priority with a file of one name, the first mounted is read; one raised is read first, and lowered again it is read after the
+// first again (a Source map's own game first, then back to the order the games were mounted in)
+TEST(Vfs_AMountRaisedIsReadFirstAndLoweredAgainKeepsTheOrderItWasMountedIn, {
+	const std::filesystem::path base = std::filesystem::path( "/tmp" ) / ( "uf_order_test_" + std::to_string( (size_t) &base ) );
+	std::filesystem::remove_all( base );
+	for ( const char* side : { "a", "b" } ) {
+		std::filesystem::create_directories( base / side );
+		limen::stl::vector<uint8_t> text( side, side + 1 );
+		limen::io::write( ( base / side / "same.txt" ).generic_string(), text.data(), text.size() );
+	}
+	const auto a = limen::vfs::mount( limen::vfs::createDiskMount( "zzorder://" + ( base / "a" ).generic_string() + "/", 5 ), true );
+	const auto b = limen::vfs::mount( limen::vfs::createDiskMount( "zzorder://" + ( base / "b" ).generic_string() + "/", 5 ), true );
+	const auto read = []{ limen::stl::vector<uint8_t> buffer; limen::vfs::read( "zzorder://same.txt", buffer ); return limen::stl::string( buffer.begin(), buffer.end() ); };
+	EXPECT_TRUE( read() == "a" );
+	EXPECT_EQ( limen::vfs::mountOf( "zzorder://same.txt" ), a.hash );
+	EXPECT_TRUE( limen::vfs::setPriority( b, 6 ) );
+	EXPECT_TRUE( read() == "b" );
+	EXPECT_EQ( limen::vfs::mountOf( "zzorder://same.txt" ), b.hash );
+	EXPECT_TRUE( limen::vfs::setPriority( b, 5 ) );
+	EXPECT_TRUE( read() == "a" );
+	EXPECT_EQ( limen::vfs::mountOf( "zzorder://no/such/file" ), (size_t) 0 );
+	limen::vfs::unmount( a ); limen::vfs::unmount( b );
+	std::filesystem::remove_all( base );
+})
 #endif

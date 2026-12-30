@@ -18,6 +18,8 @@ namespace limen::editor::internal {
 		{ "fTransmission", "Transmission", 0, offsetof( pod::Material, factorTransmission ) },
 		{ "fIor", "IOR", 0, offsetof( pod::Material, factorIor ) },
 		{ "fThickness", "Thickness", 0, offsetof( pod::Material, factorThickness ) },
+		{ "fDetailScale", "Detail scale", 0, offsetof( pod::Material, factorDetailScale ) },
+		{ "fDetail", "Detail", 0, offsetof( pod::Material, factorDetail ) },
 		{ "mBlend", "Blend where", 4, offsetof( pod::Material, maskBlend ) },
 		{ "mTint", "Tint where", 4, offsetof( pod::Material, maskTint ) },
 		{ "mReflection", "Reflection where", 4, offsetof( pod::Material, maskReflection ) },
@@ -160,7 +162,7 @@ namespace limen::editor::internal {
 		} else {
 			const MaterialField* field = NULL;
 			for ( const auto& f : ::MATERIAL_FIELDS ) if ( key == f.tag ) field = &f;
-			if ( !field ) return FMT_FORMAT( "error: {} is none of a material's (map.<slot>, size, or a field: base, emissive, fMetallic, fRoughness, fOcclusion, modeAlpha, fAlphaCutoff, fTransmission, fIor, fThickness, mBlend, mTint, mReflection, mGlow)", key );
+			if ( !field ) return FMT_FORMAT( "error: {} is none of a material's (map.<slot>, size, or a field: base, emissive, fMetallic, fRoughness, fOcclusion, modeAlpha, fAlphaCutoff, fTransmission, fIor, fThickness, fDetailScale, fDetail, mBlend, mTint, mReflection, mGlow)", key );
 			auto* bytes = (uint8_t*) &a.material + field->offset;
 			if ( field->kind == 0 ) { if ( numbers.empty() ) return FMT_FORMAT( "error: {} is a number", key ); *(float*) bytes = numbers[0]; }
 			else if ( field->kind == 3 ) {

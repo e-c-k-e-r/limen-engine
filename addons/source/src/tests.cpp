@@ -8,6 +8,7 @@
 #include <limen/utils/mesh/algorithms.h>
 #include <limen/ext/valve/keyvalues.h>
 #include <limen/ext/valve/vtf.h>
+#include <limen/ext/valve/addon.h>
 #include <limen/ext/valve/import.h>
 #include <limen/engine/graph/importer.h>
 #include <limen/ext/valve/nav.h>
@@ -563,6 +564,48 @@ TEST(Vmt_AMaterialWhoseImageIsMadeAlreadyIsNotLookedUp, {
 	impl::loadMaterialImages( import, resources, vmts );
 	EXPECT_EQ( vmts.read.count( name ), (size_t) 0 );
 	EXPECT_EQ( resources.images[name].data.pixels.size(), (size_t) 4 );
+})
+
+// a map's own game is read before another game's file of the same name, as Source reads a game through its own search paths: Portal's maps take
+// Portal's concrete_modular_wall001e, not Episode Two's decayed one (Test Chamber 00's walls were half its teal); a map of no game it mounted puts the
+// config's order back
+TEST(Vpk_AMapsOwnGameIsReadBeforeAnotherGamesFileOfTheSameName, {
+	const limen::stl::string map = "valve://maps/testchmb_a_00.bsp", wall = "valve://materials/concrete/concrete_modular_wall001e.vtf";
+	if ( !limen::vfs::exists( map ) || !limen::vfs::exists( wall ) ) return;
+	const auto game = limen::string::lowercase( ext::valve::preferGameOf( map ) );
+	EXPECT_TRUE( game.ends_with( "portal/portal" ) );
+	limen::stl::vector<uint8_t> read;
+	EXPECT_TRUE( limen::vfs::read( wall, read ) );
+	EXPECT_EQ( read.size(), (size_t) 174984 ); // Portal's (Episode Two's is 175008)
+	EXPECT_TRUE( ext::valve::preferGameOf( "scene://sourceengine/maps/zz_no_such_map.bsp" ).empty() );
+})
+
+// a material names a texture, and an animated texture's frames are images with no texture of their own: every material that names a detail read
+// once gets that detail's texture, not whichever one is at its image's place (Portal's walls drew another picture as their detail past its clocks)
+TEST(Vmt_EveryMaterialNamingATextureGetsItPastAnAnimatedTexturesFrames, {
+	limen::graph::ImportContext import;
+	auto& resources = limen::graph::ofHolder<limen::graph::Resources>( import );
+	auto& model = limen::graph::ownModel( import );
+	impl::addMaterial( import, "zz/clock" );
+	model.images.emplace_back( "zz/clock@frame1" ); // (as impl::animateTexture splits its frames)
+	const limen::stl::string detail = "detail/zz_shared";
+	impl::addMaterial( import, detail );
+	const limen::stl::vector<uint8_t> pixels( 4, 128 );
+	limen::image::load( resources.images[detail].data, pixels, { 1, 1 }, 8, 4 );
+	impl::Vmts vmts;
+	for ( const char* name : { "zz/wall_one", "zz/wall_two" } ) {
+		impl::addMaterial( import, name );
+		ext::valve::Vmt vmt;
+		EXPECT_TRUE( ext::valve::parseVmt( vmt, R"vmt("LightmappedGeneric" { "$detail" "detail/zz_shared" "$detailscale" 3 })vmt" ) );
+		vmts.read.emplace( name, std::move( vmt ) );
+	}
+	vmts.read.emplace( "zz/clock", std::nullopt );
+	impl::loadMaterialImages( import, resources, vmts );
+	for ( const char* name : { "zz/wall_one", "zz/wall_two" } ) {
+		const int32_t texture = resources.materials[name].indexDetail;
+		EXPECT_TRUE( 0 <= texture && texture < (int32_t) model.textures.size() );
+		if ( 0 <= texture && texture < (int32_t) model.textures.size() ) EXPECT_TRUE( model.textures[texture] == detail );
+	}
 })
 
 TEST(Mdl_AHumansIkChainsAreItsArmsAndLegsWithTheirPolesAndLimits, {

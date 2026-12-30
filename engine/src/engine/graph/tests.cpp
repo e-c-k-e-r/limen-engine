@@ -532,6 +532,17 @@ TEST(GraphCache_AMaterialOfACacheFromBeforeTheTransmissionIsReadAsFarAsItWentAnd
 	std::memcpy( whole.data(), &a, sizeof(pod::Material) );
 	materials = limen::graph::unpackMaterials( whole.data(), blended, 1 );
 	EXPECT_TRUE( materials.size() == 1 && materials[0].indexMask == 4 && materials[0].maskTint == pod::Material::Mask::G && materials[0].indexBlendAlbedo == -1 && materials[0].maskBlend == pod::Material::Mask::NONE );
+	// 144 bytes, caches from before detail: none, at its defaults
+	constexpr size_t detailed = 144;
+	static_assert( offsetof( pod::Material, indexDetail ) == detailed, "a material's detail is after what a cache before it has" );
+	a.indexDetail = 6; a.factorDetailScale = 2.0f; a.factorDetail = 0.5f;
+	std::memcpy( whole.data(), &a, sizeof(pod::Material) );
+	materials = limen::graph::unpackMaterials( whole.data(), detailed, 1 );
+	EXPECT_TRUE( materials.size() == 1 && materials[0].indexBlendAlbedo == 9 && materials[0].indexDetail == -1 && materials[0].modeDetail == pod::Material::DetailMode::MOD2X );
+	if ( materials.size() == 1 ) EXPECT_NEAR( materials[0].factorDetailScale, 4.0f, 1.0e-6f );
+	materials = limen::graph::unpackMaterials( whole.data(), whole.size(), 1 );
+	EXPECT_TRUE( materials.size() == 1 && materials[0].indexDetail == 6 );
+	if ( materials.size() == 1 ) EXPECT_NEAR( materials[0].factorDetail, 0.5f, 1.0e-6f );
 })
 
 // a keyed model's parts are read back from its export under the names its source has, once keyed, and an image's wrap with them, as JSON and bytes;

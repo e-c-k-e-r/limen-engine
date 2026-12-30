@@ -111,6 +111,12 @@ struct Material {
 	int indexBlendNormal;
 	int maskBlend;
 	int flags; // pod::Material::Flags
+
+	// its detail over its albedo (see pod::Material)
+	int indexDetail;
+	float factorDetailScale;
+	float factorDetail;
+	int modeDetail;
 };
 static const int MATERIAL_UNLIT = 1;
 

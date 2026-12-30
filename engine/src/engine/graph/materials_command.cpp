@@ -87,6 +87,7 @@ namespace {
 			const auto mask = describeTexture( resources, slots, material.indexMask, problem );
 			const auto blendAlbedo = describeTexture( resources, slots, material.indexBlendAlbedo, problem );
 			const auto blendNormal = describeTexture( resources, slots, material.indexBlendNormal, problem );
+			const auto detail = describeTexture( resources, slots, material.indexDetail, problem );
 			const bool empty = material.indexAlbedo < 0;
 			untextured += empty; problems += problem;
 			if ( filter.empty() ? !problem : name.find( filter ) == limen::stl::string::npos ) continue;
@@ -96,6 +97,7 @@ namespace {
 			if ( 0 <= material.indexMask ) out << ", mask " << mask;
 			if ( 0 <= material.indexBlendAlbedo ) out << ", blend " << blendAlbedo;
 			if ( 0 <= material.indexBlendNormal ) out << ", blend normal " << blendNormal;
+			if ( 0 <= material.indexDetail ) out << ", detail " << detail << " x" << material.factorDetailScale << " by " << material.factorDetail;
 			out << ( empty ? "  [no albedo: it draws as its colour]" : "" ) << ( problem ? "  [PROBLEM]" : "" );
 			if ( !filter.empty() ) out << "\n    colour " << material.colorBase[0] << " " << material.colorBase[1] << " " << material.colorBase[2] << " " << material.colorBase[3] << ", metallic " << material.factorMetallic << ", roughness " << material.factorRoughness << ", occlusion " << material.factorOcclusion << ", alpha mode " << (int) material.modeAlpha << ( ( material.flags & pod::Material::Flags::UNLIT ) ? " unlit" : "" ) << " cutoff " << material.factorAlphaCutoff << ", cull " << (int) material.modeCull << ", emissive colour " << material.colorEmissive[0] << " " << material.colorEmissive[1] << " " << material.colorEmissive[2] << ", transmission " << material.factorTransmission << ", cubemap " << material.indexCubemap << ", mr " << material.indexMetallicRoughness
 				<< ", masks: blend " << limen::graph::maskName( material.maskBlend ) << ", tint " << limen::graph::maskName( material.maskTint ) << ", reflection " << limen::graph::maskName( material.maskReflection ) << ", glow " << limen::graph::maskName( material.maskGlow );
