@@ -127,6 +127,61 @@ void ext::opengl::DeferredRenderMode::createCommandBuffers( const limen::stl::ve
 
 	auto& commands = getCommands();	
 	commands.start(); {
+	#if !LIMEN_USE_OPENGL_GLDC
+		// its scene's camera feeds: each its sky's room and its world from its eye in a corner of the frame, its rows copied into its texture top first
+		// (the texture's rows from the top, as an image's), before the frame is cleared for its own
+		for ( uint32_t k = 0; k < this->feedCount; ++k ) {
+			const uint32_t side = this->feeds[k].side;
+			CommandBuffer::InfoViewport viewportCommandInfo = {};
+			viewportCommandInfo.type = enums::Command::VIEWPORT;
+			viewportCommandInfo.corner = pod::Vector2ui{0, 0};
+			viewportCommandInfo.size = pod::Vector2ui{side, side};
+			commands.record(viewportCommandInfo);
+			CommandBuffer::InfoClear clearCommandInfo = {};
+			clearCommandInfo.type = enums::Command::CLEAR;
+			clearCommandInfo.color = {0.0f, 0.0f, 0.0f, 0.0f};
+			clearCommandInfo.bits = GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT;
+			clearCommandInfo.depth = 1.0f;
+			commands.record(clearCommandInfo);
+			size_t subpass = 0, pass = 0, draw = 0;
+			bool sky = false;
+			for ( auto graphic : graphics ) {
+				if ( graphic->descriptor.renderMode != this->getName() || graphic->descriptor.aux != 1 ) continue;
+				GraphicDescriptor descriptor = bindGraphicDescriptor(graphic->descriptor, subpass);
+				descriptor.view = &this->feeds[k].sky; descriptor.projection = &this->feeds[k].projection;
+				graphic->record( commands, descriptor, pass, draw++ );
+				sky = true;
+			}
+			if ( sky ) {
+				CommandBuffer::InfoClear depthCommandInfo = {};
+				depthCommandInfo.type = enums::Command::CLEAR;
+				depthCommandInfo.bits = GL_DEPTH_BUFFER_BIT;
+				depthCommandInfo.depth = 1.0f;
+				commands.record(depthCommandInfo);
+			}
+			commands.record( [this]{ CommandBuffer::fog( this->fog.distance, this->fog.color ); } );
+			for ( uint32_t target : { 0u, 1u } ) for ( auto graphic : graphics ) {
+				if ( graphic->descriptor.renderMode != this->getName() || graphic->descriptor.aux != 0 || graphic->descriptor.renderTarget != target ) continue;
+				GraphicDescriptor descriptor = bindGraphicDescriptor(graphic->descriptor, subpass);
+				descriptor.view = &this->feeds[k].view; descriptor.projection = &this->feeds[k].projection;
+				graphic->record( commands, descriptor, pass, draw++ );
+			}
+			commands.record( [this, k]{
+				CommandBuffer::fog( {}, {} );
+				const auto& feed = this->feeds[k];
+				if ( !feed.image ) return;
+				// (the unit and the texture bound left as they were: the commands keep track of them)
+				GLint unit = GL_TEXTURE0, was = 0;
+				glGetIntegerv( GL_ACTIVE_TEXTURE, &unit );
+				glActiveTexture( GL_TEXTURE0 );
+				glGetIntegerv( GL_TEXTURE_BINDING_2D, &was );
+				glBindTexture( GL_TEXTURE_2D, feed.image );
+				for ( uint32_t row = 0; row < feed.side; ++row ) glCopyTexSubImage2D( GL_TEXTURE_2D, 0, 0, (GLint) row, 0, (GLint) ( feed.side - 1 - row ), (GLsizei) feed.side, 1 );
+				glBindTexture( GL_TEXTURE_2D, (GLuint) was );
+				glActiveTexture( (GLenum) unit );
+			} );
+		}
+	#endif
 		{
 			CommandBuffer::InfoViewport viewportCommandInfo = {};
 			viewportCommandInfo.type = enums::Command::VIEWPORT;

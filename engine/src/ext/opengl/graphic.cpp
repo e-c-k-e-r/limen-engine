@@ -427,7 +427,7 @@ void ext::opengl::Graphic::record( CommandBuffer& commandBuffer, const GraphicDe
 	if ( uniformBufferSize == sizeof(pod::Camera::Viewports) ) {
 		auto viewIndex = descriptor.aux == 1 ? 2 : 0; // the sky camera's eye for the sky's room
 		drawCommandInfoBase.matrices.view = descriptor.view ? descriptor.view : &viewports->matrices[viewIndex].view; // (or another eye's: a portal view's)
-		drawCommandInfoBase.matrices.projection = &viewports->matrices[viewIndex].projection;
+		drawCommandInfoBase.matrices.projection = descriptor.projection ? descriptor.projection : &viewports->matrices[viewIndex].projection;
 		// a view model: the eye's projection narrowed to its own field of view, nearer than the eye's near (a reversed infinite one's), in a band of depth
 		// nearest of all (patch_commands keeps it when it reverses the depth)
 		if ( descriptor.aux == 2 && this->view > 0.0f ) {
@@ -542,7 +542,16 @@ void ext::opengl::Graphic::record( CommandBuffer& commandBuffer, const GraphicDe
 				drawCommandInfo.blend.alphaCutoff = material.factorAlphaCutoff;
 
 				drawCommandInfo.color.value = object.color * material.colorBase; // to-do: blend properly
+				// a detail that multiplies it (a monitor's scanlines, a wall's grime) as its texels' average: fixed function draws one texture a pass
+				if ( ( material.modeDetail == pod::Material::DetailMode::MULTIPLY || material.modeDetail == pod::Material::DetailMode::MOD2X ) && 0 <= material.indexDetail ) {
+					const auto detailID = textures[material.indexDetail].index;
+					if ( 0 <= detailID && (size_t) detailID < this->averages.size() ) {
+						const float twice = material.modeDetail == pod::Material::DetailMode::MOD2X ? 2.0f : 1.0f, f = material.factorDetail;
+						for ( int c = 0; c < 3; ++c ) drawCommandInfo.color.value[c] *= 1.0f + ( this->averages[detailID][c] * twice - 1.0f ) * f;
+					}
+				}
 				drawCommandInfo.color.enabled = drawCommandInfo.color.value != pod::Vector4f{1.0f, 1.0f, 1.0f, 1.0f};
+				if ( !this->depthWrite ) drawCommandInfo.descriptor.depth.write = false;
 
 				if ( drawCommandInfo.color.value.w == 0.0f ) {
 					infos.pop_back();

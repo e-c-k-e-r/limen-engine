@@ -27,9 +27,14 @@ namespace {
 		limen::renderer::Camera camera;
 		Skies* skies = NULL;
 		limen::renderer::SceneId scene = 0; // what it draws (setScene)
+		// a feed's (ViewDesc::feed): no render mode of its own, drawn by its scene's view's into its texture (a square `feed` across)
+		uint32_t feed = 0;
+		limen::renderer::TextureId texture = 0;
+		uint32_t image = 0;
 	};
 	limen::stl::vector<View> views( 1 ); // [0]: none
 	View* viewOf( limen::renderer::ViewId id ) { return id && id < ::views.size() && ::views[id].mode ? &::views[id] : NULL; }
+	View* feedOf( limen::renderer::ViewId id ) { return id && id < ::views.size() && ::views[id].feed ? &::views[id] : NULL; }
 	limen::stl::vector<limen::renderer::ViewId> unusedViews;
 	// given back: not drawn from at once, destroyed a tick on (the frames in flight done with it)
 	struct Retired { ext::opengl::DeferredRenderMode* mode = NULL; Skies* skies = NULL; Sky* sky = NULL; uint8_t ticks = 1; };
@@ -107,6 +112,29 @@ namespace {
 }
 
 limen::renderer::ViewId ext::opengl::createView( const limen::renderer::ViewDesc& desc ) {
+	// a feed: its texture, a square as wide as its widest side (a power of two, as big as a frame's corner holds), black until drawn
+	if ( desc.feed.x > 0 && desc.feed.y > 0 ) {
+		const uint32_t most = std::min<uint32_t>( 512, std::min( ext::opengl::settings::width, ext::opengl::settings::height ) );
+		uint32_t side = 32;
+		while ( side < std::min<uint32_t>( std::max( desc.feed.x, desc.feed.y ), most ) ) side <<= 1;
+		if ( side > most ) side >>= 1;
+		pod::Image black;
+		limen::image::load( black, limen::stl::vector<uint8_t>( (size_t) side * side * 4, 0 ), { side, side }, 8, 4 );
+		limen::renderer::TextureDesc textureDesc;
+		textureDesc.mips = false;
+		const auto texture = ext::opengl::createTexture( black, textureDesc );
+		ext::opengl::Texture::Descriptor made;
+		if ( !texture || !ext::opengl::textureOf( texture, 0, made ) ) { if ( texture ) ext::opengl::destroyTexture( texture ); return 0; }
+		std::lock_guard<std::mutex> lock( ::viewsMutex );
+		limen::renderer::ViewId id;
+		if ( !::unusedViews.empty() ) { id = ::unusedViews.back(); ::unusedViews.pop_back(); }
+		else { id = (limen::renderer::ViewId) ::views.size(); ::views.emplace_back(); }
+		::views[id] = View{};
+		::views[id].feed = side;
+		::views[id].texture = texture;
+		::views[id].image = made.image;
+		return id;
+	}
 	auto* mode = new ext::opengl::DeferredRenderMode(); // (value-initialized, as the component it was)
 	auto& renderMode = *mode;
 	renderMode.blitter.descriptor.renderMode = "Swapchain";
@@ -146,6 +174,13 @@ limen::renderer::ViewId ext::opengl::createView( const limen::renderer::ViewDesc
 }
 void ext::opengl::destroyView( limen::renderer::ViewId id ) {
 	std::lock_guard<std::mutex> lock( ::viewsMutex );
+	if ( auto* feed = ::feedOf( id ) ) {
+		const auto texture = feed->texture;
+		*feed = View{};
+		::unusedViews.emplace_back( id );
+		ext::opengl::destroyTexture( texture ); // (the render modes let go of it at the next gathering, before a frame is drawn)
+		return;
+	}
 	auto* view = ::viewOf( id );
 	if ( !view ) return;
 	ext::opengl::unregisterRenderMode( view->mode ); // (the next scene's makes its own: it finds none)
@@ -163,6 +198,7 @@ void ext::opengl::setSky( limen::renderer::ViewId id, limen::renderer::TextureId
 void ext::opengl::setScene( limen::renderer::ViewId id, limen::renderer::SceneId scene ) {
 	std::lock_guard<std::mutex> lock( ::viewsMutex );
 	if ( auto* view = ::viewOf( id ) ) view->scene = scene;
+	else if ( auto* feed = ::feedOf( id ) ) feed->scene = scene;
 }
 void ext::opengl::setScale( limen::renderer::ViewId id, float scale ) {
 	std::lock_guard<std::mutex> lock( ::viewsMutex );
@@ -178,6 +214,8 @@ void ext::opengl::setSettings( limen::renderer::ViewId id, const limen::renderer
 }
 void ext::opengl::setCamera( limen::renderer::ViewId id, const limen::renderer::Camera& camera ) {
 	std::lock_guard<std::mutex> lock( ::viewsMutex );
+	// (a feed's is its own: its scene's camera array is its view's)
+	if ( auto* feed = ::feedOf( id ) ) { feed->camera = camera; return; }
 	auto* view = ::viewOf( id );
 	if ( !view ) return;
 	view->camera = camera;
@@ -238,6 +276,55 @@ void ext::opengl::setPortals( limen::renderer::ViewId id, const limen::renderer:
 		p.clip = { a.x, a.y, a.z, n.x * ( v.centre.x - t.x ) + n.y * ( v.centre.y - t.y ) + n.z * ( v.centre.z - t.z ) };
 	}
 	if ( count != mode.portalCount ) { mode.portalCount = count; mode.rebuild = true; }
+}
+limen::renderer::TextureId ext::opengl::viewTexture( limen::renderer::ViewId id ) {
+	std::lock_guard<std::mutex> lock( ::viewsMutex );
+	const auto* feed = ::feedOf( id );
+	return feed ? feed->texture : 0;
+}
+// the feeds of each view's scene into its render mode (as many as it draws), re-recorded when how many there are or their textures change
+void ext::opengl::gatherFeeds() {
+	std::lock_guard<std::mutex> lock( ::viewsMutex );
+	for ( auto& view : ::views ) {
+		if ( !view.mode ) continue;
+		auto& mode = *view.mode;
+		uint32_t count = 0;
+		bool changed = false;
+		for ( const auto& feed : ::views ) {
+			if ( !feed.feed || !feed.image || feed.scene != view.scene || !view.scene || feed.camera.count == 0 || count >= ext::opengl::DeferredRenderMode::FEEDS ) continue;
+			auto& f = mode.feeds[count++];
+			changed |= f.image != feed.image || f.side != feed.feed;
+			f.image = feed.image; f.side = feed.feed;
+			f.view = feed.camera.eyes[0].view; f.projection = feed.camera.eyes[0].projection; f.sky = feed.camera.sky[0];
+		}
+		if ( count != mode.feedCount || changed ) { mode.feedCount = count; mode.rebuild = true; }
+	}
+}
+pod::Image ext::opengl::feedScreenshot() {
+	pod::Image image;
+#if !LIMEN_USE_OPENGL_GLDC
+	uint32_t name = 0, side = 0;
+	{
+		std::lock_guard<std::mutex> lock( ::viewsMutex );
+		for ( const auto& view : ::views ) if ( view.feed && view.image ) { name = view.image; side = view.feed; break; }
+	}
+	if ( !name ) return image;
+	ext::opengl::mutex.lock();
+#if !LIMEN_ENV_DREAMCAST
+	ext::opengl::device.activateContext();
+#endif
+	limen::stl::vector<uint8_t> pixels( (size_t) side * side * 4 );
+	GLint was = 0;
+	glGetIntegerv( GL_TEXTURE_BINDING_2D, &was );
+	glBindTexture( GL_TEXTURE_2D, name );
+	glPixelStorei( GL_PACK_ALIGNMENT, 1 );
+	glGetTexImage( GL_TEXTURE_2D, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data() );
+	glBindTexture( GL_TEXTURE_2D, (GLuint) was );
+	ext::opengl::mutex.unlock();
+	for ( size_t i = 3; i < pixels.size(); i += 4 ) pixels[i] = 255;
+	limen::image::load( image, pixels, { side, side }, 8, 4 );
+#endif
+	return image;
 }
 // the given back ones a tick on; at the end, every one
 void ext::opengl::tickViews( bool all ) {

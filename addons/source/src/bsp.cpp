@@ -3028,6 +3028,7 @@ namespace impl {
 	void loadMaterialImages( limen::graph::ImportContext& import, limen::graph::Resources& resources, impl::Vmts& vmts, impl::Water* volumes ) {
 		limen::stl::vector<uint8_t> missing_pixels = { 255, 0, 255, 255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 0, 255, 255 };
 		limen::stl::vector<limen::graph::TextureAnimation> animations;
+		limen::stl::unordered_map<limen::stl::string, limen::stl::string> feeds; // images that show a camera's feed, `images.feeds`
 		auto& surfaces = limen::graph::ofHolder<limen::sound::Surfaces>( import ).byMaterial;
 		static const ext::valve::Vmt none;
 		// the loop adds materials, a range-for over a growing vector is a use after free
@@ -3046,6 +3047,7 @@ namespace impl {
 			// opaque unless the vmt sets a mode: basealpha is often not opacity, $basealphaenvmapmask, $selfillum
 			material.modeAlpha = pod::Material::AlphaMode::OPAQUE;
 			bool liquid = false, refract = false;
+			const auto shader = vmt.text( "shader" );
 			if ( !read ) goto PEETAH;
 			// its footstep and impact surface; a model's own wins, see loadMdl
 			if ( !surfaces.count( matName ) ) surfaces[matName] = vmt.text( "$surfaceprop", "default" ); // the game's fallback when unset
@@ -3060,8 +3062,8 @@ namespace impl {
 			// with its scrolling bumps
 			if ( vmt.number( "%compileslime" ) != 0 && !vmt.has( "$roughness" ) ) material.factorRoughness = 0.15f;
 			material.modeAlpha = impl::alphaModeOf( vmt );
-			// UnlitGeneric is drawn as its colour, whatever lights it
-			if ( vmt.text( "shader" ) == "unlitgeneric" ) material.flags |= pod::Material::Flags::UNLIT;
+			// UnlitGeneric is drawn as its colour, whatever lights it; so are a monitor's (UnlitTwoTexture: its base times its $texture2; MonitorScreen)
+			if ( shader == "unlitgeneric" || shader == "unlittwotexture" || shader == "monitorscreen" ) material.flags |= pod::Material::Flags::UNLIT;
 			else material.flags &= ~pod::Material::Flags::UNLIT;
 			if ( material.modeAlpha == pod::Material::AlphaMode::MASK ) material.factorAlphaCutoff = vmt.number( "$alphatestreference", 0.5f );
 			if ( vmt.number( "$nocull" ) == 1 ) {
@@ -3196,6 +3198,36 @@ namespace impl {
 					material.modeDetail = mode == 2 || mode == 3 ? mode : mode == 0 ? pod::Material::DetailMode::MOD2X : pod::Material::DetailMode::ADD;
 				}
 			}
+			// UnlitTwoTexture's second texture: its base times it (a screen's scanlines, scrolled by its TextureScroll of $texture2transform)
+			if ( ( shader == "unlittwotexture" || shader == "monitorscreen" ) && !vmt.text( "$texture2" ).empty() && material.indexDetail < 0 ) {
+				const auto second = vmt.text( "$texture2" );
+				material.indexDetail = impl::vtfTexture( import, resources, second );
+				if ( material.indexDetail >= 0 ) {
+					material.modeDetail = pod::Material::DetailMode::MULTIPLY;
+					material.factorDetail = 1.0f;
+					material.factorDetailScale = 1.0f;
+					for ( size_t n = 1; n < 16; ++n ) {
+						const auto at = n == 1 ? limen::stl::string( "proxies/texturescroll/" ) : FMT_FORMAT( "proxies/texturescroll{}/", n );
+						if ( !vmt.has( at ) ) break;
+						if ( vmt.text( at + "texturescrollvar" ) != "$texture2transform" ) continue;
+						if ( std::any_of( animations.begin(), animations.end(), [&]( const auto& a ) { return a.texture == second; } ) ) break;
+						const float rate = vmt.number( at + "texturescrollrate", 1.0f ), angle = vmt.number( at + "texturescrollangle", 0.0f ) * 3.14159265f / 180.0f;
+						limen::graph::TextureAnimation animation;
+						animation.texture = second;
+						animation.frames = { second };
+						animation.scroll = { rate * std::cos( angle ), rate * std::sin( angle ) };
+						animations.emplace_back( std::move( animation ) );
+						break;
+					}
+				}
+			}
+			// a camera's feed (_rt_Camera: what a point_camera draws, limen::FeedBehavior): black until one draws into it, then what it drew
+			if ( vmt.text( "$basetexture" ) == "_rt_camera" ) {
+				feeds[matName] = "_rt_camera";
+				limen::stl::vector<uint8_t> black = { 0, 0, 0, 255 };
+				limen::image::load( image, black, { 1, 1 }, 8, 4 );
+				continue;
+			}
 			// albedo map
 			if ( !vmt.text( "$basetexture" ).empty() ) {
 				vtfPath = FMT_FORMAT("materials/{}.vtf", vmt.text( "$basetexture" ));
@@ -3225,6 +3257,7 @@ namespace impl {
 		}
 		impl::toggledMaterials( import, resources, animations );
 		if ( !animations.empty() ) limen::graph::builderOf( import ).set( "textures.animated", animations );
+		if ( !feeds.empty() ) limen::graph::builderOf( import ).set( "images.feeds", feeds );
 	}
 }
 

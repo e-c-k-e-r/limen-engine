@@ -13,6 +13,7 @@ namespace ext {
 		void LIMEN_API updateTexture( limen::renderer::TextureId, const pod::Image& );
 		void LIMEN_API updateTextureRegion( limen::renderer::TextureId, const pod::Image&, const pod::Vector4ui& rect, uint32_t layer );
 		void LIMEN_API destroyTexture( limen::renderer::TextureId );
+		pod::Vector4f LIMEN_API averageOf( limen::renderer::TextureId ); // its texels' average (a detail fixed function draws as it), 1 not known
 		limen::renderer::TextureId LIMEN_API placeholder( limen::renderer::TextureKind );
 		bool LIMEN_API textureOf( limen::renderer::TextureId, uint32_t layer, ext::opengl::Texture::Descriptor& ); // (a layer's, a cube's face: none, false)
 		bool LIMEN_API textureOf( limen::renderer::TextureId, ext::opengl::Texture& alias ); // (a flat one's: none, or layered, false)
@@ -27,6 +28,9 @@ namespace ext {
 		limen::renderer::ViewId LIMEN_API createView( const limen::renderer::ViewDesc& );
 		void LIMEN_API destroyView( limen::renderer::ViewId );
 		void LIMEN_API tickViews( bool all = false ); // destroys the views given back a tick ago (all: every view, at the end)
+		limen::renderer::TextureId LIMEN_API viewTexture( limen::renderer::ViewId ); // a feed's (ViewDesc::feed)
+		void LIMEN_API gatherFeeds(); // each frame before it is drawn: the feeds into the render modes of their scenes' views
+		pod::Image LIMEN_API feedScreenshot(); // the first feed's texture as it was drawn (none: empty)
 		void LIMEN_API setScale( limen::renderer::ViewId, float );
 		void LIMEN_API setPortals( limen::renderer::ViewId, const limen::renderer::ViewPortals& );
 		void LIMEN_API setCamera( limen::renderer::ViewId, const limen::renderer::Camera& );

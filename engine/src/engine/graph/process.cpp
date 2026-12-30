@@ -643,6 +643,13 @@ void graphdetail::enterScene( limen::Object& root ) {
 		limen::description::load( limen::graph::layersOf( root ), limen::graph::TextureAnimations::properties(), &read );
 		if ( !read.list.empty() ) limen::graph::addAnimations( limen::graph::ofHolder<limen::graph::TextureAnimations>( root ), read );
 	}
+	// its images that show a feed
+	{
+		limen::graph::ImageFeeds read;
+		limen::description::load( limen::graph::layersOf( root ), limen::graph::ImageFeeds::properties(), &read );
+		auto& feeds = limen::graph::ofHolder<limen::graph::ImageFeeds>( root );
+		for ( const auto& [ image, feed ] : read.shows ) feeds.shows[image] = feed;
+	}
 	// its reflection probes, by their cube maps' places
 	{
 		limen::graph::reflection::Probes read;

@@ -35,6 +35,14 @@ namespace limen {
 			size_t images = SIZE_MAX; // the registry's image count its slots were found at, SIZE_MAX: to find
 		};
 
+		// images that show a feed (limen::FeedBehavior: a camera drawn into a texture): a graph's `images.feeds`, an image's key -> the feed's texture key
+		// (Source's _rt_Camera); on a holder the scene's, with each feed's texture as it is drawn now (none: the image's own)
+		struct LIMEN_API ImageFeeds {
+			limen::stl::unordered_map<limen::stl::string, limen::stl::string> shows;
+			limen::stl::unordered_map<limen::stl::string, limen::renderer::TextureId> drawn;
+			static const limen::property::Table& properties();
+		};
+
 		// the frame shown `time` seconds in
 		size_t LIMEN_API frameAt( const TextureAnimation&, double time );
 		// a graph's animations played by its holder's from now, a texture's first said wins; registry locked

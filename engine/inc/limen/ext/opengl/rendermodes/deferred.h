@@ -20,6 +20,15 @@ namespace ext {
 			Portal portals[PORTALS];
 			uint32_t portalCount = 0;
 			pod::Matrix4f view, projection; // its camera's (setCamera), the openings are seen by
+			// the camera feeds of its scene (views of ViewDesc::feed): each drawn first into a corner of the frame from its eye, copied into its texture,
+			// before its own view clears the frame
+			struct Feed {
+				pod::Matrix4f view, projection, sky; // its eye's, its lens, its sky camera's
+				uint32_t image = 0, side = 0; // its texture's GL name, and its size
+			};
+			static constexpr uint32_t FEEDS = 2;
+			Feed feeds[FEEDS];
+			uint32_t feedCount = 0;
 			std::function<void( const pod::Matrix4f& )> skyThrough; // its sky's cube drawn as an eye of this view turns
 			// the one whose world was drawn last (the stencil has its openings' marks); a drawing of that world over it after (the overlays' sprites and
 			// text in the world, depth tested) kept, where an opening is seen, to what is in front of the opening (what is behind it is not seen there)

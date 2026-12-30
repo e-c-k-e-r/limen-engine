@@ -28,6 +28,7 @@
 #include <limen/engine/editor/editor.h>
 #include <limen/engine/io/io.h>
 #include <limen/utils/memory/cow.h>
+#include "../feed/behavior.h"
 #include <limen/utils/debug/profile.h>
 #include "../sky/camera.h"
 
@@ -397,6 +398,7 @@ void limen::scene::unload() {
 		limen::renderer::destroyView( view.id );
 		view.id = 0;
 	}
+	limen::FeedBehavior::release( *current ); // (its cameras' views too)
 
 	{
 		auto& metadataScene = current->getComponent<limen::SceneBehavior::State>();

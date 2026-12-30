@@ -54,6 +54,7 @@ namespace ext {
 					struct { bool enabled = false; float constant = 0, slope = 0, clamp = 0; } bias;
 				} descriptor;
 				bool vr = false; // the immediate gui drawn for VR
+				bool offscreen = false; // drawn into a texture (a view's feed): its blitter is not drawn to the swapchain, its draws' eyes are its own `camera` buffer's
 
 				limen::stl::string name = "";
 				limen::stl::string type = "";

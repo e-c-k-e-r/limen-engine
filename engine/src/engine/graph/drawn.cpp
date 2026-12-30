@@ -1,5 +1,6 @@
 // renderer glue, limen::graph::Drawn: a mesh per key, an object per drawn entity, and the draws, materials, textures and images sent to it
 #include <limen/engine/graph/graph.h>
+#include <limen/engine/graph/animated.h>
 #include <limen/engine/graph/visibility.h>
 #include <limen/engine/graph/residency.h>
 #include <limen/engine/scene/scene.h>
@@ -198,14 +199,21 @@ void limen::graph::sendDraws( limen::graph::Drawn& drawn, limen::graph::Resource
 	limen::renderer::setTextures( drawn.scene, textures );
 }
 // each frame: images read unlocked, the sky's key under the lock
-void limen::graph::sendImages( const limen::graph::Drawn& drawn, limen::graph::Resources& resources, const limen::graph::Scenery& scenery ) {
+void limen::graph::sendImages( const limen::graph::Drawn& drawn, limen::graph::Resources& resources, const limen::graph::Scenery& scenery, const limen::graph::ImageFeeds* feeds ) {
 	static thread_local limen::stl::vector<limen::renderer::TextureId> flat, cubes;
 	flat.clear(); cubes.clear();
 	limen::stl::string skyKey; { std::lock_guard<std::mutex> lock( *resources.mutex ); skyKey = scenery.sky; }
 	int32_t sky = -1;
 	for ( auto& key : resources.images.keys ) {
 		auto& image = resources.images.map[key];
-		if ( image.kind == limen::renderer::TextureKind::FLAT ) flat.emplace_back( image.texture );
+		if ( image.kind == limen::renderer::TextureKind::FLAT ) {
+			// (one that shows a feed: what the feed drew, once it draws)
+			limen::renderer::TextureId texture = image.texture;
+			if ( feeds && !feeds->shows.empty() ) if ( const auto show = feeds->shows.find( key ); show != feeds->shows.end() ) {
+				if ( const auto drawn = feeds->drawn.find( show->second ); drawn != feeds->drawn.end() && drawn->second ) texture = drawn->second;
+			}
+			flat.emplace_back( texture );
+		}
 		else if ( image.kind == limen::renderer::TextureKind::CUBE ) {
 			if ( !skyKey.empty() && key == skyKey && image.texture ) sky = (int32_t) cubes.size();
 			cubes.emplace_back( image.texture );

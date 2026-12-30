@@ -18,7 +18,17 @@ namespace {
 		limen::stl::vector<ext::opengl::Texture2D> layers; // (a layered one's, a cube's faces: GL samples no cube map, they are drawn as textures of their own)
 		limen::renderer::TextureDesc desc;
 		bool live = false;
+		pod::Vector4f average = { 1, 1, 1, 1 }; // its texels' (averageOf)
 	};
+	// every 7th texel's of 8-bit colour; else 1
+	pod::Vector4f averageOf( const pod::Image& image ) {
+		const size_t channels = image.channels;
+		if ( ( channels != 3 && channels != 4 ) || image.bpp != 8 * channels || image.pixels.empty() ) return { 1, 1, 1, 1 };
+		double sum[4] = {}; size_t n = 0;
+		for ( size_t i = 0; i + channels <= image.pixels.size(); i += channels * 7, ++n ) for ( size_t c = 0; c < channels; ++c ) sum[c] += image.pixels[i + c];
+		if ( !n ) return { 1, 1, 1, 1 };
+		return { (float) ( sum[0] / n / 255.0 ), (float) ( sum[1] / n / 255.0 ), (float) ( sum[2] / n / 255.0 ), channels == 4 ? (float) ( sum[3] / n / 255.0 ) : 1.0f };
+	}
 	std::mutex texturesMutex;
 	limen::stl::vector<Entry> textures( 1 ); // [0]: none
 	limen::stl::vector<limen::renderer::TextureId> unused;
@@ -126,10 +136,15 @@ limen::renderer::TextureId ext::opengl::createTexture( const pod::Image& image, 
 	else { id = (limen::renderer::TextureId) ::textures.size(); ::textures.emplace_back(); }
 	auto& entry = ::textures[id];
 	entry.desc = desc;
+	entry.average = ::averageOf( image );
 	pod::Image converted;
 	::load( entry, ::drawnOf( desc, image, converted ) );
 	entry.live = true;
 	return id;
+}
+pod::Vector4f ext::opengl::averageOf( limen::renderer::TextureId id ) {
+	std::lock_guard<std::mutex> lock( ::texturesMutex );
+	return ::valid( id ) ? ::textures[id].average : pod::Vector4f{ 1, 1, 1, 1 };
 }
 bool ext::opengl::textureOf( limen::renderer::TextureId id, ext::opengl::Texture& alias ) {
 	std::lock_guard<std::mutex> lock( ::texturesMutex );
@@ -150,6 +165,7 @@ void ext::opengl::updateTexture( limen::renderer::TextureId id, const pod::Image
 	std::lock_guard<std::mutex> lock( ::texturesMutex );
 	if ( !::valid( id ) ) return;
 	auto& entry = ::textures[id];
+	entry.average = ::averageOf( image );
 	pod::Image converted;
 	const auto& drawn = ::drawnOf( entry.desc, image, converted );
 	// the same size and kind: in place, as what is bound to it (a graph's graphics) keeps its name

@@ -388,8 +388,8 @@ void ext::opengl::CommandBuffer::submit() {
 
 				if ( ext::opengl::settings::pipelines::culling && info->attributes.instance.pointer && info->attributes.instance.length == sizeof(pod::Instance) ) {
 					const pod::Instance& instance = *(pod::Instance*) info->attributes.instance.pointer;
-
-					if ( !::inside( instance, ::shadowState.ndc ) ) continue;
+					// (its bounds are its mesh's at rest: a skinned one's posed vertices may be anywhere, Breen's head seated outside his rest pose's box)
+					if ( instance.jointID < 0 && !::inside( instance, ::shadowState.ndc ) ) continue;
 				}
 
 				drawIndexed( *info );

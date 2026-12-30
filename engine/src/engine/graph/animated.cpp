@@ -26,9 +26,17 @@ const limen::property::Table& limen::graph::TextureAnimations::properties() {
 	} );
 	return table;
 }
+const limen::property::Table& limen::graph::ImageFeeds::properties() {
+	using Self = limen::graph::ImageFeeds;
+	static const auto table = limen::property::table<Self>( "image feeds", {
+		LIMEN_PROPERTY( shows, "images.feeds", "images that show what a feed draws: an image's key, the feed's texture key (a camera's, limen::FeedBehavior)" ),
+	} );
+	return table;
+}
 namespace {
 	// paths only: read from the graph's layers as it is built and enters
 	static limen::init::Registration animationProperties( []{ limen::property::bind( { &limen::graph::TextureAnimations::properties(), []( limen::Entity& ) -> void* { return nullptr; } } ); } );
+	static limen::init::Registration feedProperties( []{ limen::property::bind( { &limen::graph::ImageFeeds::properties(), []( limen::Entity& ) -> void* { return nullptr; } } ); } );
 }
 
 size_t limen::graph::frameAt( const TextureAnimation& animation, double time ) {

@@ -87,6 +87,15 @@ namespace {
 
 	void upload( State& s, Texture& t, const pod::Image& source ) {
 		++t.version;
+		// its average, every 7th texel's, of 8-bit colour (a .dtex's not read: 1): what a detail is drawn as, the PVR drawing one texture a pass
+		t.average = { 1, 1, 1, 1 };
+		if ( source.format < Format::PVR_ARGB1555_TWID && ( source.channels == 3 || source.channels == 4 ) && source.bpp == 8 * source.channels && !source.pixels.empty() ) {
+			const auto& pixels = source.pixels;
+			const size_t channels = source.channels;
+			double sum[4] = {}; size_t n = 0;
+			for ( size_t i = 0; i + channels <= pixels.size(); i += channels * 7, ++n ) for ( size_t c = 0; c < channels; ++c ) sum[c] += pixels[i + c];
+			if ( n ) t.average = { (float) ( sum[0] / n / 255.0 ), (float) ( sum[1] / n / 255.0 ), (float) ( sum[2] / n / 255.0 ), channels == 4 ? (float) ( sum[3] / n / 255.0 ) : 1.0f };
+		}
 		if ( t.desc.usage == limen::renderer::TextureUsage::DATA ) return; // (never sampled: nothing kept, drawn as no texture)
 		// a lightmap's RGBE as colour (the PVR does not decode it as it draws; its .dtex is colour already)
 		const pod::Image* image = &source;
@@ -171,7 +180,7 @@ void ext::pvr::releaseAll() {
 	s.overlay = {}; s.worldText = {}; s.debug = {};
 	ext::pvr::tickRetired( true );
 	ext::pvr::forgetMaps();
-	s.textures.clear(); s.scenes.clear(); s.meshes.clear(); s.drawables.clear(); s.views.clear();
+	s.textures.clear(); s.scenes.clear(); s.meshes.clear(); s.drawables.clear(); s.views.clear(); s.feeds.clear();
 	s.frame.clear();
 	s.image = {};
 }
@@ -184,7 +193,26 @@ limen::renderer::ViewId ext::pvr::createView( const limen::renderer::ViewDesc& d
 	view.ownShadows = !desc.pvr.shadows.empty() && settings::shadowsOf( desc.pvr.shadows, view.shadows );
 	auto& s = state();
 	std::lock_guard<std::mutex> lock( s.mutex );
+	// a feed: its texture, a square as wide as its widest side (a power of two, no wider than a portal's), RGB565 as a portal's, repeated as the
+	// materials that show it read it (Vulkan's: a screen's UVs run a little past its edges); none: not drawn
+	if ( desc.feed.x > 0 && desc.feed.y > 0 ) {
+		uint32_t side = 32;
+		while ( side < std::min<uint32_t>( std::max( desc.feed.x, desc.feed.y ), std::min<uint32_t>( settings::portalSide, 1024 ) ) ) side <<= 1;
+		Texture texture;
+		texture.memory = vram::allocate( side * side * 2 );
+		if ( texture.memory != vram::NONE ) {
+			texture.layout = { texture.memory, (uint16_t) side, (uint16_t) side, Pixel::RGB565, false };
+			view.feed = side;
+			view.texture = s.textures.add( texture );
+		}
+	}
 	return s.views.add( view );
+}
+limen::renderer::TextureId ext::pvr::viewTexture( limen::renderer::ViewId id ) {
+	auto& s = state();
+	std::lock_guard<std::mutex> lock( s.mutex );
+	const auto* v = s.views.get( id );
+	return v ? v->texture : 0;
 }
 void ext::pvr::setSky( limen::renderer::ViewId id, limen::renderer::TextureId cube ) {
 	auto& s = state();
@@ -194,6 +222,12 @@ void ext::pvr::setSky( limen::renderer::ViewId id, limen::renderer::TextureId cu
 void ext::pvr::destroyView( limen::renderer::ViewId id ) {
 	auto& s = state();
 	std::lock_guard<std::mutex> lock( s.mutex );
+	// (a feed's texture with it)
+	if ( auto* v = s.views.get( id ); v && v->texture ) {
+		if ( auto* t = s.textures.get( v->texture ) ) ::release( s, *t );
+		s.textures.remove( v->texture );
+	}
+	s.feeds.erase( id );
 	s.views.remove( id );
 }
 void ext::pvr::setCamera( limen::renderer::ViewId id, const limen::renderer::Camera& camera ) {

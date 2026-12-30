@@ -155,6 +155,10 @@ namespace {
 		ext::vulkan::Texture3D noise; // what its fog's density is read from
 		ext::vulkan::Buffer shared; // its deferred pass's uniforms again, created at its first frame: what its scene's drawables read (setSceneSettings)
 		limen::renderer::SceneId scene = 0; // what it draws (setScene)
+		// a feed (ViewDesc::feed): drawn into `texture` (its colour blitted each frame it draws), its eyes in its own `camera` buffer that its scene's
+		// draws read in its passes; its scene's table, noise and uniforms are the window's view's
+		bool feed = false;
+		limen::renderer::TextureId texture = 0;
 		limen::renderer::ViewGI gi; // (setGI, each frame)
 		limen::renderer::ViewPortals portals; // (setPortals, each frame)
 		struct Eyes { pod::Matrix4f view[2], projection[2]; bool valid = false; } now, before; // (the frame's and the one before's, for culling against the depth of the one before)
@@ -177,7 +181,7 @@ namespace {
 	limen::stl::vector<View> views( 1 ); // [0]: none
 	limen::stl::vector<limen::renderer::ViewId> unusedViews;
 	// given back: not drawn from at once, destroyed a tick on (the frames in flight done with it)
-	struct Retired { ext::vulkan::DeferredRenderMode* mode = NULL; ext::vulkan::Texture3D noise; ext::vulkan::Buffer shared; uint8_t ticks = 1; };
+	struct Retired { ext::vulkan::DeferredRenderMode* mode = NULL; ext::vulkan::Texture3D noise; ext::vulkan::Buffer shared; limen::renderer::TextureId texture = 0; uint8_t ticks = 1; };
 	limen::stl::vector<Retired> retired;
 
 	View* viewOf( limen::renderer::ViewId id ) { return id && id < ::views.size() && ::views[id].mode ? &::views[id] : NULL; }
@@ -243,8 +247,11 @@ namespace {
 		texture.fromBuffers( (void*) pixels.data(), pixels.size(), limen::renderer::enums::Format::R8_UNORM, size.x, size.y, size.z, 1 );
 	}
 
+	// where the sky is in the table the window's view last wrote (a feed's passes read the same table)
+	size_t tableSky = 0;
 	// the texture table every pass reads (ext::vulkan::TextureTable): its scene's images (setImages), the lights' maps after them (setShadows), its sky last; where the sky the lighting reads is
 	bool updateTable( View& view, size_t& indexSkybox ) {
+		if ( view.feed ) { indexSkybox = ::tableSky; return false; }
 		static thread_local limen::stl::vector<VkDescriptorImageInfo> flat, cube;
 		static thread_local limen::stl::vector<ext::vulkan::Texture2D> shadowFlat;
 		static thread_local limen::stl::vector<ext::vulkan::TextureCube> shadowCube;
@@ -264,6 +271,7 @@ namespace {
 		for ( auto& texture : shadowCube ) cube.emplace_back( infoOf( texture, ext::vulkan::TextureCube::empty ) );
 		indexSkybox = skyPlace >= 0 && skyPlace < (int32_t) cubeIds.size() ? (size_t) skyPlace : cube.size();
 		cube.emplace_back( ext::vulkan::textureInfo( view.sky, limen::renderer::TextureKind::CUBE ) );
+		::tableSky = indexSkybox;
 		return ext::vulkan::textureTable().update( flat, cube );
 	}
 
@@ -583,10 +591,11 @@ namespace {
 		// (its own copy, which its scene's drawables read: created at its first frame)
 		if ( !view.shared.buffer ) {
 			view.shared.initialize( (const void*) &uniforms, sizeof( uniforms ), ext::vulkan::enums::Buffer::UNIFORM );
-			if ( view.scene ) { ext::vulkan::setSceneSettings( view.scene, view.shared ); ext::vulkan::rebindDrawables( view.scene ); }
+			if ( view.scene && !view.feed ) { ext::vulkan::setSceneSettings( view.scene, view.shared ); ext::vulkan::rebindDrawables( view.scene ); }
 		} else view.shared.update( (const void*) &uniforms, sizeof( uniforms ) );
 
 		const bool moved = !limen::matrix::equals( uniforms.matrices[0].view, previousUniforms.matrices[0].view, 0.0001f );
+		if ( view.feed ) { previousUniforms = uniforms; return; } // (its moves start no frames accumulated again)
 		if ( accumulationReset || moved ) {
 			// (the engine starts its count again when the camera moved; what changed here starts it here)
 			if ( accumulationReset && settings.frame != 0xFFFFFFFFu ) view.frameBase = settings.frame + 1;
@@ -626,8 +635,12 @@ namespace {
 		}
 		for ( size_t eye = 0; eye < 2; ++eye ) {
 			auto& slot = viewport.matrices[4 + eye];
-			if ( view.eyesFrames > 1 ) { slot.view = view.before.view[eye]; slot.projection = view.before.projection[eye]; }
-			else { slot.view = pod::Matrix4f{}; slot.projection = pod::Matrix4f{}; } // all zeros: the shader takes it for none
+			if ( view.eyesFrames > 1 && !view.feed ) { slot.view = view.before.view[eye]; slot.projection = view.before.projection[eye]; }
+			else { slot.view = pod::Matrix4f{}; slot.projection = pod::Matrix4f{}; } // all zeros: the shader takes it for none (a feed's: the window's depth is no use to it)
+		}
+		if ( view.feed ) {
+			if ( view.mode && view.mode->hasBuffer( "camera" ) ) view.mode->getBuffer( "camera" ).update( (const void*) &viewport, sizeof( viewport ) );
+			return;
 		}
 		ext::vulkan::uploadArray( view.scene, limen::renderer::SceneArray::CAMERA, (const void*) &viewport, sizeof( viewport ), {} );
 		// what it sees through portals: their views drawn after its own, as many as it has, and what is halfway through one, its drawable's again (a change
@@ -673,6 +686,14 @@ namespace {
 }
 
 limen::renderer::ViewId ext::vulkan::createView( const limen::renderer::ViewDesc& desc ) {
+	const bool feed = desc.feed.x > 0 && desc.feed.y > 0;
+	limen::renderer::ViewId id;
+	{
+		std::lock_guard<std::mutex> lock( ::viewsMutex );
+		if ( !::unusedViews.empty() ) { id = ::unusedViews.back(); ::unusedViews.pop_back(); }
+		else { id = (limen::renderer::ViewId) ::views.size(); ::views.emplace_back(); }
+		::views[id] = View{};
+	}
 	ext::vulkan::Texture3D noise;
 	::makeNoise( noise, desc.noise );
 	auto* mode = new ext::vulkan::DeferredRenderMode(); // (value-initialized, as the component it was)
@@ -685,15 +706,49 @@ limen::renderer::ViewId ext::vulkan::createView( const limen::renderer::ViewDesc
 	renderMode.viewPosts = desc.post;
 	LIMEN_MSG_DEBUG_IN(Render, "Geometry render scale: {:.3f}", renderMode.scale);
 #if LIMEN_USE_OPENVR
-	if ( ext::openvr::enabled ) renderMode.metadata.eyes = 2;
+	if ( ext::openvr::enabled && !feed ) renderMode.metadata.eyes = 2;
 #endif
 	if ( ext::vulkan::settings::pipelines::deferred ) renderMode.metadata.pipelines.emplace_back( ext::vulkan::settings::pipelines::names::deferred );
 	if ( ext::vulkan::settings::pipelines::culling ) renderMode.metadata.pipelines.emplace_back( ext::vulkan::settings::pipelines::names::culling );
-	if ( ext::vulkan::settings::pipelines::rt ) renderMode.metadata.pipelines.emplace_back( "skinning" );
+	if ( ext::vulkan::settings::pipelines::rt && !feed ) renderMode.metadata.pipelines.emplace_back( "skinning" );
 	renderMode.metadata.pipelines.emplace_back( "particles" ); // (ext::vulkan::particles: theirs moved before the frame's passes)
 	renderMode.metadata.name = "";
-	if ( ext::vulkan::settings::experimental::registerRenderMode ) {
-		ext::vulkan::addRenderMode( &renderMode, "" );
+	// a feed: its size, drawing the window's view's graphics (target "") with its own eyes, after the window's view, its colour into its texture
+	limen::renderer::TextureId texture = 0;
+	if ( feed ) {
+		renderMode.width = desc.feed.x; renderMode.height = desc.feed.y; renderMode.scale = 1.0f;
+		renderMode.metadata.offscreen = true;
+		renderMode.metadata.eyes = 1;
+		renderMode.setTarget( "" );
+		pod::Image image;
+		limen::stl::vector<uint8_t> black( size_t( desc.feed.x ) * desc.feed.y * 4, 0 );
+		for ( size_t i = 3; i < black.size(); i += 4 ) black[i] = 255;
+		limen::image::load( image, black, desc.feed, 8, 4 );
+		limen::renderer::TextureDesc made;
+		made.srgb = true; made.mips = false; made.address = limen::renderer::TextureAddress::CLAMP_TO_EDGE;
+		texture = ext::vulkan::createTexture( image, made );
+		// (each frame it draws: its colour, its shading's linear light, into the texture's sRGB, clamped where it is past white; the texture read by the window's next)
+		renderMode.bindCallback( ext::vulkan::RenderMode::CALLBACK_END, [mode, texture]( VkCommandBuffer commandBuffer, size_t frame ) {
+			ext::vulkan::Texture target;
+			if ( !mode->hasAttachment( "color" ) || !ext::vulkan::textureOf( texture, target ) || target.image == VK_NULL_HANDLE ) return;
+			const auto& color = mode->getAttachment( "color" );
+			VkImageSubresourceRange range = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
+			ext::vulkan::Texture::setImageLayout( commandBuffer, color.getImage( frame ), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, range );
+			ext::vulkan::Texture::setImageLayout( commandBuffer, target.image, target.layout, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, range );
+			VkImageBlit blit = {};
+			blit.srcSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
+			blit.dstSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
+			blit.srcOffsets[1] = { (int32_t) mode->width, (int32_t) mode->height, 1 };
+			blit.dstOffsets[1] = { (int32_t) target.width, (int32_t) target.height, 1 };
+			vkCmdBlitImage( commandBuffer, color.getImage( frame ), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, target.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &blit, VK_FILTER_LINEAR );
+			ext::vulkan::Texture::setImageLayout( commandBuffer, target.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, target.layout, range );
+			ext::vulkan::Texture::setImageLayout( commandBuffer, color.getImage( frame ), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, range );
+		} );
+	}
+	const limen::stl::string name = feed ? FMT_FORMAT( "feed#{}", id ) : limen::stl::string( "" );
+	renderMode.metadata.name = name;
+	if ( ext::vulkan::settings::experimental::registerRenderMode || feed ) {
+		ext::vulkan::addRenderMode( &renderMode, name );
 	} else {
 		renderMode.initialize( ext::vulkan::device );
 		renderMode.tick();
@@ -701,14 +756,17 @@ limen::renderer::ViewId ext::vulkan::createView( const limen::renderer::ViewDesc
 	ext::vulkan::states::rebuild = true;
 
 	std::lock_guard<std::mutex> lock( ::viewsMutex );
-	limen::renderer::ViewId id;
-	if ( !::unusedViews.empty() ) { id = ::unusedViews.back(); ::unusedViews.pop_back(); }
-	else { id = (limen::renderer::ViewId) ::views.size(); ::views.emplace_back(); }
-	::views[id] = View{};
 	::views[id].id = id;
 	::views[id].mode = mode;
 	::views[id].noise = noise;
+	::views[id].feed = feed;
+	::views[id].texture = texture;
 	return id;
+}
+limen::renderer::TextureId ext::vulkan::viewTexture( limen::renderer::ViewId id ) {
+	std::lock_guard<std::mutex> lock( ::viewsMutex );
+	const auto* view = ::viewOf( id );
+	return view && view->feed ? view->texture : 0;
 }
 void ext::vulkan::destroyView( limen::renderer::ViewId id ) {
 	ext::vulkan::releaseShadows( id );
@@ -717,7 +775,7 @@ void ext::vulkan::destroyView( limen::renderer::ViewId id ) {
 	if ( !view ) return;
 	ext::vulkan::unregisterRenderMode( view->mode ); // (the next scene's makes its own: it finds none)
 	if ( view->scene ) { ext::vulkan::setSceneNoise( view->scene, ext::vulkan::Texture3D::empty ); ext::vulkan::setSceneSettings( view->scene, ext::vulkan::Buffer::empty ); ext::vulkan::rebindDrawables( view->scene ); } // (its noise and uniforms are let go)
-	::retired.emplace_back( Retired{ view->mode, view->noise } );
+	::retired.emplace_back( Retired{ view->mode, view->noise, {}, view->texture } );
 	::retired.back().shared.swap( view->shared );
 	*view = View{};
 	::unusedViews.emplace_back( id );
@@ -747,6 +805,7 @@ void ext::vulkan::setScene( limen::renderer::ViewId id, limen::renderer::SceneId
 	ext::vulkan::states::rebuild = true; // (its passes are bound to that scene's arrays)
 	view->scene = scene;
 	view->mode->scene = scene;
+	if ( view->feed ) return; // (its scene's drawables read the window's view's noise and uniforms)
 	// (its drawables read the fog's noise too: water's waves without a normal map; and its uniforms, once it has them: the forward pass's fog)
 	ext::vulkan::setSceneNoise( scene, view->noise );
 	if ( view->shared.buffer ) ext::vulkan::setSceneSettings( scene, view->shared );
@@ -796,7 +855,7 @@ void ext::vulkan::setCamera( limen::renderer::ViewId id, const limen::renderer::
 	std::lock_guard<std::mutex> lock( ::viewsMutex );
 	auto* view = ::viewOf( id );
 	if ( !view ) return;
-	if ( !limen::matrix::equals( camera.eyes[0].view, view->camera.eyes[0].view, 0.0001f ) ) ext::vulkan::states::frameAccumulateReset = true; // (the frames accumulated start again when the view moved)
+	if ( !view->feed && !limen::matrix::equals( camera.eyes[0].view, view->camera.eyes[0].view, 0.0001f ) ) ext::vulkan::states::frameAccumulateReset = true; // (the frames accumulated start again when the view moved)
 	view->camera = camera;
 	for ( auto& eye : view->camera.eyes ) eye.projection = ext::vulkan::clipped( eye.projection );
 	::bind( *view );
@@ -813,7 +872,7 @@ void ext::vulkan::tickRayTracing() {
 	const auto differs = []( const auto& a, const auto& b ) { return a.size() != b.size() || ( !a.empty() && std::memcmp( (const void*) a.data(), (const void*) b.data(), a.size() * sizeof( a[0] ) ) != 0 ); };
 	std::lock_guard<std::mutex> lock( ::viewsMutex );
 	for ( auto& view : ::views ) {
-		if ( !view.mode || !view.scene ) continue;
+		if ( !view.mode || !view.scene || view.feed ) continue;
 		auto& rt = view.rt;
 		// what its scene's arrays hold, when they were sent since (the objects are, each tick one moves: what they hold is what tells)
 		if ( ext::vulkan::sceneTraced( view.scene, rt.version, instances, models, notOpaque ) ) {
@@ -857,13 +916,14 @@ void ext::vulkan::tickViews( bool all ) {
 		ext::vulkan::removeRenderMode( r.mode, true );
 		r.noise.destroy( !all );
 		r.shared.destroy( !all );
+		if ( r.texture ) ext::vulkan::destroyTexture( r.texture );
 		r = ::retired.back(); ::retired.pop_back();
 	}
 	ext::vulkan::tickShadows( all );
 	if ( all ) ext::vulkan::tickDrawables( true ); // (each tick's is before the backend's tick records: the table's tick)
 	ext::vulkan::tickScenes( all );
 	if ( !all ) return;
-	for ( auto& view : ::views ) if ( view.mode ) { ext::vulkan::removeRenderMode( view.mode, true ); view.noise.destroy( false ); view.shared.destroy( false ); view = View{}; }
+	for ( auto& view : ::views ) if ( view.mode ) { ext::vulkan::removeRenderMode( view.mode, true ); view.noise.destroy( false ); view.shared.destroy( false ); if ( view.texture ) ext::vulkan::destroyTexture( view.texture ); view = View{}; }
 	::views.resize( 1 ); ::unusedViews.clear();
 }
 #endif

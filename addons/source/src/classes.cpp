@@ -333,7 +333,7 @@ void ext::valve::playerMovement( limen::description::Builder& b, bool portal ) {
 
 bool ext::valve::describesClass( const limen::stl::string& classname ) {
 	return classname == "func_door" || classname == "func_door_rotating" || classname == "prop_door_rotating" || classname == "func_movelinear" || classname == "func_water_analog"
-		|| classname == "func_button" || classname == "func_rot_button" || classname == "func_rotating" || classname == "func_brush" || classname == "func_wall_toggle"
+		|| classname == "func_button" || classname == "func_rot_button" || classname == "func_rotating" || classname == "func_brush" || classname == "func_monitor" || classname == "point_camera" || classname == "func_wall_toggle"
 		|| classname == "logic_relay" || classname == "logic_timer" || classname == "math_counter" || classname == "logic_case" || classname == "logic_auto"
 		|| classname.starts_with( "trigger_" ) || classname == "filter_activator_name" || classname == "filter_activator_class" || classname == "filter_multi"
 		|| classname == "filter_combineball_type" || classname == "func_tracktrain" || classname == "func_train" || classname == "path_track" || classname == "path_corner"
@@ -617,9 +617,13 @@ bool ext::valve::describeClass( limen::graph::ImportContext& import, const pod::
 		if ( sounded ) ext::valve::sounding( b );
 		::standing( b, keys, node, bounds, ( flags & 64 ) ? "trigger" : "static" ); // 64: not solid
 	}
-	// turned off and on
-	else if ( classname == "func_brush" || classname == "func_wall_toggle" ) {
-		if ( classname == "func_brush" ) {
+	// turned off and on; a monitor is a brush that shows its target camera's feed (Func_Monitor.cpp: SetCamera)
+	else if ( classname == "func_brush" || classname == "func_monitor" || classname == "func_wall_toggle" ) {
+		if ( classname == "func_monitor" ) {
+			b.set( "screen.camera", keys.text( "target" ) );
+			b.behavior( "ScreenBehavior" );
+		}
+		if ( classname == "func_brush" || classname == "func_monitor" ) {
 			b.set( "brush.enabled", keys.number( "StartDisabled", 0.0 ) == 0.0 );
 			const int solidity = (int) keys.number( "Solidity", 0.0 );
 			b.set( "brush.solidity", solidity == 1 ? "never" : solidity == 2 ? "always" : "normal" );
@@ -1359,6 +1363,14 @@ void ext::valve::describeEntity( limen::graph::ImportContext& import, int32_t in
 	if ( sky && node.mesh >= 0 ) b.set( "sky", true );
 	// a static prop never moves: the GI's static world, not voxelized each frame with what moves
 	else if ( classname == "prop_static" && node.mesh >= 0 ) b.set( "gi.static", true );
+	// a camera whose feed monitors show (point_camera.cpp: on unless flag 1, into _rt_Camera, `FOV` degrees, 256 by 256 as Source's camera texture)
+	if ( classname == "point_camera" ) {
+		b.set( "feed.texture", limen::stl::string( "_rt_camera" ) );
+		b.set( "feed.fov", (float) keys.number( "FOV", 90.0 ) );
+		b.set( "feed.size", pod::Vector2ui{ 256, 256 } );
+		b.set( "feed.on", ( flags & 1 ) == 0 );
+		b.behavior( "FeedBehavior" );
+	}
 	// the 3d sky's camera: the sky is seen from it, the world placed over its scale
 	if ( classname == "sky_camera" ) {
 		b.set( "skyCamera.scale", (float) keys.number( "scale", 16.0 ) );

@@ -61,6 +61,11 @@ namespace {
 void ext::pvr::drawReference( State& s, const Frame& frame, limen::raster::Buffer<uint32_t>& image ) {
 	if ( s.shadowMap.drawn ) ::drawTexture( s.shadowMap.frame, s.shadowMap.memory );
 	for ( const auto& portal : s.portals ) if ( portal.drawn ) ::drawTexture( portal.frame, portal.memory );
+	for ( const auto& [ id, feed ] : s.feeds ) {
+		const auto* v = feed.drawn ? s.views.get( id ) : NULL;
+		const auto* t = v ? s.textures.get( v->texture ) : NULL;
+		if ( t && t->memory != vram::NONE ) ::drawTexture( feed.frame, t->memory );
+	}
 	reference::draw( frame, vram::memory(), image );
 }
 #endif
@@ -232,9 +237,9 @@ namespace {
 	void render() {
 		auto& s = state();
 		std::lock_guard<std::mutex> lock( s.mutex );
-		// the last view with a scene (one draws at a time: the engine's scene)
+		// the last view with a scene that is not a feed (one draws at a time: the engine's scene)
 		const View* drawn = NULL;
-		s.views.each( [&]( uint32_t, View& v ) { if ( s.scenes.get( v.scene ) ) drawn = &v; } );
+		s.views.each( [&]( uint32_t, View& v ) { if ( s.scenes.get( v.scene ) && !v.feed ) drawn = &v; } );
 		{
 			LIMEN_PROFILE_ZONE( "pvr encode" );
 			begin( s, s.frame );
@@ -250,6 +255,26 @@ namespace {
 			#if LIMEN_ENV_DREAMCAST
 				for ( const auto& portal : s.portals ) if ( portal.drawn ) submitTexture( portal.frame, portal.layout.address );
 			#endif
+			}
+			// the feeds, a frame of its own each into its texture (as a portal's view: no shadows, no view model), drawn before the frame that shows them
+			{
+				LIMEN_PROFILE_ZONE( "pvr: feeds" );
+				for ( auto& [ id, feed ] : s.feeds ) feed.drawn = false;
+				s.views.each( [&]( uint32_t id, View& v ) {
+					const auto* texture = v.feed ? s.textures.get( v.texture ) : NULL;
+					if ( !texture || texture->memory == vram::NONE || !s.scenes.get( v.scene ) || v.camera.count == 0 ) return;
+					auto& feed = s.feeds[id];
+					auto& f = feed.frame;
+					f.clear();
+					f.width = f.height = v.feed;
+					f.background = 0xFF000000;
+					f.punchThrough = 128;
+					encode( s, v, f, &v.camera.eyes[0].projection );
+					feed.drawn = true;
+				#if LIMEN_ENV_DREAMCAST
+					submitTexture( f, texture->layout.address );
+				#endif
+				} );
 			}
 			if ( drawn ) encode( s, *drawn, s.frame );
 			{
@@ -287,17 +312,27 @@ namespace {
 		pvr_shutdown();
 	#endif
 	}
-	pod::Image screenshot( limen::renderer::Capture ) {
+	pod::Image screenshot( limen::renderer::Capture kind ) {
 		auto& s = state();
 		std::lock_guard<std::mutex> lock( s.mutex );
 		pod::Image image;
-		if ( s.image.data.empty() ) return image;
-		limen::stl::vector<uint8_t> pixels( s.image.data.size() * 4 );
-		for ( size_t i = 0; i < s.image.data.size(); ++i ) {
-			const uint32_t c = s.image.data[i];
+		// the first feed's, as the reference draws its frame
+		static limen::raster::Buffer<uint32_t> feed;
+		const limen::raster::Buffer<uint32_t>* from = &s.image;
+		if ( kind == limen::renderer::Capture::FEED ) {
+			from = NULL;
+		#if !LIMEN_ENV_DREAMCAST
+			for ( const auto& [ id, f ] : s.feeds ) if ( f.drawn ) { reference::draw( f.frame, vram::memory(), feed ); from = &feed; break; }
+		#endif
+			if ( !from ) return image;
+		}
+		if ( from->data.empty() ) return image;
+		limen::stl::vector<uint8_t> pixels( from->data.size() * 4 );
+		for ( size_t i = 0; i < from->data.size(); ++i ) {
+			const uint32_t c = from->data[i];
 			pixels[i * 4 + 0] = ( c >> 16 ) & 255; pixels[i * 4 + 1] = ( c >> 8 ) & 255; pixels[i * 4 + 2] = c & 255; pixels[i * 4 + 3] = 255;
 		}
-		limen::image::load( image, pixels, { s.image.width, s.image.height }, 8, 4 );
+		limen::image::load( image, pixels, { from->width, from->height }, 8, 4 );
 		return image;
 	}
 	limen::stl::string describe() {
@@ -387,6 +422,7 @@ namespace {
 		.setScene = ext::pvr::setScene,
 		.setPortals = ext::pvr::setPortals,
 		.setSeen = ext::pvr::setSeen,
+		.viewTexture = ext::pvr::viewTexture,
 		.createScene = ext::pvr::createScene,
 		.destroyScene = ext::pvr::destroyScene,
 		.uploadArray = ext::pvr::uploadArray,

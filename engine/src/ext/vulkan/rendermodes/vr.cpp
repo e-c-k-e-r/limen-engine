@@ -157,7 +157,7 @@ void ext::vulkan::VrRenderMode::createCommandBuffers(const limen::stl::vector<ex
 						for ( auto _ : layers ) {
 							RenderTargetRenderMode* layer = (RenderTargetRenderMode*) _;
 							auto& blitter = layer->blitter;
-							if ( !blitter.initialized || !blitter.process ) continue;
+							if ( !blitter.initialized || !blitter.process || layer->metadata.offscreen ) continue; // (a feed is drawn into its texture)
 							ext::vulkan::GraphicDescriptor descriptor = blitter.descriptor;
 							descriptor.pipeline = "vr";
 							descriptor.renderMode = this->getName();

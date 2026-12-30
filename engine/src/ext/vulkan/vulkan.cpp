@@ -1401,8 +1401,12 @@ namespace {
 	pod::Image captureFrame( limen::renderer::Capture capture ) {
 		if ( !ext::vulkan::states::initialized ) return {};
 		if ( capture == limen::renderer::Capture::SWAPCHAIN ) return ext::vulkan::getRenderMode( "Swapchain", true ).screenshot( ext::vulkan::states::currentBuffer ? 0 : 1 );
+		if ( capture == limen::renderer::Capture::FEED ) {
+			for ( auto* mode : ext::vulkan::getRenderModes( "Deferred", false ) ) if ( mode->metadata.offscreen && mode->hasAttachment( "color" ) ) return mode->screenshot( mode->getAttachmentIndex( "color" ) );
+			return {};
+		}
 		// the scene render mode composites out of `output`; with no scene up, the Gui's `color` is what is on screen
-		auto* renderMode = &ext::vulkan::getRenderMode( "Deferred", false ); // by type, not name: the scene mode is unnamed
+		auto* renderMode = ext::vulkan::hasRenderMode( "", true ) ? &ext::vulkan::getRenderMode( "", true ) : &ext::vulkan::getRenderMode( "Deferred", false ); // the window's view's (unnamed; a feed's is named)
 		size_t attachment = capture == limen::renderer::Capture::GUI ? SIZE_MAX : renderMode->getAttachmentIndex( "output" );
 		if ( attachment == SIZE_MAX ) {
 			renderMode = &ext::vulkan::getRenderMode( "Gui", true );
@@ -1465,6 +1469,7 @@ namespace {
 		.setPost = ext::vulkan::setPost,
 		.setGI = ext::vulkan::setGI,
 		.setPortals = ext::vulkan::setPortals,
+		.viewTexture = ext::vulkan::viewTexture,
 		.createScene = ext::vulkan::createScene,
 		.destroyScene = ext::vulkan::destroyScene,
 		.uploadArray = ext::vulkan::uploadArray,

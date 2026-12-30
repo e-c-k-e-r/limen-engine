@@ -713,17 +713,19 @@ namespace {
 			return FMT_FORMAT( "cleared {} watch(es)", had );
 		});
 
-		limen::console::registerCommand( "screenshot", "Saves a screenshot to [path] (default: user://screenshots/{timestamp}.png); `screenshot gui [path]` is the GUI's own layer (the menus, imgui), which the scene's is not; `screenshot swapchain [path]` is what was last presented", [&]( const limen::stl::string& arguments ) -> limen::stl::string {
+		limen::console::registerCommand( "screenshot", "Saves a screenshot to [path] (default: user://screenshots/{timestamp}.png); `screenshot gui [path]` is the GUI's own layer (the menus, imgui), which the scene's is not; `screenshot swapchain [path]` is what was last presented; `screenshot feed [path]` a camera's feed (the first that draws)", [&]( const limen::stl::string& arguments ) -> limen::stl::string {
 			limen::stl::string filename = trimmed( arguments );
 			const bool guiLayer = filename == "gui" || filename.rfind( "gui ", 0 ) == 0;
 			if ( guiLayer ) filename = trimmed( filename.substr( 3 ) );
 			const bool presented = filename == "swapchain" || filename.rfind( "swapchain ", 0 ) == 0;
 			if ( presented ) filename = trimmed( filename.substr( 9 ) );
+			const bool feed = filename == "feed" || filename.rfind( "feed ", 0 ) == 0;
+			if ( feed ) filename = trimmed( filename.substr( 4 ) );
 			if ( filename.empty() ) {
 				std::time_t t = std::time( nullptr );
 				filename = "user://screenshots/" + limen::string::time( "%Y-%m-%d_%H-%M-%S", t ) + ".png";
 			}
-			auto image = limen::renderer::screenshot( presented ? limen::renderer::Capture::SWAPCHAIN : guiLayer ? limen::renderer::Capture::GUI : limen::renderer::Capture::SCENE );
+			auto image = limen::renderer::screenshot( presented ? limen::renderer::Capture::SWAPCHAIN : guiLayer ? limen::renderer::Capture::GUI : feed ? limen::renderer::Capture::FEED : limen::renderer::Capture::SCENE );
 			if ( image.pixels.empty() ) return "error: nothing capturable is being rendered";
 			if ( !limen::image::save( image, filename ) ) return "error: failed to save screenshot: " + filename;
 			return "screenshot saved: " + filename;

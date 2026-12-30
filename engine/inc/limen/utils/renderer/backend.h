@@ -25,6 +25,7 @@ namespace limen {
 			SCENE, // the scene's output, or the Gui's layer when no scene draws
 			GUI, // the Gui's own layer (menus, imgui)
 			SWAPCHAIN, // what was last presented
+			FEED, // the first feed's (a camera's, ViewDesc::feed) as it drew it
 		};
 
 		// the display's (window.display): the frame raised to 1 / gamma as it is shown (above 1 brighter; over a scene's light.gamma), and the
@@ -213,6 +214,9 @@ namespace limen {
 			struct { int64_t seed = -1; float amplitude = 1.5f; pod::Vector3ui size = { 64, 64, 64 }; pod::Vector3f coefficients = { 3, 3, 3 }; } noise;
 			limen::stl::vector<Post> post; // over engine.ext.vulkan.post
 			struct { limen::stl::string lighting, shadows; } pvr; // the PVR's modes, over its settings ("": its settings')
+			// a feed: drawn into a texture of this size (viewTexture) each frame, not to the window: a camera that screens show (Source's point_camera);
+			// its scene's other view, whose shadows, texture table and lights it shares, draws the window
+			pod::Vector2ui feed = {};
 		};
 		// the path tracer's (a scene's `rt`, over the config's `engine.scenes.rt`)
 		struct LIMEN_API RtSettings {
@@ -452,6 +456,7 @@ namespace limen {
 			void (*setGI)( ViewId, const ViewGI& ) = NULL; // each frame, before setCamera
 			void (*setPortals)( ViewId, const ViewPortals& ) = NULL; // each frame, before setCamera; none: what portals lead to is not seen
 			void (*setSeen)( ViewId, const ViewSeen& ) = NULL; // each frame, after setPortals; none: its frustum alone leaves out what it does not see
+			TextureId (*viewTexture)( ViewId ) = NULL; // a feed's (ViewDesc::feed): what it drew, the frame before's; 0 none (none: feeds are not drawn)
 
 			// scenes
 			SceneId (*createScene)() = NULL;
@@ -525,6 +530,8 @@ namespace limen {
 		inline void setScene( ViewId view, SceneId scene ) { backend->setScene( view, scene ); }
 		inline bool setPost( ViewId view, const limen::stl::string& pass, bool enabled, const PostParams& values ) { return backend->setPost && backend->setPost( view, pass, enabled, values ); }
 		inline void setGI( ViewId view, const ViewGI& gi ) { if ( backend->setGI ) backend->setGI( view, gi ); }
+		inline TextureId viewTexture( ViewId view ) { return view && backend->viewTexture ? backend->viewTexture( view ) : 0; }
+		inline bool drawsFeeds() { return backend && backend->viewTexture; }
 
 		inline SceneId createScene() { return backend->createScene(); }
 		extern LIMEN_API size_t initialBufferElements; // a scene's storage arrays' first size, elements: `engine.graph.initial buffer elements`

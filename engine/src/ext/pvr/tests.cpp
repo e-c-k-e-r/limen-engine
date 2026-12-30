@@ -701,6 +701,24 @@ TEST(PVRBackend_AScenesOwnModesAreItsViews, {
 	for ( auto id : { a, b, c } ) ext::pvr::destroyView( id );
 })
 
+// a feed's view (ViewDesc::feed) has a texture of its own, a square as wide as its widest side, its rows as the PVR draws a frame into one (not
+// twiddled), let go with it; a view of the window has none
+TEST(PVRBackend_AFeedsViewHasATextureOfItsOwnLetGoWithIt, {
+	ext::pvr::vram::initialize();
+	limen::renderer::ViewDesc feed, window;
+	feed.feed = { 256, 200 };
+	const auto v = ext::pvr::createView( feed ), w = ext::pvr::createView( window );
+	const auto id = ext::pvr::viewTexture( v );
+	EXPECT_TRUE( id != 0 );
+	EXPECT_EQ( ext::pvr::viewTexture( w ), (limen::renderer::TextureId) 0 );
+	const auto* texture = ext::pvr::state().textures.get( id );
+	EXPECT_TRUE( texture && texture->layout.width == 256 && texture->layout.height == 256 && !texture->layout.twiddled && texture->memory != ext::pvr::vram::NONE );
+	ext::pvr::destroyView( v ); ext::pvr::destroyView( w );
+	EXPECT_TRUE( ext::pvr::state().textures.get( id ) == NULL );
+	ext::pvr::releaseAll();
+	ext::pvr::vram::destroy();
+})
+
 namespace {
 	// a whole scene through the backend: a white floor 12 m square, a red box 1 m above it (what moves: a caster), a sun straight down, and an eye above
 	// and to the side looking at the box (the floor's two triangles reach behind it: cut at the near plane); drawn with the shadows given by the scene's

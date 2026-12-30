@@ -314,7 +314,7 @@ void ext::vulkan::BaseRenderMode::_record() {
 					for ( auto _ : layers ) {
 						RenderTargetRenderMode* layer = (RenderTargetRenderMode*) _;
 						auto& blitter = layer->blitter;
-						if ( !blitter.initialized || !blitter.process || blitter.descriptor.subpass != currentPass || blitter.descriptor.renderMode != this->getName() ) continue;
+						if ( !blitter.initialized || !blitter.process || blitter.descriptor.subpass != currentPass || blitter.descriptor.renderMode != this->getName() || layer->metadata.offscreen ) continue;
 						ext::vulkan::GraphicDescriptor descriptor = blitter.descriptor; // bindGraphicDescriptor(blitter.descriptor, currentSubpass);
 						device->LIMEN_CHECKPOINT_MARK( commandBuffer, pod::Checkpoint::GENERIC, FMT_FORMAT("blitter[{}: {}]", layer->getName(), layer->getType()) );
 						blitter.record(commandBuffer, descriptor, 0, 0, frame);

@@ -562,11 +562,15 @@ namespace {
 		return ( i + 1 ) * sizeof( T ) <= bytes.size() ? (const T*) bytes.data() + i : NULL;
 	}
 	// a texture of the scene's (pod::Texture's place in its images) that the PVR can draw
-	const Texture* textureOf( State& s, const Scene& scene, int32_t index ) {
+	// (one it holds, in video memory or not: what is known of it, its average)
+	const Texture* heldOf( State& s, const Scene& scene, int32_t index ) {
 		if ( index < 0 ) return NULL;
 		const auto* texture = element<pod::Texture>( scene, A::TEXTURES, index );
 		if ( !texture || texture->index < 0 || (size_t) texture->index >= scene.flat.size() ) return NULL;
-		const auto* t = s.textures.get( scene.flat[texture->index] );
+		return s.textures.get( scene.flat[texture->index] );
+	}
+	const Texture* textureOf( State& s, const Scene& scene, int32_t index ) {
+		const auto* t = ::heldOf( s, scene, index );
 		return t && t->memory != vram::NONE ? t : NULL;
 	}
 	void sample( HeaderDesc& desc, const TextureLayout& layout, const limen::renderer::TextureDesc& from, Shading shading ) {
@@ -1820,8 +1824,13 @@ void ext::pvr::encode( State& s, const View& view, Frame& frame, const pod::Matr
 				const auto* material = element<pod::Material>( *scene, A::MATERIALS, instance->materialID );
 				if ( !object || !material ) continue;
 
-				// its colour: the object's times the material's, all of it when it is not white (GL's: then its vertex colours are not read)
-				const pod::Vector4f constant = object->color * material->colorBase;
+				// its colour: the object's times the material's, all of it when it is not white (GL's: then its vertex colours are not read); a detail that
+				// multiplies it (a monitor's scanlines, a wall's grime) as its texels' average, the PVR drawing one texture a pass
+				pod::Vector4f constant = object->color * material->colorBase;
+				if ( material->modeDetail == pod::Material::DetailMode::MULTIPLY || material->modeDetail == pod::Material::DetailMode::MOD2X ) if ( const auto* detail = ::heldOf( s, *scene, material->indexDetail ) ) {
+					const float twice = material->modeDetail == pod::Material::DetailMode::MOD2X ? 2.0f : 1.0f, f = material->factorDetail;
+					for ( int c = 0; c < 3; ++c ) constant[c] *= 1.0f + ( detail->average[c] * twice - 1.0f ) * f;
+				}
 				if ( constant.w == 0.0f ) continue;
 				const bool uniform = constant != pod::Vector4f{ 1, 1, 1, 1 };
 				const uint32_t constantARGB = ::argbOf( hued ? constant * hue : constant );

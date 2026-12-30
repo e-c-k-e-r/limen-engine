@@ -51,9 +51,11 @@ namespace {
 		d.images = ext::opengl::sceneImagesVersion( d.scene );
 		auto& textures = d.graphic.material.textures;
 		textures.clear();
+		d.graphic.averages.clear();
 		for ( auto id : flat ) {
 			auto& texture = textures.emplace_back();
 			if ( !ext::opengl::textureOf( id, texture ) ) texture.aliasTexture( ext::opengl::Texture2D::empty );
+			d.graphic.averages.emplace_back( ext::opengl::averageOf( id ) );
 		}
 		for ( size_t i = 0; i < cubes.size(); ++i ) textures.emplace_back().aliasTexture( ext::opengl::Texture() );
 	}
@@ -135,6 +137,7 @@ limen::renderer::DrawableId ext::opengl::addDrawable( limen::renderer::SceneId s
 	if ( state.sky ) graphic.descriptor.aux = 1;
 	else if ( state.view > 0.0f ) { graphic.descriptor.aux = 2; graphic.view = state.view; } // a view model: nearest of all, with its own field of view
 	if ( state.forward ) graphic.descriptor.renderTarget = 1;
+	graphic.depthWrite = state.depthWrite;
 	::bindTextures( *d );
 	graphic.material.metadata.autoInitializeUniformBuffers = false;
 	graphic.material.attachShader( state.vertex, ext::opengl::enums::Shader::VERTEX );

@@ -137,7 +137,11 @@ namespace {
 			{ "ptSparse", A::COUNT, &mode.pt.sparse }, { "ptSpecular", A::COUNT, &mode.pt.specular }, { "portals", A::PORTALS, NULL },
 		};
 		shader.metadata.aliases.buffers.clear();
-		for ( const auto& a : arrays ) shader.aliasBuffer( a.name, a.own ? *a.own : ext::vulkan::sceneArray( mode.scene, a.array ) );
+		for ( const auto& a : arrays ) {
+			// (a feed's eyes are its own)
+			if ( a.array == A::CAMERA && mode.hasBuffer( "camera" ) ) { shader.aliasBuffer( a.name, mode.getBuffer( "camera" ) ); continue; }
+			shader.aliasBuffer( a.name, a.own ? *a.own : ext::vulkan::sceneArray( mode.scene, a.array ) );
+		}
 	}
 	// a shader's bindings of the first set, with the names of their variables (and a uniform's block's, what its own buffer is known by)
 	struct Binding { VkDescriptorType type; limen::stl::string name; limen::stl::string block; };
@@ -210,6 +214,8 @@ namespace {
 }
 void ext::vulkan::DeferredRenderMode::initialize( Device& device ) {
 	ext::vulkan::RenderMode::initialize( device );
+	// a feed's eyes, which its scene's draws read in its passes in place of the scene's (descriptor sets take a render mode's buffer by name first)
+	if ( metadata.offscreen && !this->hasBuffer( "camera" ) ) this->metadata.buffers["camera"] = this->initializeBuffer( (const void*) nullptr, sizeof(pod::Camera::Viewports), ext::vulkan::enums::Buffer::UNIFORM );
 	{
 		// its frame-sized buffers: nothing until the frame's size asks for them (a few zeros: what reads them reads none)
 		static const uint32_t nothing[32] = {};
@@ -844,7 +850,7 @@ void ext::vulkan::DeferredRenderMode::build( bool resized ) {
 
 		blitter.update( blitter.descriptor );
 
-		descriptor.renderMode = "";
+		descriptor.renderMode = this->getName();
 		descriptor.bind.width = width;
 		descriptor.bind.height = height;
 		descriptor.bind.depth = 1;
@@ -1182,7 +1188,7 @@ void ext::vulkan::DeferredRenderMode::destroy() {
 
 ext::vulkan::GraphicDescriptor ext::vulkan::DeferredRenderMode::bindGraphicDescriptor( const ext::vulkan::GraphicDescriptor& reference, size_t pass ) {
 	ext::vulkan::GraphicDescriptor descriptor = ext::vulkan::RenderMode::bindGraphicDescriptor(reference, pass);
-	if ( descriptor.renderMode != "" ) descriptor.invalidated = true;
+	if ( descriptor.renderMode != this->getName() ) descriptor.invalidated = true;
 	return descriptor;
 }
 void ext::vulkan::DeferredRenderMode::createCommandBuffers( const limen::stl::vector<ext::vulkan::Graphic*>& graphics ) {
@@ -1239,7 +1245,7 @@ void ext::vulkan::DeferredRenderMode::createCommandBuffers( const limen::stl::ve
 			if ( !post.usable || !post.enabled || post.stage != stage || !blitter.material.hasShader( "compute", pipeline ) ) continue;
 			auto& shader = blitter.material.getShader( "compute", pipeline );
 			ext::vulkan::GraphicDescriptor descriptor = blitter.descriptor;
-			descriptor.renderMode = "";
+			descriptor.renderMode = this->getName();
 			descriptor.pipeline = pipeline;
 			descriptor.bind.width = width;
 			descriptor.bind.height = height;
@@ -1310,7 +1316,7 @@ void ext::vulkan::DeferredRenderMode::createCommandBuffers( const limen::stl::ve
 				if ( pipeline == metadata.pipeline ) continue;
 				if ( pipeline == "deferred" ) continue;
 				for ( auto graphic : graphics ) {
-					if ( graphic->descriptor.renderMode != this->getName() ) continue;
+					if ( graphic->descriptor.renderMode != this->getTarget() || ( metadata.offscreen && graphic->descriptor.aux == 2 ) ) continue; // (a feed draws no view model)
 					ext::vulkan::GraphicDescriptor descriptor = bindGraphicDescriptor(graphic->descriptor, currentSubpass);
 					descriptor.pipeline = pipeline;
 					if ( pipeline == ext::vulkan::settings::pipelines::names::culling ) {
@@ -1368,7 +1374,7 @@ void ext::vulkan::DeferredRenderMode::createCommandBuffers( const limen::stl::ve
 				skinned.dstAccessMask = VK_ACCESS_ACCELERATION_STRUCTURE_READ_BIT_KHR | VK_ACCESS_ACCELERATION_STRUCTURE_WRITE_BIT_KHR;
 				vkCmdPipelineBarrier( commandBuffer, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR, 0, 1, &skinned, 0, nullptr, 0, nullptr );
 				for ( auto graphic : graphics ) {
-					if ( graphic->descriptor.renderMode != this->getName() ) continue;
+					if ( graphic->descriptor.renderMode != this->getTarget() || ( metadata.offscreen && graphic->descriptor.aux == 2 ) ) continue; // (a feed draws no view model)
 					graphic->recordBottomAccelerationStructures( commandBuffer );
 				}
 				blitter.recordTopAccelerationStructure( commandBuffer );
@@ -1395,7 +1401,7 @@ void ext::vulkan::DeferredRenderMode::createCommandBuffers( const limen::stl::ve
 					if ( skyBand ) skyViewport.maxDepth = SKY_DEPTH;
 					vkCmdSetViewport(commandBuffer, 0, 1, &skyViewport);
 					for ( auto graphic : graphics ) {
-						if ( graphic->descriptor.renderMode != this->getName() ) continue;
+						if ( graphic->descriptor.renderMode != this->getTarget() || ( metadata.offscreen && graphic->descriptor.aux == 2 ) ) continue; // (a feed draws no view model)
 						if ( graphic->descriptor.renderTarget != 0 /*this->getName()*/ ) continue;
 						if ( graphic->descriptor.aux != 1 ) continue;
 						ext::vulkan::GraphicDescriptor descriptor = bindGraphicDescriptor(graphic->descriptor, currentSubpass);
@@ -1406,7 +1412,7 @@ void ext::vulkan::DeferredRenderMode::createCommandBuffers( const limen::stl::ve
 					static constexpr uint32_t SKY_AUX = 32;
 					for ( uint32_t portal = 0; portal < this->portalViews; ++portal ) {
 						for ( auto graphic : graphics ) {
-							if ( graphic->descriptor.renderMode != this->getName() ) continue;
+							if ( graphic->descriptor.renderMode != this->getTarget() || ( metadata.offscreen && graphic->descriptor.aux == 2 ) ) continue; // (a feed draws no view model)
 							if ( graphic->descriptor.renderTarget != 0 ) continue;
 							if ( graphic->descriptor.aux != 1 ) continue;
 							ext::vulkan::GraphicDescriptor descriptor = bindGraphicDescriptor(graphic->descriptor, currentSubpass);
@@ -1433,7 +1439,7 @@ void ext::vulkan::DeferredRenderMode::createCommandBuffers( const limen::stl::ve
 					// render normal geometry
 					for ( auto graphic : graphics ) {
 						// only draw graphics that are assigned to this type of render mode
-						if ( graphic->descriptor.renderMode != this->getName() ) continue;
+						if ( graphic->descriptor.renderMode != this->getTarget() || ( metadata.offscreen && graphic->descriptor.aux == 2 ) ) continue; // (a feed draws no view model)
 						if ( graphic->descriptor.renderTarget != 0 /*this->getName()*/ ) continue;
 						if ( graphic->descriptor.aux != 0 ) continue;
 						ext::vulkan::GraphicDescriptor descriptor = bindGraphicDescriptor(graphic->descriptor, currentSubpass);
@@ -1445,7 +1451,7 @@ void ext::vulkan::DeferredRenderMode::createCommandBuffers( const limen::stl::ve
 					static constexpr uint32_t PORTAL_AUX = 16;
 					for ( uint32_t portal = 0; portal < this->portalViews; ++portal ) {
 						for ( auto graphic : graphics ) {
-							if ( graphic->descriptor.renderMode != this->getName() ) continue;
+							if ( graphic->descriptor.renderMode != this->getTarget() || ( metadata.offscreen && graphic->descriptor.aux == 2 ) ) continue; // (a feed draws no view model)
 							if ( graphic->descriptor.renderTarget != 0 ) continue;
 							if ( graphic->descriptor.aux != 0 ) continue;
 							ext::vulkan::GraphicDescriptor descriptor = bindGraphicDescriptor(graphic->descriptor, currentSubpass);
@@ -1462,7 +1468,7 @@ void ext::vulkan::DeferredRenderMode::createCommandBuffers( const limen::stl::ve
 						if ( !drawn ) continue;
 						for ( auto graphic : graphics ) {
 							if ( graphic != drawn ) continue;
-							if ( graphic->descriptor.renderMode != this->getName() ) continue;
+							if ( graphic->descriptor.renderMode != this->getTarget() || ( metadata.offscreen && graphic->descriptor.aux == 2 ) ) continue; // (a feed draws no view model)
 							if ( graphic->descriptor.renderTarget != 0 ) continue;
 							if ( graphic->descriptor.aux != 0 ) continue;
 							ext::vulkan::GraphicDescriptor descriptor = bindGraphicDescriptor(graphic->descriptor, currentSubpass);
@@ -1477,7 +1483,7 @@ void ext::vulkan::DeferredRenderMode::createCommandBuffers( const limen::stl::ve
 					if ( skyBand ) viewViewport.minDepth = 1.0f - VIEW_DEPTH; else viewViewport.maxDepth = VIEW_DEPTH;
 					bool viewed = false;
 					for ( auto graphic : graphics ) {
-						if ( graphic->descriptor.renderMode != this->getName() ) continue;
+						if ( graphic->descriptor.renderMode != this->getTarget() || ( metadata.offscreen && graphic->descriptor.aux == 2 ) ) continue; // (a feed draws no view model)
 						if ( graphic->descriptor.renderTarget != 0 ) continue;
 						if ( graphic->descriptor.aux != 2 ) continue;
 						if ( !viewed ) { vkCmdSetViewport(commandBuffer, 0, 1, &viewViewport); viewed = true; }
@@ -1502,7 +1508,7 @@ void ext::vulkan::DeferredRenderMode::createCommandBuffers( const limen::stl::ve
 				const char* shadingName = giReady ? "deferred-gi" : "deferred";
 				auto& shader = blitter.material.getShader("compute", shadingName);
 				ext::vulkan::GraphicDescriptor descriptor = blitter.descriptor;
-				descriptor.renderMode = "";
+				descriptor.renderMode = this->getName();
 				descriptor.pipeline = shadingName;
 				descriptor.bind.width = width;
 				descriptor.bind.height = height;
@@ -1628,7 +1634,7 @@ void ext::vulkan::DeferredRenderMode::createCommandBuffers( const limen::stl::ve
 			if ( blitter.material.hasShader("compute", "pt-filter") ) {
 				auto& shader = blitter.material.getShader("compute", "pt-filter");
 				ext::vulkan::GraphicDescriptor descriptor = blitter.descriptor;
-				descriptor.renderMode = "";
+				descriptor.renderMode = this->getName();
 				descriptor.pipeline = "pt-filter";
 				descriptor.bind.width = width;
 				descriptor.bind.height = height;
@@ -1667,7 +1673,7 @@ void ext::vulkan::DeferredRenderMode::createCommandBuffers( const limen::stl::ve
 				};
 
 				ext::vulkan::GraphicDescriptor descriptor = blitter.descriptor;
-				descriptor.renderMode = "";
+				descriptor.renderMode = this->getName();
 				descriptor.aux = mips;
 				descriptor.pipeline = "depth-pyramid";
 				descriptor.bind.width = dispatchX * 256;
@@ -1750,7 +1756,7 @@ void ext::vulkan::DeferredRenderMode::createCommandBuffers( const limen::stl::ve
 						if ( depthClear == 0.0f ) viewViewport.minDepth = 1.0f - 0.01f; else viewViewport.maxDepth = 0.01f; // (VIEW_DEPTH, its band: the far end of a reversed depth)
 						for ( auto graphic : graphics ) {
 							// only draw graphics that are assigned to this type of render mode
-							if ( graphic->descriptor.renderMode != this->getName() ) continue;
+							if ( graphic->descriptor.renderMode != this->getTarget() || ( metadata.offscreen && graphic->descriptor.aux == 2 ) ) continue; // (a feed draws no view model)
 							if ( graphic->descriptor.renderTarget != 1 /*"forward"*/ ) continue;
 							//if ( graphic->descriptor.pipeline != "forward" ) continue;
 							ext::vulkan::GraphicDescriptor descriptor = bindGraphicDescriptor(graphic->descriptor, currentSubpass);
@@ -1765,7 +1771,7 @@ void ext::vulkan::DeferredRenderMode::createCommandBuffers( const limen::stl::ve
 						// opening; the rest, debug lines, have none)
 						if ( this->portalViews > 0 ) {
 							for ( uint32_t portal = 0; portal < this->portalViews; ++portal ) for ( auto graphic : graphics ) {
-								if ( graphic->descriptor.renderMode != this->getName() ) continue;
+								if ( graphic->descriptor.renderMode != this->getTarget() || ( metadata.offscreen && graphic->descriptor.aux == 2 ) ) continue; // (a feed draws no view model)
 								if ( graphic->descriptor.renderTarget != 1 || graphic->descriptor.aux != 0 ) continue;
 								if ( !graphic->material.hasShader( "vertex" ) || !graphic->material.getShader( "vertex" ).hasUniform( "Portals" ) ) continue;
 								ext::vulkan::GraphicDescriptor descriptor = bindGraphicDescriptor(graphic->descriptor, currentSubpass);
@@ -1785,7 +1791,7 @@ void ext::vulkan::DeferredRenderMode::createCommandBuffers( const limen::stl::ve
 			if ( blitter.material.hasShader( "compute", "exposure" ) ) {
 				auto& shader = blitter.material.getShader( "compute", "exposure" );
 				ext::vulkan::GraphicDescriptor descriptor = blitter.descriptor;
-				descriptor.renderMode = "";
+				descriptor.renderMode = this->getName();
 				descriptor.pipeline = "exposure";
 				descriptor.bind.depth = 1;
 				descriptor.bind.point = VK_PIPELINE_BIND_POINT_COMPUTE;
@@ -1821,7 +1827,7 @@ void ext::vulkan::DeferredRenderMode::createCommandBuffers( const limen::stl::ve
 
 				// a thread per texel of the first level, 16x16 group is 32x32 of the frame
 				ext::vulkan::GraphicDescriptor descriptor = blitter.descriptor;
-				descriptor.renderMode = "";
+				descriptor.renderMode = this->getName();
 				descriptor.aux = mips;
 				descriptor.pipeline = "bloom-down";
 				descriptor.bind.width = std::max<uint32_t>( width >> 1, 1 );
@@ -1853,7 +1859,7 @@ void ext::vulkan::DeferredRenderMode::createCommandBuffers( const limen::stl::ve
 			if ( settings::pipelines::bloom && blitter.material.hasShader("compute", "bloom-up") ) {
 				auto& shader = blitter.material.getShader("compute", "bloom-up");
 				ext::vulkan::GraphicDescriptor descriptor = blitter.descriptor;
-				descriptor.renderMode = "";
+				descriptor.renderMode = this->getName();
 				descriptor.pipeline = "bloom-up";
 				descriptor.bind.width = width;
 				descriptor.bind.height = height;
@@ -1900,7 +1906,7 @@ void ext::vulkan::DeferredRenderMode::createCommandBuffers( const limen::stl::ve
 			if ( settings::pipelines::dof && blitter.material.hasShader("compute", "dof-focus") ) {
 				auto& shader = blitter.material.getShader("compute", "dof-focus");
 				ext::vulkan::GraphicDescriptor descriptor = blitter.descriptor;
-				descriptor.renderMode = "";
+				descriptor.renderMode = this->getName();
 				descriptor.pipeline = "dof-focus";
 				descriptor.bind.width = 64;
 				descriptor.bind.height = 1;
@@ -1930,7 +1936,7 @@ void ext::vulkan::DeferredRenderMode::createCommandBuffers( const limen::stl::ve
 
 				// a thread per texel of the first level, 16x16 group is 32x32 of the frame
 				ext::vulkan::GraphicDescriptor descriptor = blitter.descriptor;
-				descriptor.renderMode = "";
+				descriptor.renderMode = this->getName();
 				descriptor.aux = mips;
 				descriptor.pipeline = "dof-down";
 				descriptor.bind.width = std::max<uint32_t>( width >> 1, 1 );
@@ -1962,7 +1968,7 @@ void ext::vulkan::DeferredRenderMode::createCommandBuffers( const limen::stl::ve
 			if ( settings::pipelines::dof && blitter.material.hasShader("compute", "dof-up") ) {
 				auto& shader = blitter.material.getShader("compute", "dof-up");
 				ext::vulkan::GraphicDescriptor descriptor = blitter.descriptor;
-				descriptor.renderMode = "";
+				descriptor.renderMode = this->getName();
 				descriptor.pipeline = "dof-up";
 				descriptor.bind.width = width;
 				descriptor.bind.height = height;

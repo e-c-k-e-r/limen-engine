@@ -351,6 +351,7 @@ void ext::opengl::render(){
 	ext::opengl::device.activateContext();
 #endif
 	auto transient = std::move(ext::opengl::device.transient);
+	ext::opengl::gatherFeeds();
 
 	// the Gui's last: one framebuffer, and the scene's clears it
 	auto ordered = renderModes;
@@ -679,7 +680,7 @@ namespace {
 		.synchronize = ext::opengl::synchronize,
 		.flush = []{},
 		.destroy = []{ ext::opengl::destroyOverlay(); ext::opengl::tickViews( true ); ext::opengl::destroy(); },
-		.screenshot = []( limen::renderer::Capture ) { return ext::opengl::screenshot(); }, // one framebuffer: the Gui's layer is not apart from the scene's
+		.screenshot = []( limen::renderer::Capture kind ) { return kind == limen::renderer::Capture::FEED ? ext::opengl::feedScreenshot() : ext::opengl::screenshot(); }, // one framebuffer: the Gui's layer is not apart from the scene's
 		.describe = ext::opengl::describe,
 		.caps = { // (fixed function: none of the features yet)
 			.streams = true,
@@ -705,6 +706,9 @@ namespace {
 		.setScene = ext::opengl::setScene,
 	#if !LIMEN_ENV_DREAMCAST
 		.setPortals = ext::opengl::setPortals, // (GLdc has no stencil)
+	#endif
+	#if !LIMEN_USE_OPENGL_GLDC
+		.viewTexture = ext::opengl::viewTexture, // (GLdc copies nothing from the frame into a texture)
 	#endif
 		.createScene = ext::opengl::createScene,
 		.destroyScene = ext::opengl::destroyScene,

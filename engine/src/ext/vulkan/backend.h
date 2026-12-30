@@ -45,6 +45,7 @@ namespace ext {
 		bool LIMEN_API setPost( limen::renderer::ViewId, const limen::stl::string& pass, bool enabled, const limen::renderer::PostParams& values );
 		void LIMEN_API setGI( limen::renderer::ViewId, const limen::renderer::ViewGI& );
 		void LIMEN_API setPortals( limen::renderer::ViewId, const limen::renderer::ViewPortals& );
+		limen::renderer::TextureId LIMEN_API viewTexture( limen::renderer::ViewId ); // a feed's (ViewDesc::feed)
 		bool LIMEN_API viewImageCounts( limen::renderer::ViewId, uint32_t& flat, uint32_t& cube ); // (its scene's images: what its table has before the shadow maps)
 
 		limen::renderer::SceneId LIMEN_API createScene();

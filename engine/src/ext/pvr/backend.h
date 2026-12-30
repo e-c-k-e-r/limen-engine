@@ -61,6 +61,7 @@ namespace ext {
 			uint32_t faceMemory[6] = { vram::NONE, vram::NONE, vram::NONE, vram::NONE, vram::NONE, vram::NONE };
 			limen::stl::vector<uint8_t> alpha; // a coverage one's alpha as uploaded (layout's size, row by row): the source of world text's masks
 			uint32_t version = 0; // one more each time it is uploaded
+			pod::Vector4f average = { 1, 1, 1, 1 }; // its texels' (one uploaded as 8-bit colour: a .dtex's are not read, 1), a detail drawn as it (`detailOf`)
 		};
 		struct Scene {
 			limen::stl::vector<uint8_t> arrays[(size_t) limen::renderer::SceneArray::COUNT]; // the ones the frame reads, as the engine gave them
@@ -174,6 +175,10 @@ namespace ext {
 			// view's through portals)
 			limen::stl::vector<uint32_t> seen;
 			uint32_t words = 0, eyes = 0, eye = 0;
+			// a feed's (ViewDesc::feed): drawn each frame as a frame of its own (State::feeds) into its texture (a square, a power of two `feed`
+			// across), as a portal's view is, not to the screen
+			uint32_t feed = 0;
+			limen::renderer::TextureId texture = 0;
 		};
 
 		struct State {
@@ -221,6 +226,9 @@ namespace ext {
 			// the views through portals drawn this frame (settings::portals): each a frame of its own into its texture, drawn before the frame that reads it
 			static constexpr uint32_t PORTALS = 2;
 			struct Portal { Frame frame; TextureLayout layout; uint32_t memory = vram::NONE; bool drawn = false; } portals[PORTALS];
+			// the feeds' frames this frame, by their view (View::feed)
+			struct Feed { Frame frame; bool drawn = false; };
+			limen::stl::unordered_map<limen::renderer::ViewId, Feed> feeds;
 			Frame frame; // the last one sent
 			limen::raster::Buffer<uint32_t> image; // what the reference drew of it (the PC's)
 			struct { size_t headers = 0, vertices = 0, items = 0, prepared = 0, lit = 0, skinned = 0; } counts; // the last frame's (prepared: vertices transformed; lit, skinned: on the CPU)
@@ -229,6 +237,7 @@ namespace ext {
 		State& state();
 
 		// resources.cpp
+		limen::renderer::TextureId viewTexture( limen::renderer::ViewId ); // a feed's
 		limen::renderer::TextureId createTexture( const pod::Image&, const limen::renderer::TextureDesc& );
 		void updateTexture( limen::renderer::TextureId, const pod::Image& );
 		void destroyTexture( limen::renderer::TextureId );

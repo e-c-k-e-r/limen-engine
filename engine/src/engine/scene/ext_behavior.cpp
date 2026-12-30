@@ -23,6 +23,8 @@
 #include <limen/engine/asset/masterdata.h>
 #include <limen/engine/scene/scene.h>
 #include <limen/engine/graph/graph.h>
+#include <limen/engine/graph/animated.h>
+#include "../feed/behavior.h"
 
 #include <limen/utils/io/fmt.h>
 #include <limen/utils/string/ext.h>
@@ -150,6 +152,7 @@ void limen::ExtSceneBehavior::initialize( limen::Object& self ) {
 		auto& view = this->getComponent<pod::SceneView>();
 		view.lost = view.id != 0;
 		view.id = 0; view.sky = 0;
+		limen::FeedBehavior::lost();
 	});
 	this->addHook( "renderer:Gained", [&](){
 		if ( !this->hasComponent<pod::SceneView>() || !this->getComponent<pod::SceneView>().lost ) return;
@@ -304,7 +307,7 @@ namespace {
 	// the graph's images by kind, in material texture index order, plus the map's sky among the cubes, -1: the view's
 	void feedImages( limen::Object& self ) {
 		if ( !this->hasComponent<pod::SceneView>() || !this->getComponent<pod::SceneView>().id ) return;
-		limen::graph::sendImages( limen::graph::ofCurrentScene<limen::graph::Drawn>(), limen::graph::ofCurrentScene<limen::graph::Resources>(), limen::graph::ofCurrentScene<limen::graph::Scenery>() );
+		limen::graph::sendImages( limen::graph::ofCurrentScene<limen::graph::Drawn>(), limen::graph::ofCurrentScene<limen::graph::Resources>(), limen::graph::ofCurrentScene<limen::graph::Scenery>(), &limen::graph::ofCurrentScene<limen::graph::ImageFeeds>() );
 	}
 
 	struct SceneLight {
@@ -765,6 +768,7 @@ namespace {
 			settings.skyScale = entity ? entity->getComponent<limen::SkyCameraBehavior::State>().scale : 0.0f;
 		}
 		limen::renderer::setSettings( id, settings );
+		limen::renderer::ViewGI given; // (the GI's inputs it was given: its feeds' too)
 	#if !LIMEN_ENV_DREAMCAST
 		// GI inputs: moving bodies as proxy shapes, and whether the field and dynamics are idle; warm-up runs every pass
 		if ( limen::renderer::caps().gi ) {
@@ -780,9 +784,12 @@ namespace {
 			for ( const uint32_t word : { uint32_t( settings.lightmaps ), uint32_t( settings.maxShadows ), uint32_t( settings.shadowSamples ) } ) inputs = limen::algo::fnv1a<uint64_t>( word, inputs );
 			gi.fieldIdle = limen::gi::fieldIdle( inputs, warm );
 			limen::renderer::setGI( id, gi );
+			given = gi;
 		}
 	#endif
 		limen::renderer::setCamera( id, eyes );
+		// its cameras that screens show, shaded as it is
+		limen::FeedBehavior::draw( self, limen::graph::ofCurrentScene<limen::graph::Drawn>().scene, settings, given, eyes.position );
 	}
 }
 
@@ -819,6 +826,7 @@ void limen::ExtSceneBehavior::destroy( limen::Object& self ) {
 		limen::renderer::destroyTexture( view.sky );
 		view.id = 0; view.sky = 0;
 	}
+	limen::FeedBehavior::release( self );
 }
 #undef this
 

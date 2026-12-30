@@ -80,6 +80,7 @@ namespace pod {
 			static constexpr int32_t ADD = 1; // added
 			static constexpr int32_t OVER = 2; // over it by its alpha
 			static constexpr int32_t TOWARD = 3; // toward it
+			static constexpr int32_t MULTIPLY = 4; // times it (Source's UnlitTwoTexture: a screen's scanlines over its feed)
 		};
 		int32_t indexDetail = -1;
 		float factorDetailScale = 4.0f;

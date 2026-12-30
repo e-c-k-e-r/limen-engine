@@ -460,13 +460,14 @@ void populateSurfaceMaterial() {
 	float blend = 0.0;
 	if ( validTextureIndex( material.indexBlendAlbedo ) || validTextureIndex( material.indexBlendNormal ) ) blend = saturate( surface.color.a * maskOf( material, material.maskBlend, sampled ) );
 	if ( blend > 0.0 && validTextureIndex( material.indexBlendAlbedo ) ) surface.material.albedo = lerp( surface.material.albedo, material.colorBase * sampleTexture( material.indexBlendAlbedo ), blend );
-	// its detail over it (Source's TextureCombine): times twice it, added, over it by its alpha, or toward it, as much as its factor
+	// its detail over it (Source's TextureCombine): times twice it, added, over it by its alpha, toward it, or times it (UnlitTwoTexture's), as much as its factor
 	if ( validTextureIndex( material.indexDetail ) ) {
 		const float4 detail = sampleTextureScaled( material.indexDetail, material.factorDetailScale );
 		const float f = material.factorDetail;
 		if ( material.modeDetail == 1 ) surface.material.albedo.rgb += detail.rgb * f;
 		else if ( material.modeDetail == 2 ) surface.material.albedo.rgb = lerp( surface.material.albedo.rgb, detail.rgb, saturate( detail.a * f ) );
 		else if ( material.modeDetail == 3 ) surface.material.albedo.rgb = lerp( surface.material.albedo.rgb, detail.rgb, saturate( f ) );
+		else if ( material.modeDetail == 4 ) surface.material.albedo.rgb *= lerp( float3( 1 ), detail.rgb, f );
 		else surface.material.albedo.rgb *= lerp( float3( 1 ), detail.rgb * 2.0, f );
 	}
 	// (its object's colour and its vertices' tint it where its tint mask says, as the forward pass does; its vertices' alpha is a blend's, not its)

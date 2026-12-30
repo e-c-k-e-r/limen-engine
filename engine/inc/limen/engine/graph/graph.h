@@ -513,7 +513,8 @@ namespace limen {
 		// registry locked: sends touched draws, materials and textures; sendImages sends images by kind in texture index order, with the sky's cube slot
 		// from the scene, else the map's `scenery`
 		void LIMEN_API sendDraws( limen::graph::Drawn&, limen::graph::Resources& );
-		void LIMEN_API sendImages( const limen::graph::Drawn&, limen::graph::Resources&, const limen::graph::Scenery& );
+		struct LIMEN_API ImageFeeds;
+		void LIMEN_API sendImages( const limen::graph::Drawn&, limen::graph::Resources&, const limen::graph::Scenery&, const limen::graph::ImageFeeds* feeds = NULL );
 
 		// the root's own tick: a streaming reload every `every` seconds; animation runs in the scene's phase, limen::animator::tick
 		void LIMEN_API update( limen::Object& root );
