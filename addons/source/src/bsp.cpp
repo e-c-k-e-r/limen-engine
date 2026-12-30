@@ -29,6 +29,7 @@
 #include <limen/utils/memory/unordered_set.h>
 #include <limen/utils/memory/memcpy.h>
 #include <limen/engine/light/behavior.h>
+#include <optional>
 
 namespace {
 	// engine.ext.valve settings for the map importer: the water shader, and how reflective materials gain gloss
@@ -53,7 +54,8 @@ namespace {
 
 namespace ext {
 	namespace valve {
-		void parentEntities( limen::graph::ImportContext& import, const limen::stl::unordered_map<int32_t, limen::stl::string>& parentnames, const limen::stl::unordered_map<limen::stl::string, size_t>& targets ) {
+		void parentEntities( limen::graph::ImportContext& import, const limen::stl::unordered_map<int32_t, limen::stl::string>& parentnames, const limen::stl::unordered_map<limen::stl::string, size_t>& targets,
+			const limen::stl::unordered_map<int32_t, pod::Transform<>>& placed ) {
 			auto& model = limen::graph::ownModel( import );
 			limen::stl::unordered_map<int32_t, int32_t> above;
 			for ( auto nodeID : model.root.children ) {
@@ -71,13 +73,17 @@ namespace ext {
 					break;
 				}
 			}
+			// (each about where its parent is in the map, not where that is under its own parent: read before any is moved under one)
+			limen::stl::unordered_map<int32_t, pod::Transform<>> world;
+			for ( auto nodeID : model.root.children ) world[nodeID] = limen::graph::localOf( import, nodeID );
 			limen::stl::vector<int32_t> under;
 			for ( auto nodeID : model.root.children ) {
 				const auto found = above.find( nodeID );
 				if ( found == above.end() ) { under.emplace_back( nodeID ); continue; }
 				const int32_t parentID = found->second;
 				model.nodes[parentID].children.emplace_back( nodeID );
-				const auto relative = limen::transform::relative( limen::graph::localOf( import, parentID ), limen::graph::localOf( import, nodeID ) );
+				const auto at = placed.find( parentID );
+				const auto relative = limen::transform::relative( at != placed.end() ? at->second : world.count( parentID ) ? world[parentID] : limen::graph::localOf( import, parentID ), world[nodeID] );
 				limen::graph::builderOf( import, nodeID ).position( relative.position ).orientation( relative.orientation ).scale( relative.scale );
 			}
 			model.root.children = under;
@@ -2339,6 +2345,7 @@ namespace impl {
 						entity.keys["origin"] = FMT_FORMAT("{} {} {}", origin.x, origin.y, origin.z);
 						entity.keys["angles"] = FMT_FORMAT("{} {} {}", angles.x, angles.y, angles.z);
 						if ( const int32_t skin = *(const int32_t*)(propData + 32); skin != 0 ) entity.keys["skin"] = FMT_FORMAT( "{}", skin ); // m_Skin, in every version since 4
+						entity.keys["solid"] = FMT_FORMAT( "{}", (int) propData[30] ); // m_Solid: 0 none, 2 its box, 6 its collision model
 						entity.skyboxed = impl::inSkyArea( context, origin );
 
 						model.root.children.emplace_back( nodeID );
@@ -2418,6 +2425,44 @@ namespace impl {
 		return origin;
 	}
 
+	// Half-Life 2's ladders: a line its climber's feet go up (func_useableladder's point0 and point1, or a pair of func_ladderendpoints made into one,
+	// func_ladder_endpoint.cpp), as a volume about it: as wide as a climber (32 units), from its foot to a hand over its top (off it there), its face
+	// away from the solid it stands against (else toward where its top lets one off, its nearest info_ladder_dismount within 100 units)
+	void attachUseableLadder( const impl::BspContext& context, pod::Vector3f bottom, pod::Vector3f top, limen::description::Builder& builder ) {
+		if ( bottom.z > top.z ) std::swap( bottom, top );
+		const auto solid = [&]( const pod::Vector3f& at ) {
+			const int32_t leaf = impl::findLeaf( context, at );
+			return 0 <= leaf && leaf < (int32_t) context.leafs.size() && ( context.leafs[leaf].contents & 0x1 ) != 0; // CONTENTS_SOLID
+		};
+		const pod::Vector3f ways[] = { { 1, 0, 0 }, { -1, 0, 0 }, { 0, 1, 0 }, { 0, -1, 0 } };
+		pod::Vector3f against = {};
+		float nearest = 64.0f;
+		for ( const auto& way : ways ) for ( const float up : { 0.25f, 0.5f, 0.75f } ) for ( float out = 4.0f; out < nearest; out += 4.0f ) {
+			if ( !solid( bottom + ( top - bottom ) * up + pod::Vector3f{ 0, 0, 36 } + way * out ) ) continue;
+			nearest = out; against = way;
+			break;
+		}
+		if ( limen::vector::norm( against ) < 0.5f ) {
+			float closest = 100.0f;
+			for ( const auto& entity : context.nodeEntities ) {
+				if ( limen::string::lowercase( entity.text( "classname" ) ) != "info_ladder_dismount" ) continue;
+				const auto parts = limen::string::split( entity.text( "origin" ), " " );
+				if ( parts.size() < 3 ) continue;
+				const pod::Vector3f at = { (float) std::atof( parts[0].c_str() ), (float) std::atof( parts[1].c_str() ), (float) std::atof( parts[2].c_str() ) };
+				const pod::Vector3f off = { at.x - top.x, at.y - top.y, 0.0f };
+				const float d = limen::vector::norm( at - top );
+				if ( d < closest && limen::vector::norm( off ) > 1.0f ) { closest = d; against = std::fabs( off.x ) > std::fabs( off.y ) ? pod::Vector3f{ off.x > 0 ? 1.0f : -1.0f, 0, 0 } : pod::Vector3f{ 0, off.y > 0 ? 1.0f : -1.0f, 0 }; }
+			}
+		}
+		if ( limen::vector::norm( against ) < 0.5f ) against = { 1, 0, 0 };
+		const pod::Vector3f across = { -against.y, against.x, 0.0f };
+		// (its feet on the line: the body is in front of it, over it to the face)
+		const float reach = std::max( 8.0f, nearest );
+		const pod::Vector3f lo = bottom - across * 16.0f - against * 16.0f, hi = top + across * 16.0f + against * reach + pod::Vector3f{ 0, 0, 16 };
+		const auto a = impl::convertPos( limen::vector::min( lo, hi ) ), b = impl::convertPos( limen::vector::max( lo, hi ) );
+		impl::ladder( builder, limen::vector::min( a, b ), limen::vector::max( a, b ), impl::convertPos( -against, 1.0f ) );
+	}
+
 	// compiler turns func_ladder into an info_ladder with the brush's box (mins.x .. maxs.z)
 	// a slab in front of the wall, the open side is the one not in a solid leaf
 	void attachLadderBox( const impl::BspContext& context, const ext::valve::Entity& entity, limen::description::Builder& builder ) {
@@ -2457,6 +2502,27 @@ namespace impl {
 			auto classname = entity.text( "classname" );
 			auto& builder = limen::graph::builderOf( import, node ).name( classname );
 			if ( classname == "info_ladder" ) impl::attachLadderBox( context, entity, builder ); // what a compiled map has of a func_ladder
+			// Half-Life 2's: a func_useableladder's two points, or the lower of a func_ladderendpoint pair and the one it names
+			else if ( classname == "func_useableladder" || classname == "func_ladderendpoint" ) {
+				const auto pointOf = []( const ext::valve::Entity& e, const char* key ) -> std::optional<pod::Vector3f> {
+					const auto parts = limen::string::split( e.text( key ), " " );
+					if ( parts.size() < 3 ) return std::nullopt;
+					return pod::Vector3f{ (float) std::atof( parts[0].c_str() ), (float) std::atof( parts[1].c_str() ), (float) std::atof( parts[2].c_str() ) };
+				};
+				if ( classname == "func_useableladder" ) {
+					const auto a = pointOf( entity, "point0" ), b = pointOf( entity, "point1" );
+					if ( a && b ) impl::attachUseableLadder( context, *a, *b, builder );
+				} else if ( const auto here = pointOf( entity, "origin" ); here && !entity.text( "target" ).empty() ) {
+					for ( const auto& other : context.nodeEntities ) {
+						if ( &other == &entity || limen::string::lowercase( other.text( "classname" ) ) != "func_ladderendpoint" || other.text( "targetname" ) != entity.text( "target" ) ) continue;
+						// (each names the other: the lower one makes it)
+						const auto there = pointOf( other, "origin" );
+						const bool mutual = other.text( "target" ) == entity.text( "targetname" ) && !entity.text( "targetname" ).empty();
+						if ( there && ( !mutual || here->z < there->z ) ) impl::attachUseableLadder( context, *here, *there, builder );
+						break;
+					}
+				}
+			}
 			node.mesh = -1;
 
 			// parse origin
@@ -2591,7 +2657,9 @@ namespace impl {
 			const auto* named = 0 <= nodeID && nodeID < (int32_t) context.nodeEntities.size() ? context.nodeEntities[nodeID].key( "parentname" ) : NULL;
 			if ( named && !named->empty() ) parentnames[nodeID] = *named;
 		}
-		ext::valve::parentEntities( import, parentnames, targets );
+		limen::stl::unordered_map<int32_t, pod::Transform<>> placed;
+		for ( auto nodeID : graphModel.root.children ) if ( nodeID < context.nodeEntities.size() && context.nodeEntities[nodeID].placed ) placed[nodeID] = *context.nodeEntities[nodeID].placed;
+		ext::valve::parentEntities( import, parentnames, targets, placed );
 	}
 
 	// AnimatedTexture: `animatedtextureframerate` frames a second (15 unsaid); TextureScroll: `texturescrollrate` uv a second along `texturescrollangle` degrees

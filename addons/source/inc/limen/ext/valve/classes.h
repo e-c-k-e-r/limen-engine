@@ -5,6 +5,7 @@
 #include <limen/engine/io/io.h>
 #include <limen/ext/valve/mdl.h>
 #include <limen/utils/math/shapes.h>
+#include <optional>
 
 namespace ext {
 	namespace valve {
@@ -16,6 +17,8 @@ namespace ext {
 			ModelBody model; // its prop model's
 			// already described: its body, whether it can be held, its links, the classes' first then its outputs
 			bool bodied = false, holdable = false;
+			// a door that starts open: where the map put it, shut (what is under it is placed about that: parentEntities)
+			std::optional<pod::Transform<>> placed;
 			limen::stl::vector<limen::io::Link> links;
 			// what the map's outputs send it: each input (lowercase) and its parameter (its importer's, before it is described)
 			limen::stl::vector<std::pair<limen::stl::string, limen::stl::string>> inputs;

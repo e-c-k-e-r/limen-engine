@@ -381,6 +381,7 @@ bool ext::valve::describeClass( limen::graph::ImportContext& import, const pod::
 			voiced |= ::doorKeys( keys, b, flags );
 			// starts open: moved there, the map places it shut
 			if ( ( keys.number( "spawnpos", 0.0 ) == 1.0 || ( flags & 1 ) ) && distance > 0.0f ) {
+				keys.placed = b.draft().transform;
 				b.position( b.draft().transform.position + way * distance );
 				b.set( "mover.position", 1.0f );
 			}
@@ -416,6 +417,7 @@ bool ext::valve::describeClass( limen::graph::ImportContext& import, const pod::
 		voiced |= ::doorKeys( keys, b, flags );
 		// starts open: turned open and its angle flipped, as source swaps its two facings
 		if ( flags & 1 ) {
+			keys.placed = b.draft().transform;
 			b.orientation( limen::vector::normalize( limen::quaternion::multiply( limen::quaternion::axisAngle( axis, angle * RAD ), b.draft().transform.orientation ) ) );
 			angle = -angle;
 		}
@@ -451,6 +453,7 @@ bool ext::valve::describeClass( limen::graph::ImportContext& import, const pod::
 		const int spawnpos = (int) keys.number( "spawnpos", 0.0 );
 		if ( spawnpos == 1 || spawnpos == 2 ) {
 			if ( spawnpos == 2 ) angle = -angle;
+			keys.placed = b.draft().transform;
 			b.orientation( limen::vector::normalize( limen::quaternion::multiply( limen::quaternion::axisAngle( axis, angle * RAD ), b.draft().transform.orientation ) ) );
 			b.set( "mover.position", 1.0f );
 		}
@@ -963,7 +966,7 @@ void ext::valve::describeEntity( limen::graph::ImportContext& import, int32_t in
 	// a dynamic prop's body as Source's (CDynamicProp::CreateVPhysics): none where it is not solid (`solid` 0) or its model has no .phy (Portal's
 	// doors are their brushes'); else its bone followers' (each bone's solid moved by its animation, the box dropper's cover and arms); else its one
 	// solid where it is, which its animation moves none of (the elevator's doors); a box (`solid` 2) of its model's bounds. Never held
-	const int solid = dynamic ? (int) keys.number( "solid", 6.0 ) : 0;
+	const int solid = dynamic || classname == "prop_static" ? (int) keys.number( "solid", 6.0 ) : 0;
 	if ( dynamic && ownModel ) {
 		const auto file = "valve://" + model;
 		const auto followers = solid == 6 && keys.number( "DisableBoneFollowers", 0.0 ) == 0.0 ? ext::valve::mdlFollowers( file ) : limen::stl::vector<limen::stl::string>{};
@@ -977,7 +980,8 @@ void ext::valve::describeEntity( limen::graph::ImportContext& import, int32_t in
 		keys.bodied = keys.holdable = true;
 		b.set( "holdable", false );
 	}
-	else if ( dynamic && 0 <= node.mesh && node.mesh < (int32_t) import.model->meshes.size() && ( solid == 0 || ( solid == 6 && limen::graph::colliderOf( *import.model, import.model->meshes[node.mesh] ).empty() ) ) ) {
+	// (a static prop not solid, `solid` 0 in its lump: what Source's walkers and the player pass through, a queue's rails kept by clip brushes)
+	else if ( ( dynamic || classname == "prop_static" ) && 0 <= node.mesh && node.mesh < (int32_t) import.model->meshes.size() && ( solid == 0 || ( dynamic && solid == 6 && limen::graph::colliderOf( *import.model, import.model->meshes[node.mesh] ).empty() ) ) ) {
 		b.set( "physics.type", "none" );
 		keys.bodied = keys.holdable = true;
 		b.set( "holdable", false );

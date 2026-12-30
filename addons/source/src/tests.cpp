@@ -1320,17 +1320,19 @@ TEST(SourceClass_TheRestOfAnEntitysDescriptionIsWrittenAtImport, {
 	EXPECT_FALSE( descriptionOf( stand )["holdable"].as<bool>( true ) ); // (what does not move is not held)
 	EXPECT_FALSE( descriptionOf( sky )["holdable"].as<bool>( true ) );
 	// a dynamic prop the map neither plays nor reskins: its one solid, still, where its model has one; none without (Portal's doors are their brushes')
-	// or where it is not solid
+	// or where it is not solid, nor a static prop not solid
 	limen::graph::ownModel( import ).colliders = { limen::graph::colliderNameOf( "models/table.mdl" ) };
 	const auto bed = add( R"({ "classname": "prop_dynamic", "model": "models/table.mdl" })" ); limen::graph::ownModel( import ).nodes[bed].mesh = 1;
 	const auto leaf = add( R"({ "classname": "prop_dynamic", "model": "models/crate.mdl" })" ); limen::graph::ownModel( import ).nodes[leaf].mesh = 0;
 	const auto ghost = add( R"({ "classname": "prop_dynamic", "model": "models/table.mdl", "solid": 0 })" ); limen::graph::ownModel( import ).nodes[ghost].mesh = 1;
-	for ( auto i : { bed, leaf, ghost } ) describe( i );
+	const auto mist = add( R"({ "classname": "prop_static", "model": "models/table.mdl", "solid": 0 })" ); limen::graph::ownModel( import ).nodes[mist].mesh = 1; // (a static prop's m_Solid 0)
+	for ( auto i : { bed, leaf, ghost, mist } ) describe( i );
 	EXPECT_EQ( descriptionOf( bed )["physics"]["type"].as<limen::stl::string>( "" ), limen::stl::string( "hull" ) );
 	EXPECT_NEAR( descriptionOf( bed )["physics"]["mass"].as<float>( 1.0f ), 0.0f, 0.0f );
 	EXPECT_FALSE( descriptionOf( bed )["holdable"].as<bool>( true ) );
 	EXPECT_EQ( descriptionOf( leaf )["physics"]["type"].as<limen::stl::string>( "" ), limen::stl::string( "none" ) );
 	EXPECT_EQ( descriptionOf( ghost )["physics"]["type"].as<limen::stl::string>( "" ), limen::stl::string( "none" ) );
+	EXPECT_EQ( descriptionOf( mist )["physics"]["type"].as<limen::stl::string>( "" ), limen::stl::string( "none" ) );
 	// models of their own: a dynamic prop's sequence, body and skin; a hostage, one of four by its index
 	const auto anim = add( R"({ "classname": "prop_dynamic", "model": "models/fan.mdl", "DefaultAnim": "spin", "body": 1, "skin": 2 })" );
 	const auto hostage = add( R"({ "classname": "hostage_entity" })" );
@@ -1422,7 +1424,7 @@ TEST(SourceClass_APropTheMapPlaysOrReskinsIsAnimated, {
 })
 
 // an entity under itself by its parentname, directly or through a loop, stays under the map with the rest of the loop below it; each is reached from
-// the root; a child keeps its map placement under its parent (`test SourceParent`)
+// the root; a child keeps its map placement under its parent, one under another too (`test SourceParent`)
 TEST(SourceParent_AnEntityUnderItselfByItsParentnameStaysUnderTheMap, {
 	limen::graph::ImportContext import;
 	limen::stl::unordered_map<int32_t, limen::stl::string> parentnames;
@@ -1440,13 +1442,23 @@ TEST(SourceParent_AnEntityUnderItselfByItsParentnameStaysUnderTheMap, {
 	const auto self = add( "self", "self", 1 ); // (its own)
 	const auto first = add( "first", "second", 2 ), second = add( "second", "first", 3 ); // (round through each other)
 	const auto base = add( "base", "", 4 ), lamp = add( "lamp", "base", 5 );
-	ext::valve::parentEntities( import, parentnames, targets );
+	// a door that starts open, put 2 along from where the map put it: its leaf starts as far along, where the map put it under it
+	const auto door = add( "door", "", 10 ), leaf = add( "leaf", "door", 11 );
+	limen::graph::builderOf( import, door ).position( pod::Vector3f{ 12, 0, 0 } );
+	// under one under another: about where its parent is in the map (Portal's gun on its turning pedestal on the door it sinks with)
+	const auto pedestal = add( "pedestal", "", 20 ), turner = add( "turner", "pedestal", 21 ), gun = add( "gun", "turner", 23 );
+	limen::stl::unordered_map<int32_t, pod::Transform<>> placed;
+	placed[door].position = { 10, 0, 0 };
+	ext::valve::parentEntities( import, parentnames, targets, placed );
 	const auto& model = *import.model;
 	const auto under = [&]( int32_t parent, int32_t child ) { const auto& children = parent < 0 ? model.root.children : model.nodes[parent].children; return std::find( children.begin(), children.end(), child ) != children.end(); };
 	EXPECT_TRUE( under( -1, self ) && !under( self, self ) );
 	EXPECT_TRUE( under( -1, first ) && under( first, second ) && !under( -1, second ) && !under( second, first ) ); // (broken where it was found first)
 	EXPECT_TRUE( under( base, lamp ) && !under( -1, lamp ) );
 	EXPECT_NEAR( limen::graph::localOf( import, lamp ).position.x, 1.0f, 1.0e-5f ); // (where it was in the map, under its base)
+	EXPECT_NEAR( limen::graph::localOf( import, leaf ).position.x, 1.0f, 1.0e-5f ); // (at 13 with its door)
+	EXPECT_TRUE( under( pedestal, turner ) && under( turner, gun ) );
+	EXPECT_NEAR( limen::graph::localOf( import, gun ).position.x, 2.0f, 1.0e-5f );
 	// each is reached from the root, so each gets an entity
 	limen::graph::describe( import );
 	limen::Object root;
