@@ -13,6 +13,8 @@
 #include <limen/engine/graph/importer.h>
 #include <limen/ext/valve/nav.h>
 #include <limen/ext/valve/scheme.h>
+#include <limen/ext/valve/sentences.h>
+#include <limen/utils/audio/audio.h>
 #include <limen/engine/nav/nav.h>
 #include <limen/engine/gui/panel.h>
 #include <limen/utils/io/file.h>
@@ -1315,14 +1317,17 @@ TEST(SourceClass_ABreakableIsHealthAndABreakable, {
 	EXPECT_NEAR( window.description()["breakable"]["scale"].as<float>( 0.0f ), 0.5f, 0.0f );
 	EXPECT_EQ( window.description()["breakable"]["sound"].as<limen::stl::string>( "" ), limen::stl::string( "script:Breakable.Glass" ) );
 	EXPECT_EQ( window.description()["physics"]["category"].as<limen::stl::string>( "" ), limen::stl::string( "static" ) );
+	EXPECT_TRUE( window.description()["physics"]["see through"].as<bool>( false ) ); // (glass: NPCs see through it)
 	auto board = entity( R"({ "classname": "func_breakable", "health": 1, "material": 1, "spawnflags": 1 })" );
 	::describeClass( board );
 	EXPECT_NEAR( board.description()["health"]["health"].as<float>( 1.0f ), 0.0f, 0.0f ); // (only its Break)
 	EXPECT_FALSE( board.description()["breakable"]["impact"].as<bool>( true ) );
 	EXPECT_EQ( board.description()["breakable"]["sound"].as<limen::stl::string>( "" ), limen::stl::string( "script:Breakable.Crate" ) );
+	EXPECT_FALSE( board.description()["physics"]["see through"].as<bool>( false ) );
 	auto unbreakable = entity( R"({ "classname": "func_breakable", "material": 7 })" );
 	::describeClass( unbreakable );
 	EXPECT_FALSE( unbreakable.description()["breakable"].contains( "sound" ) ); // (unbreakable glass: none)
+	EXPECT_TRUE( unbreakable.description()["physics"]["see through"].as<bool>( false ) );
 	auto crate = entity( R"({ "classname": "prop_physics", "model": "models/props_junk/wood_crate001a.mdl", "health": 10, "physdamagescale": 0.1 })" );
 	EXPECT_TRUE( ::describeClass( crate ) );
 	EXPECT_TRUE( lists( crate.description(), "BreakableBehavior" ) );
@@ -1681,4 +1686,138 @@ TEST_WHEN(Valve_ASourceMaterialIsReadAloneAsItsAlbedo, limen::asset::exists( "va
 	if ( image ) { EXPECT_GT( image->size.x, 0u ); EXPECT_GT( image->pixels.size(), size_t(0) ); }
 	if ( !had ) limen::asset::remove( uri );
 })
+
+// a sentence is its words one after another (a metrocop's "on1 blockisholdingcohesive off1"): a group's sentences found, each one wave of them, about
+// as long as the file says it lasts; a name it does not have, or another extension than .wav, is none
+TEST(Sentences_ASentenceIsItsWordsOneAfterAnother, {
+	if ( !limen::vfs::exists( "valve://scripts/sentences.txt" ) || !limen::vfs::exists( "valve://sound/npc/metropolice/vo/on1.wav" ) ) return;
+	const auto idle = ext::valve::sentencesOf( "METROPOLICE_IDLE" );
+	EXPECT_GE( idle.size(), size_t( 2 ) );
+	EXPECT_TRUE( ext::valve::sentencesOf( "ZZ_NO_SUCH_GROUP" ).empty() );
+	pod::PCM pcm;
+	EXPECT_TRUE( limen::audio::decode( "valve-sentence://METROPOLICE_IDLE0@1.wav", pcm ) );
+	EXPECT_EQ( pcm.channels, 1 );
+	EXPECT_GT( pcm.sampleRate, 0 );
+	if ( pcm.sampleRate && !idle.empty() ) {
+		const float seconds = (float) pcm.samples.size() / pcm.sampleRate;
+		EXPECT_GT( seconds, 0.5f );
+		EXPECT_LT( seconds, idle[0].length + 4.0f );
+	}
+	EXPECT_FALSE( limen::vfs::exists( "valve-sentence://METROPOLICE_IDLE0@1.ogg" ) );
+	EXPECT_FALSE( limen::vfs::exists( "valve-sentence://ZZ_NO_SUCH_SENTENCE.wav" ) );
+})
 #endif
+
+// a point_viewcontrol under a prop, sent to one of the prop's attachments (Portal's waking body's eyes): a viewpoint fixed to that attachment's bone,
+// at its place and turn on it, holding the player (flag 4); none sent: where it is (`test SourceClass_AViewControl`)
+TEST(SourceClass_AViewControlSeesFromTheAttachmentItIsSentTo, {
+	if ( !limen::vfs::exists( "valve://models/blackin.mdl" ) ) return;
+	limen::graph::ImportContext import;
+	limen::stl::vector<ext::valve::Entity> keyed;
+	const auto add = [&]( const char* keys ) -> int32_t { auto& node = limen::graph::ownModel( import ).nodes.emplace_back(); keyed.emplace_back( ::keysOf( keys ) ); limen::graph::builderOf( import, node ).name( keyed.back().text( "classname" ) ); return (int32_t) import.model->nodes.size() - 1; };
+	add( R"({ "classname": "prop_dynamic", "targetname": "blackout", "model": "models/blackin.mdl" })" );
+	const auto eyes = add( R"({ "classname": "point_viewcontrol", "targetname": "blackout_viewcontroller", "parentname": "blackout", "spawnflags": "28" })" );
+	const auto still = add( R"({ "classname": "point_viewcontrol", "targetname": "plain", "spawnflags": "0" })" );
+	add( R"({ "classname": "logic_auto", "connections": [
+		{ "output": "OnMapSpawn", "target": "blackout_viewcontroller", "input": "Enable", "parameter": "", "delay": 0, "times": -1 },
+		{ "output": "OnMapSpawn", "target": "blackout_viewcontroller", "input": "SetParentAttachment", "parameter": "vehicle_driver_eyes", "delay": 0, "times": -1 } ] })" );
+	ext::valve::gatherInputs( keyed );
+	EXPECT_EQ( keyed[eyes].parentModel, limen::stl::string( "models/blackin.mdl" ) );
+	for ( auto i : { eyes, still } ) ext::valve::describeClass( import, import.model->nodes[i], keyed[i], NULL, false );
+	const auto viewOf = [&]( int32_t i ) { return ::viewOf( limen::graph::builderOf( import, import.model->nodes[i] ).draft() ); };
+	auto seen = viewOf( eyes );
+	EXPECT_TRUE( lists( seen, "ViewpointBehavior" ) );
+	EXPECT_TRUE( seen["viewpoint"]["holds"].as<bool>( false ) );
+	EXPECT_EQ( seen["viewpoint"]["node"].as<limen::stl::string>( "" ), limen::stl::string( "Blackout.view" ) );
+	auto plain = viewOf( still );
+	EXPECT_TRUE( lists( plain, "ViewpointBehavior" ) );
+	EXPECT_FALSE( plain["viewpoint"]["holds"].as<bool>( true ) );
+	EXPECT_TRUE( plain["viewpoint"]["node"].is_null() );
+})
+
+// a scripted_sequence is a cue for the NPC it names: its way there (walk, and turned as it faces), its action played to each of its script events
+// (OnScriptEvent01 fired as it comes), OnBeginSequence and OnEndSequence about it, the next script begun as it ends; the cop given the clips scripts
+// play on it; an aiscripted_schedule walks its NPC along its path (`test SourceClass_AScripted`)
+TEST(SourceClass_AScriptedSequenceIsACueForTheNpcItNames, {
+	if ( !limen::vfs::exists( "valve://models/police.mdl" ) ) return;
+	limen::graph::ImportContext import;
+	limen::stl::vector<ext::valve::Entity> keyed;
+	const auto add = [&]( const char* keys ) -> int32_t { auto& node = limen::graph::ownModel( import ).nodes.emplace_back(); keyed.emplace_back( ::keysOf( keys ) ); limen::graph::builderOf( import, node ).name( keyed.back().text( "classname" ) ); return (int32_t) import.model->nodes.size() - 1; };
+	const auto cop = add( R"({ "classname": "npc_metropolice", "targetname": "cupcop" })" );
+	const auto script = add( R"({ "classname": "scripted_sequence", "targetname": "ss_cop_ItemKnockOff", "m_iszEntity": "cupcop", "m_fMoveTo": "1", "m_iszPlay": "itemhit", "spawnflags": "96", "m_iszNextScript": "zz_next" })" );
+	add( R"({ "classname": "path_corner", "targetname": "zz_a", "target": "zz_b" })" );
+	add( R"({ "classname": "path_corner", "targetname": "zz_b", "target": "zz_a" })" );
+	const auto schedule = add( R"({ "classname": "aiscripted_schedule", "targetname": "zz_walk", "m_iszEntity": "cupcop", "schedule": "4", "goalent": "zz_a" })" );
+	ext::valve::gatherInputs( keyed );
+	EXPECT_TRUE( keyed[cop].scripted == limen::stl::vector<limen::stl::string>{ "itemhit" } );
+	EXPECT_EQ( keyed[script].actorModel, limen::stl::string( "models/police.mdl" ) );
+	for ( auto i : { script, schedule } ) ext::valve::describeClass( import, import.model->nodes[i], keyed[i], NULL, false );
+	auto cue = ::viewOf( limen::graph::builderOf( import, import.model->nodes[script] ).draft() );
+	EXPECT_TRUE( lists( cue, "CueBehavior" ) );
+	EXPECT_EQ( cue["cue"]["who"].as<limen::stl::string>( "" ), limen::stl::string( "cupcop" ) );
+	limen::stl::vector<limen::stl::string> steps;
+	for ( auto& s : cue["cue"]["scene"]["steps"] ) steps.emplace_back( s["kind"].as<limen::stl::string>( "" ) + ( s["what"].as<limen::stl::string>( "" ).empty() ? "" : " " + s["what"].as<limen::stl::string>( "" ) ) );
+	EXPECT_EQ( limen::string::join( steps, "," ), limen::stl::string( "goto !cue,align !cue,cue OnBeginSequence,play itemhit,cue OnScriptEvent01,wait,cue OnEndSequence" ) );
+	EXPECT_NEAR( cue["cue"]["scene"]["priority"].as<float>( 0.0f ), 90.0f, 1.0e-6f );
+	bool next = false;
+	for ( const auto& link : keyed[script].outputs ) next = next || ( link.relation == "OnEndSequence" && link.target == "zz_next" && link.input == "BeginSequence" );
+	EXPECT_TRUE( next );
+	auto walk = ::viewOf( limen::graph::builderOf( import, import.model->nodes[schedule] ).draft() );
+	steps.clear();
+	for ( auto& s : walk["cue"]["scene"]["steps"] ) steps.emplace_back( s["kind"].as<limen::stl::string>( "" ) + " " + s["what"].as<limen::stl::string>( "" ) );
+	EXPECT_EQ( limen::string::join( steps, "," ), limen::stl::string( "goto zz_a,goto zz_b,cue OnScheduleDone" ) );
+})
+
+// an NPC maker with a DestinationGroup makes at its places by its criteria, none while the player sees it with flag 128, its OnSpawnNPC its
+// OnEntitySpawned; an info_npc_spawn_destination is a spawn place (`test SourceClass_AnNpcMaker`)
+TEST(SourceClass_AnNpcMakerMakesAtItsDestinations, {
+	auto maker = entity( R"({ "classname": "npc_template_maker", "TemplateName": "zz_cit", "DestinationGroup": "zz_exit", "CriterionVisibility": 1, "CriterionDistance": 2,
+		"spawnflags": 160, "MaxLiveChildren": 2, "connections": [ { "output": "OnSpawnNPC", "target": "zz_busy", "input": "ForceThisNPCToLeave", "parameter": "", "delay": 0, "times": -1 } ] })" );
+	EXPECT_TRUE( ::describeClass( maker ) );
+	auto& made = maker.description();
+	EXPECT_TRUE( lists( made, "MakerBehavior" ) );
+	EXPECT_EQ( made["maker"]["places"].as<limen::stl::string>( "" ), limen::stl::string( "zz_exit" ) );
+	EXPECT_EQ( made["maker"]["sight"].as<limen::stl::string>( "" ), limen::stl::string( "unseen" ) );
+	EXPECT_EQ( made["maker"]["choose"].as<limen::stl::string>( "" ), limen::stl::string( "any" ) );
+	EXPECT_TRUE( made["maker"]["hidden"].as<bool>( false ) );
+	EXPECT_EQ( made["maker"]["count"].as<uint32_t>( 1u ), 0u ); // (flag 32: no end)
+	EXPECT_TRUE( maker.keys.outputs.size() == 1 && maker.keys.outputs[0].relation == "OnEntitySpawned" );
+	auto place = entity( R"({ "classname": "info_npc_spawn_destination", "targetname": "zz_exit", "ReuseDelay": 3, "RenameNPC": "zz_named" })" );
+	EXPECT_TRUE( ::describeClass( place ) );
+	EXPECT_TRUE( lists( place.description(), "SpawnPlaceBehavior" ) );
+	EXPECT_NEAR( place.description()["spawnPlace"]["reuse"].as<float>( 0.0f ), 3.0f, 1.0e-6f );
+	EXPECT_EQ( place.description()["spawnPlace"]["rename"].as<limen::stl::string>( "" ), limen::stl::string( "zz_named" ) );
+})
+
+// an act busy hint is a busy spot (its actbusy.txt entry's clips: ACT_BUSY_STAND's activity, LeanWall_Left_B's sequence), an ai_goal_actbusy a busy
+// goal for its actor, who is given the clips the map's hints play (`test SourceClass_AnActBusy`)
+TEST(SourceClass_AnActBusyHintIsASpotAndItsGoalSetsItsActorBusy, {
+	if ( !limen::vfs::exists( "valve://scripts/actbusy.txt" ) ) return;
+	limen::graph::ImportContext import;
+	limen::stl::vector<ext::valve::Entity> keyed;
+	const auto add = [&]( const char* keys ) -> int32_t { auto& node = limen::graph::ownModel( import ).nodes.emplace_back(); keyed.emplace_back( ::keysOf( keys ) ); limen::graph::builderOf( import, node ).name( keyed.back().text( "classname" ) ); return (int32_t) import.model->nodes.size() - 1; };
+	const auto cop = add( R"({ "classname": "npc_metropolice", "targetname": "zz_plaza" })" );
+	const auto stand = add( R"({ "classname": "info_node_hint", "hintactivity": "ACT_BUSY_STAND" })" );
+	const auto lean = add( R"({ "classname": "info_node_hint", "hintactivity": "LeanWall_Left_B" })" );
+	const auto plain = add( R"({ "classname": "info_node_hint", "hinttype": "2" })" );
+	const auto out = add( R"({ "classname": "info_node_hint", "hinttype": "903" })" );
+	const auto goal = add( R"({ "classname": "ai_goal_actbusy", "actor": "zz_plaza", "busysearchrange": "512", "StartActive": "1" })" );
+	ext::valve::gatherInputs( keyed );
+	for ( const char* name : { "ACT_BUSY_STAND", "leanwall_left_b_idle", "leanwall_left_b_exit" } ) EXPECT_TRUE( std::find( keyed[cop].scripted.begin(), keyed[cop].scripted.end(), limen::stl::string( name ) ) != keyed[cop].scripted.end() );
+	for ( auto i : { stand, lean, plain, out, goal } ) ext::valve::describeClass( import, import.model->nodes[i], keyed[i], NULL, false );
+	const auto viewOf = [&]( int32_t i ) { return ::viewOf( limen::graph::builderOf( import, import.model->nodes[i] ).draft() ); };
+	auto leaning = viewOf( lean );
+	EXPECT_TRUE( lists( leaning, "BusySpotBehavior" ) );
+	limen::stl::vector<limen::stl::string> steps;
+	for ( auto& s : leaning["busySpot"]["scene"]["steps"] ) steps.emplace_back( s["kind"].as<limen::stl::string>( "" ) + " " + s["what"].as<limen::stl::string>( "" ) );
+	EXPECT_EQ( limen::string::join( steps, "," ), limen::stl::string( "goto !cue,align !cue,loop leanwall_left_b_idle,play leanwall_left_b_exit" ) );
+	auto standing = viewOf( stand );
+	EXPECT_TRUE( lists( standing, "BusySpotBehavior" ) );
+	EXPECT_NEAR( standing["busySpot"]["time"][1].as<float>( 0.0f ), 20.0f, 1.0e-4f ); // (ACT_BUSY_STAND's max_time)
+	EXPECT_FALSE( lists( viewOf( plain ), "BusySpotBehavior" ) );
+	EXPECT_TRUE( viewOf( out )["busySpot"]["exit"].as<bool>( false ) ); // (an exit hint: a way out)
+	auto busy = viewOf( goal );
+	EXPECT_TRUE( lists( busy, "BusyBehavior" ) );
+	EXPECT_EQ( busy["busy"]["who"].as<limen::stl::string>( "" ), limen::stl::string( "zz_plaza" ) );
+	EXPECT_TRUE( busy["busy"]["start"].as<bool>( false ) );
+})

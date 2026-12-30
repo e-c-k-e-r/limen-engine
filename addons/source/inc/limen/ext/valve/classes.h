@@ -23,6 +23,10 @@ namespace ext {
 			limen::stl::vector<limen::io::Link> links;
 			// what the map's outputs send it: each input (lowercase) and its parameter (its importer's, before it is described)
 			limen::stl::vector<std::pair<limen::stl::string, limen::stl::string>> inputs;
+			limen::stl::string parentModel; // the model of what it is under (its parentname's), "" none: where its attachments are
+			limen::stl::vector<limen::stl::string> scripted; // the sequences scripts play on it (scripted_sequences naming it or its class), as they name them
+			limen::stl::vector<limen::stl::string> path; // a schedule's path (aiscripted_schedule's goal and the path_corners after it), in turn
+			limen::stl::string actorModel; // a scripted sequence's: the model of the NPC it names (the first), "" none
 			// the parameters of what is sent it as `input` (any case), each once, in the order sent
 			limen::stl::vector<limen::stl::string> parametersOf( const limen::stl::string& input ) const;
 

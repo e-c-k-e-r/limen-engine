@@ -13,11 +13,13 @@
 #include <limen/ext/valve/addon.h>
 #include <limen/ext/valve/common.h>
 #include <limen/ext/valve/keyvalues.h>
+#include <limen/ext/valve/portal.h>
 #include <limen/ext/zlib/zlib.h>
 
 #include <limen/utils/mesh/grid.h>
 #include <limen/utils/mesh/algorithms.h>
 #include <limen/ext/valve/envmap.h>
+#include <limen/ext/valve/npcs.h>
 #include <limen/ext/valve/nav.h>
 #include <limen/engine/nav/nav.h>
 #include <limen/engine/region/region.h>
@@ -2847,9 +2849,13 @@ namespace impl {
 
 			// parse model: a weapon's or an item's its own (ext::valve::describeItem)
 			if ( entity.text( "model" ).empty() ) if ( const auto world = ext::valve::itemModel( classname ); !world.empty() ) entity.keys["model"] = world;
+			if ( entity.text( "model" ).empty() ) if ( const auto own = ext::valve::portal::modelOf( classname ); !own.empty() ) entity.keys["model"] = own;
 			auto model = entity.text( "model" );
 			if ( classname == "hostage_entity" ) model.clear();
 			if ( !ext::valve::clipsOf( entity ).empty() ) model.clear(); // an animated prop imports its model on its own, see describeEntity
+			// so does an NPC (ext::valve::npcModel): the map's copy of its model was drawn too, unskinned, in its bind pose where it stands (Breen's
+			// A-pose about him in his broadcast room, the A-posed queue citizens that came alive as they were pushed out of it)
+			if ( ext::valve::describesNpc( classname ) ) model.clear();
 			if ( model.length() > 4 && model.ends_with(".mdl") && origin != "" ) impl::attachAmbient( context, builder, impl::triple( origin ) );
 			if ( classname == "worldspawn" ) {
 				node.mesh = context.modelToMesh[0]; // implicitly bind to model 0

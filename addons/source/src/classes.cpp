@@ -9,6 +9,8 @@
 #include <limen/ext/valve/common.h>
 #include <limen/ext/valve/items.h>
 #include <limen/ext/valve/portal.h>
+#include <limen/engine/npc/behavior.h>
+#include <limen/engine/timeline/timeline.h>
 #include <limen/engine/io/io.h>
 #include <limen/utils/io/file.h>
 #include <limen/utils/io/vfs.h>
@@ -63,6 +65,62 @@ void ext::valve::gatherInputs( limen::stl::vector<Entity>& entities ) {
 			const auto start = target.substr( 0, target.size() - 1 );
 			for ( const auto& [ name, indices ] : named ) if ( name.starts_with( start ) ) for ( const auto i : indices ) entities[i].inputs.emplace_back( input, link.parameter );
 		} else if ( const auto found = named.find( target ); found != named.end() ) for ( const auto i : found->second ) entities[i].inputs.emplace_back( input, link.parameter );
+	}
+	limen::stl::unordered_map<limen::stl::string, limen::stl::vector<size_t>> classes;
+	for ( size_t i = 0; i < entities.size(); ++i ) { entities[i].scripted.clear(); entities[i].path.clear(); entities[i].actorModel.clear(); classes[limen::string::lowercase( entities[i].text( "classname" ) )].emplace_back( i ); }
+	for ( auto& entity : entities ) {
+		entity.parentModel.clear();
+		auto parent = limen::string::lowercase( entity.text( "parentname" ) );
+		parent = parent.substr( 0, parent.find( ',' ) ); // (its attachment after a comma)
+		if ( const auto found = named.find( parent ); !parent.empty() && found != named.end() ) entity.parentModel = entities[found->second.front()].text( "model" );
+	}
+	// what act busy hints have NPCs play (their actbusy.txt entries' sequences)
+	limen::stl::vector<limen::stl::string> busy;
+	for ( const auto& entity : entities ) if ( limen::string::lowercase( entity.text( "classname" ) ) == "info_node_hint" ) if ( const auto* a = ext::valve::actBusyOf( entity.text( "hintactivity" ) ) )
+		for ( const auto* name : { &a->entry, &a->busy, &a->exit } ) if ( !name->empty() && std::find( busy.begin(), busy.end(), *name ) == busy.end() ) busy.emplace_back( *name );
+	for ( auto& entity : entities ) {
+		const auto classname = limen::string::lowercase( entity.text( "classname" ) );
+		// what an act busy goal's NPCs may play (by name, else by class)
+		if ( ( classname == "ai_goal_actbusy" || classname == "ai_goal_actbusy_queue" ) && !busy.empty() ) {
+			const auto who = limen::string::lowercase( entity.text( "actor" ) );
+			limen::stl::vector<size_t> to;
+			if ( who.ends_with( '*' ) ) { for ( const auto& [ name, indices ] : named ) if ( name.starts_with( who.substr( 0, who.size() - 1 ) ) ) to.insert( to.end(), indices.begin(), indices.end() ); } // (a name's start)
+			else if ( named.count( who ) ) to = named.at( who );
+			else if ( classes.count( who ) ) to = classes.at( who );
+			for ( const auto i : to ) for ( const auto& name : busy ) if ( std::find( entities[i].scripted.begin(), entities[i].scripted.end(), name ) == entities[i].scripted.end() ) entities[i].scripted.emplace_back( name );
+		}
+		// what a choreographed scene's actors play (its parts' clips: sequences, gestures) on the NPCs they are (by name, a !targetN its keys', else
+		// by class)
+		if ( classname == "logic_choreographed_scene" && !entity.text( "SceneFile" ).empty() ) {
+			limen::timeline::Timeline timeline;
+			if ( limen::timeline::load( entity.text( "SceneFile" ), timeline ) ) for ( const auto& event : timeline.events ) {
+				if ( event.kind != limen::timeline::Event::PLAY || event.actor.empty() ) continue;
+				auto who = limen::string::lowercase( event.actor );
+				if ( who.starts_with( "!target" ) ) who = limen::string::lowercase( entity.text( "target" + who.substr( 7 ) ) );
+				const auto* to = named.count( who ) ? &named.at( who ) : classes.count( who ) ? &classes.at( who ) : nullptr;
+				if ( to ) for ( const auto i : *to ) if ( std::find( entities[i].scripted.begin(), entities[i].scripted.end(), event.what ) == entities[i].scripted.end() ) entities[i].scripted.emplace_back( event.what );
+			}
+		}
+		// what a scripted sequence plays on the NPCs it names (by name, else by class)
+		if ( classname == "scripted_sequence" ) {
+			const auto who = limen::string::lowercase( entity.text( "m_iszEntity" ) );
+			const auto* to = named.count( who ) ? &named.at( who ) : classes.count( who ) ? &classes.at( who ) : nullptr;
+			entity.actorModel = to && !to->empty() ? ext::valve::modelOfNpc( entities[to->front()] ) : limen::stl::string();
+			if ( to ) for ( const auto i : *to ) for ( const char* key : { "m_iszIdle", "m_iszPlay", "m_iszPostIdle", "m_iszEntry", "m_iszCustomMove" } ) {
+				const auto name = entity.text( key );
+				if ( !name.empty() && std::find( entities[i].scripted.begin(), entities[i].scripted.end(), name ) == entities[i].scripted.end() ) entities[i].scripted.emplace_back( name );
+			}
+		}
+		// a schedule's path: its goal, then each path_corner's target in turn until one comes again
+		if ( classname == "aiscripted_schedule" ) {
+			auto at = limen::string::lowercase( entity.text( "goalent" ) );
+			while ( !at.empty() && named.count( at ) && entity.path.size() < 64 && std::find( entity.path.begin(), entity.path.end(), at ) == entity.path.end() ) {
+				entity.path.emplace_back( at );
+				const auto& next = entities[named.at( at ).front()];
+				if ( limen::string::lowercase( next.text( "classname" ) ) != "path_corner" ) break;
+				at = limen::string::lowercase( next.text( "target" ) );
+			}
+		}
 	}
 }
 limen::stl::vector<limen::stl::string> ext::valve::clipsOf( const Entity& keys ) {
@@ -266,7 +324,7 @@ bool ext::valve::describesClass( const limen::stl::string& classname ) {
 		|| classname == "env_shake" || classname == "env_fade" || classname == "env_hudhint" || classname == "logic_autosave"
 		|| classname == "phys_ballsocket" || classname == "phys_constraint" || classname == "phys_hinge" || classname == "phys_slideconstraint" || classname == "phys_lengthconstraint"
 		|| classname == "phys_spring" || classname == "phys_ragdollconstraint" || classname == "phys_motor" || classname == "point_template" || classname == "env_entity_maker" || classname == "npc_template_maker"
-		|| classname == "logic_collision_pair" || classname == "env_microphone"
+		|| classname == "logic_collision_pair" || classname == "env_microphone" || classname == "env_global" || classname == "info_node_hint" || classname == "info_npc_spawn_destination" || classname == "ai_goal_actbusy" || classname == "ai_goal_actbusy_queue" || classname == "ai_goal_follow" || classname == "point_viewcontrol" || classname == "scripted_sequence" || classname == "aiscripted_schedule"
 		|| classname == "env_texturetoggle" || classname == "material_modify_control" || classname == "env_soundscape" || classname == "env_soundscape_triggerable"
 		|| classname == "keyframe_rope" || classname == "move_rope"
 		|| ext::valve::portal::describesClass( classname ) || ext::valve::describesNpc( classname );
@@ -372,6 +430,8 @@ bool ext::valve::describeClass( limen::graph::ImportContext& import, const pod::
 		b.behavior( "BreakableBehavior" );
 		ext::valve::sounding( b );
 		if ( !prop ) ::standing( b, keys, node, bounds, "static" );
+		// (glass, 0, and unbreakable glass, 7: CONTENTS_WINDOW, not in MASK_BLOCKLOS)
+		if ( const double material = keys.number( "material", 0.0 ); !prop && ( material == 0.0 || material == 7.0 ) ) b.set( "physics.see through", true );
 		return true;
 	}
 
@@ -565,6 +625,126 @@ bool ext::valve::describeClass( limen::graph::ImportContext& import, const pod::
 		b.set( "fade.stays", ( flags & 8 ) != 0 );
 		b.behavior( "FadeBehavior" );
 	}
+	// the player's view taken (point_viewcontrol): it sees from it while it is enabled, held where it is (flag 4); fixed to the attachment of what it
+	// is under the map sends it to (SetParentAttachment: a waking body's eyes, vehicle_driver_eyes), else where it is
+	else if ( classname == "point_viewcontrol" ) {
+		b.behavior( "ViewpointBehavior" );
+		b.set( "viewpoint.holds", ( flags & 4 ) != 0 );
+		limen::stl::vector<ext::valve::Attachment> attachments;
+		const auto sent = keys.parametersOf( "SetParentAttachment" );
+		if ( !sent.empty() && !keys.parentModel.empty() && ext::valve::mdlAttachments( "valve://" + keys.parentModel, attachments ) ) {
+			for ( const auto& a : attachments ) if ( limen::string::lowercase( a.name ) == limen::string::lowercase( limen::string::trim( sent.front() ) ) && !a.bone.empty() ) {
+				b.set( "viewpoint.node", a.bone ).set( "viewpoint.offset", a.position ).set( "viewpoint.turn", a.turn );
+				break;
+			}
+		}
+	}
+	// a scripted sequence (ai_scriptedsequence.cpp): a cue for the NPC it names (m_iszEntity, within m_flRadius) that goes there (m_fMoveTo 1 walks,
+	// 2 runs, 3 a custom move: walks, 4 teleports, 5 turns to face as it faces), plays its action (m_iszPlay, looped where it says) between
+	// OnBeginSequence and OnEndSequence and its post idle after (m_iszPostIdle, looped by flag 256, else once), while it waits loops its idle
+	// (m_iszIdle: from its start, Source grabbing the NPC as it spawns, unless flag 16 begins it then); flag 4 again, 64 its NPC heeds nothing
+	// else (a bid over a fight's); the next one begun as it ends (m_iszNextScript)
+	else if ( classname == "scripted_sequence" ) {
+		using Step = limen::PerformBehavior::Step;
+		const auto step = []( const char* kind, const limen::stl::string& what = "", float number = 0.0f ) { Step s; s.kind = kind; s.what = what; s.number = number; return s; };
+		limen::stl::vector<Step> way;
+		const int32_t move = (int32_t) keys.number( "m_fMoveTo", 0.0 );
+		if ( move == 1 || move == 2 || move == 3 ) { way.emplace_back( step( "goto", "!cue", move == 2 ? 1.0f : 0.0f ) ); way.emplace_back( step( "align", "!cue" ) ); }
+		else if ( move == 4 ) way.emplace_back( step( "teleport", "!cue" ) );
+		else if ( move == 5 ) way.emplace_back( step( "align", "!cue" ) );
+		const auto idle = keys.text( "m_iszIdle" ), action = keys.text( "m_iszPlay" ), after = keys.text( "m_iszPostIdle" );
+		limen::PerformBehavior::Scene scene;
+		scene.name = keys.text( "targetname", "scripted_sequence" );
+		scene.priority = ( flags & 64 ) ? 90.0f : 45.0f;
+		scene.steps = way;
+		scene.steps.emplace_back( step( "cue", "OnBeginSequence" ) );
+		// its action played up to each of its script events (SCRIPT_EVENT_FIREEVENT: OnScriptEventXX), each fired as it comes, then the rest
+		limen::stl::vector<ext::valve::Sequence> sequences;
+		const ext::valve::Sequence* played = nullptr;
+		if ( !action.empty() && !keys.actorModel.empty() && ext::valve::mdlSequences( "valve://" + keys.actorModel, sequences ) )
+			for ( const auto& s : sequences ) if ( limen::string::lowercase( s.name ) == limen::string::lowercase( action ) ) played = &s;
+		if ( !action.empty() && keys.number( "m_bLoopActionSequence", 0.0 ) != 0.0 ) scene.steps.emplace_back( step( "loop", action ) );
+		else if ( !action.empty() && played && !played->fired.empty() ) {
+			auto fired = played->fired;
+			std::sort( fired.begin(), fired.end(), []( const auto& a, const auto& b ) { return a.seconds < b.seconds; } );
+			float at = 0.0f;
+			for ( size_t i = 0; i < fired.size(); ++i ) {
+				const float until = std::max( fired[i].seconds, at + 0.001f );
+				scene.steps.emplace_back( i == 0 ? step( "play", action, until ) : step( "wait", "", until - at ) );
+				scene.steps.emplace_back( step( "cue", FMT_FORMAT( "OnScriptEvent{:02}", fired[i].number ) ) );
+				at = until;
+			}
+			if ( played->seconds > at ) scene.steps.emplace_back( step( "wait", "", played->seconds - at ) );
+		} else if ( !action.empty() ) scene.steps.emplace_back( step( "play", action ) );
+		scene.steps.emplace_back( step( "cue", "OnEndSequence" ) );
+		if ( !after.empty() ) scene.steps.emplace_back( step( ( flags & 256 ) ? "loop" : "play", after ) );
+		limen::PerformBehavior::Scene waiting = scene;
+		waiting.steps = way;
+		if ( !idle.empty() ) waiting.steps.emplace_back( step( "loop", idle ) );
+		b.behavior( "CueBehavior" );
+		b.set( "cue.who", keys.text( "m_iszEntity" ) ).set( "cue.within", (float) keys.number( "m_flRadius", 0.0 ) * units );
+		b.set( "cue.scene", scene ).set( "cue.waiting", waiting );
+		b.set( "cue.again", ( flags & 4 ) != 0 ).set( "cue.start", ( flags & 16 ) != 0 ).set( "cue.waits", !idle.empty() && !( flags & 16 ) );
+		if ( const auto next = keys.text( "m_iszNextScript" ); !next.empty() ) { limen::io::Link link; link.relation = "OnEndSequence"; link.target = next; link.input = "BeginSequence"; keys.outputs.emplace_back( link ); }
+	}
+	// an act busy hint (info_node_hint naming one of actbusy.txt's): a spot an NPC keeps busy at, going there, turning as it faces, playing its way in
+	// once and its busy over and over
+	else if ( const auto* busy = classname == "info_node_hint" ? ext::valve::actBusyOf( keys.text( "hintactivity" ) ) : nullptr ) {
+		using Step = limen::PerformBehavior::Step;
+		const auto step = []( const char* kind, const limen::stl::string& what = "", float number = 0.0f ) { Step s; s.kind = kind; s.what = what; s.number = number; return s; };
+		limen::PerformBehavior::Scene scene;
+		scene.name = keys.text( "hintactivity" );
+		scene.priority = 40.0f; // (a fight's over it: Source's act busy breaks out when threatened)
+		scene.steps = { step( "goto", "!cue" ), step( "align", "!cue" ) };
+		if ( !busy->entry.empty() ) scene.steps.emplace_back( step( "play", busy->entry ) );
+		scene.steps.emplace_back( step( "loop", busy->busy ) );
+		if ( !busy->exit.empty() ) scene.steps.emplace_back( step( "play", busy->exit ) ); // (its way out, as its time is up)
+		b.behavior( "BusySpotBehavior" );
+		b.set( "busySpot.scene", scene ).set( "busySpot.time", pod::Vector2f{ busy->least, busy->most } );
+	}
+	// a way out (an exit hint, HINT_NPC_EXIT_POINT 903): where an act busy goal sends one off to leave the world
+	else if ( classname == "info_node_hint" && keys.number( "hinttype", 0.0 ) == 903.0 ) {
+		b.behavior( "BusySpotBehavior" );
+		b.set( "busySpot.exit", true );
+	}
+	// an act busy goal (ai_goal_actbusy): the NPCs it names (actor) set busy at the act busy hints near them (busysearchrange) as it is activated
+	else if ( classname == "ai_goal_actbusy" || classname == "ai_goal_actbusy_queue" ) {
+		b.behavior( "BusyBehavior" );
+		b.set( "busy.who", keys.text( "actor" ) ).set( "busy.within", (float) keys.number( "busysearchrange", 2048.0 ) * units );
+		b.set( "busy.start", keys.number( "StartActive", 0.0 ) != 0.0 );
+		// a queue (ai_goal_actbusy_queue): its nodes (node01..node20) front first, its exit (node_exit), moved up by itself between its min and max
+		// move times
+		if ( classname == "ai_goal_actbusy_queue" ) {
+			limen::stl::vector<limen::stl::string> queue;
+			for ( int i = 1; i <= 20; ++i ) if ( const auto node = keys.text( FMT_FORMAT( "node{:02}", i ) ); !node.empty() ) queue.emplace_back( node );
+			b.set( "busy.queue", queue ).set( "busy.exit", keys.text( "node_exit" ) );
+			if ( const float most = (float) keys.number( "max_move_time", 0.0 ); most > 0.0f ) b.set( "busy.every", pod::Vector2f{ (float) keys.number( "min_move_time", 0.0 ), most } );
+		}
+	}
+	// a follow goal (ai_goal_follow): the NPCs it names (actor) follow its goal (none: the player) as it is activated
+	else if ( classname == "ai_goal_follow" ) {
+		b.behavior( "FollowGoalBehavior" );
+		b.set( "followGoal.who", keys.text( "actor" ) ).set( "followGoal.leader", keys.text( "goal" ) ).set( "followGoal.start", keys.number( "StartActive", 0.0 ) != 0.0 );
+	}
+	// an AI scripted schedule (ai_scriptedschedule.cpp): a cue for the NPC it names that, as StartSchedule tells it, walks (schedule 1) or runs (2)
+	// to its goal, takes it as its enemy (3) and runs to it (6), or walks (4) or runs (5) along its path (its goal's path_corners); as hard to
+	// interrupt as it says (interruptability 0 anything, 1 hurt or dying, 2 dying alone: a bid over a fight's)
+	else if ( classname == "aiscripted_schedule" ) {
+		using Step = limen::PerformBehavior::Step;
+		const auto step = []( const char* kind, const limen::stl::string& what = "", float number = 0.0f ) { Step s; s.kind = kind; s.what = what; s.number = number; return s; };
+		const int32_t schedule = (int32_t) keys.number( "schedule", 1.0 );
+		const auto goal = keys.text( "goalent" );
+		limen::PerformBehavior::Scene scene;
+		scene.name = keys.text( "targetname", "aiscripted_schedule" );
+		scene.priority = keys.number( "interruptability", 0.0 ) > 0.0 ? 90.0f : 45.0f;
+		if ( schedule == 3 || schedule == 6 ) scene.steps.emplace_back( step( "enemy", goal ) );
+		if ( schedule == 1 || schedule == 2 || schedule == 6 ) scene.steps.emplace_back( step( "goto", goal, schedule == 1 ? 0.0f : 1.0f ) );
+		if ( schedule == 4 || schedule == 5 ) for ( const auto& corner : keys.path ) scene.steps.emplace_back( step( "goto", corner, schedule == 5 ? 1.0f : 0.0f ) );
+		scene.steps.emplace_back( step( "cue", "OnScheduleDone" ) );
+		b.behavior( "CueBehavior" );
+		b.set( "cue.who", keys.text( "m_iszEntity" ) ).set( "cue.within", (float) keys.number( "m_flRadius", 0.0 ) * units );
+		b.set( "cue.scene", scene ).set( "cue.again", true );
+	}
 	else if ( classname == "env_hudhint" ) {
 		const auto message = keys.text( "message" );
 		const auto localized = message.empty() ? limen::stl::string() : ext::valve::localized( "#" + message );
@@ -575,6 +755,10 @@ bool ext::valve::describeClass( limen::graph::ImportContext& import, const pod::
 	// a choreographed scene: its SceneFile's lines and triggers as a timeline (ext::valve::scene), played by Start
 	else if ( classname == "logic_choreographed_scene" ) {
 		b.set( "timeline.file", keys.text( "SceneFile" ) );
+		limen::stl::vector<limen::stl::string> targets;
+		for ( int i = 1; i <= 8; ++i ) targets.emplace_back( keys.text( FMT_FORMAT( "target{}", i ) ) );
+		while ( !targets.empty() && targets.back().empty() ) targets.pop_back();
+		if ( !targets.empty() ) b.set( "timeline.targets", targets );
 		b.behavior( "TimelineBehavior" );
 	}
 	// relays its input: flag 1 once, as source removes it; flag 2 refires at once, else after its last output
@@ -612,6 +796,12 @@ bool ext::valve::describeClass( limen::graph::ImportContext& import, const pod::
 		b.set( "case.cases", cases );
 		b.behavior( "CaseBehavior" );
 	}
+	// a global state (env_global): a quest bit of its name, turned on and off, set to its initial state as the map starts (flag 1; its "dead", 2, off)
+	else if ( classname == "env_global" ) {
+		b.set( "quest.name", keys.text( "globalstate" ) ).set( "quest.value", (int32_t) 1 );
+		if ( flags & 1 ) b.set( "quest.initial", keys.number( "initialstate", 0.0 ) == 1.0 ? (int32_t) 1 : (int32_t) 0 );
+		b.behavior( "QuestBitBehavior" );
+	}
 	// fires at map start; flag 1 removes it once fired
 	else if ( classname == "logic_auto" ) {
 		b.set( "auto.remove", ( flags & 1 ) != 0 );
@@ -636,6 +826,8 @@ bool ext::valve::describeClass( limen::graph::ImportContext& import, const pod::
 	// makes NPCs of its template NPC (monstermaker.cpp's CTemplateNPCMaker): `TemplateName` (an NPC flagged 2048, taken out as the map starts),
 	// MaxNPCCount in all (flag 32 no end), MaxLiveChildren alive at once, one at once and each SpawnFrequency seconds while on (-1: as soon as
 	// its live ones allow), StartDisabled
+	// its places (DestinationGroup: info_npc_spawn_destinations) by its criteria (CriterionVisibility 0 seen, 1 unseen, 2 any; CriterionDistance 0
+	// nearest, 1 farthest, 2 any); none while the player sees it (flag 128); OnSpawnNPC as the maker's OnEntitySpawned
 	else if ( classname == "npc_template_maker" ) {
 		b.set( "template.originals", limen::stl::vector<limen::stl::string>{ keys.text( "TemplateName" ) } );
 		b.behavior( "TemplateBehavior" ).behavior( "MakerBehavior" );
@@ -643,6 +835,17 @@ bool ext::valve::describeClass( limen::graph::ImportContext& import, const pod::
 		b.set( "maker.alive", (uint32_t) std::max( 0.0, keys.number( "MaxLiveChildren", 5.0 ) ) );
 		b.set( "maker.every", (float) std::max( 0.0, keys.number( "SpawnFrequency", 5.0 ) ) ); // (-1: one as soon as its live ones allow: the FGD's "when the last dies")
 		b.set( "maker.on", keys.number( "StartDisabled", 0.0 ) == 0.0 );
+		static const char* const SIGHT[] = { "seen", "unseen", "any" }, *const CHOOSE[] = { "nearest", "farthest", "any" };
+		b.set( "maker.places", keys.text( "DestinationGroup" ) ).set( "maker.hidden", ( flags & 128 ) != 0 );
+		b.set( "maker.sight", limen::stl::string( SIGHT[std::clamp( (int) keys.number( "CriterionVisibility", 2.0 ), 0, 2 )] ) );
+		b.set( "maker.choose", limen::stl::string( CHOOSE[std::clamp( (int) keys.number( "CriterionDistance", 2.0 ), 0, 2 )] ) );
+		for ( auto& link : keys.outputs ) if ( limen::string::lowercase( link.relation ) == "onspawnnpc" ) link.relation = "OnEntitySpawned";
+	}
+	// a place an NPC maker makes at (monstermaker.cpp's CNPCSpawnDestination): ReuseDelay, RenameNPC, OnSpawnNPC as its OnEntitySpawned
+	else if ( classname == "info_npc_spawn_destination" ) {
+		b.behavior( "SpawnPlaceBehavior" );
+		b.set( "spawnPlace.reuse", (float) keys.number( "ReuseDelay", 1.0 ) ).set( "spawnPlace.rename", keys.text( "RenameNPC" ) );
+		for ( auto& link : keys.outputs ) if ( limen::string::lowercase( link.relation ) == "onspawnnpc" ) link.relation = "OnEntitySpawned";
 	}
 	else if ( classname == "point_template" ) {
 		limen::stl::vector<limen::stl::string> originals;
@@ -1122,6 +1325,7 @@ void ext::valve::describeEntity( limen::graph::ImportContext& import, int32_t in
 		b.set( "physics.type", "mesh" );
 		b.set( "physics.category", volume ? "trigger" : keys.clip ? "clip" : "static" );
 		if ( keys.clip && !volume ) b.set( "physics.mask", "clip" );
+		if ( classname == "func_breakable_surf" ) b.set( "physics.see through", true ); // (a pane of glass: NPCs see through it)
 		keys.bodied = true;
 	}
 

@@ -12,7 +12,9 @@ namespace {
 	struct Ladder { uint32_t id = 0; pod::Vector3f top, bottom; uint32_t topForward = 0, topLeft = 0, topRight = 0, topBehind = 0, bottomArea = 0; };
 
 	// hl2 node graph, `maps/graphs/<map>.ain` version 37: per node origin, yaw, 10 hull offset heights, a kind byte plus 4, and links with each hull's move
-	// only ground nodes are kept, each a small area at its height, with the links between them, so the funnel keeps paths off corners
+	// only ground nodes are kept, each a small area at its height, with the links between them a human walks or jumps (its hull the first,
+	// HULL_HUMAN: Source's walkers, citizens, the Combine, zombies; a link only a headcrab's takes goes under a rail), so the funnel keeps paths
+	// off corners
 	bool loadAin( limen::stl::reader& in, limen::nav::Mesh& mesh, limen::stl::string& error, float scale ) {
 		auto fail = [&]( const char* why ) { error = why; return false; };
 		const uint32_t version = in.u32();
@@ -40,7 +42,8 @@ namespace {
 		if ( !in.ok() || links > 1000000 ) return fail( "the count of links is not one" );
 		for ( uint32_t i = 0; i < links && in.ok(); ++i ) {
 			const uint16_t from = in.u16(), to = in.u16();
-			uint8_t moves = 0; for ( int hull = 0; hull < 10; ++hull ) moves |= in.u8();
+			constexpr uint8_t WALKS = 0x01 | 0x02; // (bits_CAP_MOVE_GROUND, bits_CAP_MOVE_JUMP)
+			uint8_t moves = 0; for ( int hull = 0; hull < 10; ++hull ) { const uint8_t move = in.u8(); if ( hull == 0 ) moves = move & WALKS; }
 			if ( !in.ok() ) break;
 			if ( !moves || from >= count || to >= count || from == to || areas[from] < 0 || areas[to] < 0 ) continue;
 			mesh.link( (uint32_t) areas[from], (uint32_t) areas[to], true );

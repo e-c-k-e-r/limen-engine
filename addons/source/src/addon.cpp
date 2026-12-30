@@ -2,6 +2,7 @@
 #include <limen/ext/valve/addon.h>
 #include <limen/ext/valve/vpk.h>
 #include <limen/ext/valve/items.h>
+#include <limen/ext/valve/sentences.h>
 #include <limen/ext/ext.h>
 #include <limen/engine/ext.h>
 #include <limen/ext/json/json.h>
@@ -94,6 +95,7 @@ void ext::valve::mountAll() {
 		if ( !uri.empty() ) ::mounts.emplace_back( Mounted{ ext::valve::mountVpk( uri ), ::gameOf( uri ) } );
 	}
 	::mounts.emplace_back( Mounted{ ext::valve::mountItems() } ); // valve-item://<class>.json: Source's items as descriptions
+	::mounts.emplace_back( Mounted{ ext::valve::mountSentences() } ); // valve-sentence://<name>[@<speaker>].wav: Half-Life 2's sentences as waves
 }
 void ext::valve::unmountAll() {
 	for ( const auto& mounted : ::mounts ) limen::vfs::unmount( mounted.mount );

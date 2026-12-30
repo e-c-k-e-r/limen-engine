@@ -39,13 +39,14 @@ namespace {
 		}
 		void ramp() { const uint8_t n = get<uint8_t>(); for ( int i = 0; i < n; ++i ) { get<float>(); get<uint8_t>(); } }
 	};
-	enum Type : int8_t { SPEAK = 5, GESTURE = 6, FIRETRIGGER = 9, LOOP = 12 };
+	enum Type : int8_t { LOOKAT = 3, MOVETO = 4, SPEAK = 5, GESTURE = 6, SEQUENCE = 7, FACE = 8, FIRETRIGGER = 9, LOOP = 12 };
 	void event( Reader& r, const limen::stl::string& actor, limen::timeline::Timeline& out ) {
 		const int8_t type = r.get<int8_t>();
 		r.string(); // (its name)
 		const float start = r.get<float>(), end = r.get<float>();
 		const auto parameters = r.string();
-		r.string(); r.string();
+		const auto parameters2 = r.string(); // (a move's style: Walk, Run)
+		r.string();
 		r.ramp();
 		r.get<uint8_t>(); r.get<float>(); // (its flags, its distance to its target)
 		for ( int n = r.get<uint8_t>(), i = 0; i < n; ++i ) { r.string(); r.get<uint8_t>(); } // (relative tags)
@@ -71,6 +72,15 @@ namespace {
 			said.what = "script:" + parameters;
 			said.caption = ext::valve::caption( token.empty() ? parameters : token );
 			out.events.emplace_back( std::move( said ) );
+		} else if ( ( type == SEQUENCE || type == GESTURE || type == MOVETO || type == FACE || type == LOOKAT ) && !parameters.empty() && !actor.empty() ) {
+			// an actor's part: a sequence played once, a gesture laid over what it plays, a move to a target (walking or running), a turn to face
+			// one, a look at one
+			limen::timeline::Event part;
+			part.kind = type == MOVETO ? limen::timeline::Event::MOVE : type == FACE ? limen::timeline::Event::FACE : type == LOOKAT ? limen::timeline::Event::LOOK : limen::timeline::Event::PLAY;
+			part.start = start; part.end = end; part.actor = actor;
+			part.what = limen::string::trim( parameters );
+			part.number = ( type == MOVETO && limen::string::lowercase( parameters2 ).find( "run" ) != limen::stl::string::npos ) || type == GESTURE ? 1.0f : 0.0f;
+			out.events.emplace_back( std::move( part ) );
 		} else if ( type == FIRETRIGGER ) {
 			limen::timeline::Event fired;
 			fired.kind = limen::timeline::Event::FIRE;

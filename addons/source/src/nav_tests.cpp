@@ -87,13 +87,15 @@ namespace {
 			file.put<uint8_t>( type ); file.put<uint32_t>( 0 );
 		};
 		node( 0, 2 ); node( 200, 2 ); node( 400, 2 ); node( 600, 3 );
-		file.put<uint32_t>( 4 );
-		auto link = [&]( uint16_t a, uint16_t b, uint8_t move ) { file.put<uint16_t>( a ); file.put<uint16_t>( b ); for ( int i = 0; i < 10; ++i ) file.put<uint8_t>( i == 0 ? move : 0 ); };
+		file.put<uint32_t>( 5 );
+		auto link = [&]( uint16_t a, uint16_t b, uint8_t move, int hull = 0 ) { file.put<uint16_t>( a ); file.put<uint16_t>( b ); for ( int i = 0; i < 10; ++i ) file.put<uint8_t>( i == hull ? move : 0 ); };
 		link( 0, 1, 1 ); link( 1, 2, 1 ); link( 2, 3, 1 ); link( 0, 2, 0 );
+		link( 0, 2, 1, 3 ); // (a headcrab's, HULL_TINY: under a rail)
 		return file.bytes;
 	}
 }
 
+// a node graph: an area per ground node, linked where a human walks between them (not where no hull moves, nor where only a headcrab does)
 TEST(ValveNav_ANodeGraphBecomesAnAreaPerGroundNodeWithItsLinks, {
 	const auto bytes = graph();
 	limen::nav::Mesh mesh; limen::stl::string error;

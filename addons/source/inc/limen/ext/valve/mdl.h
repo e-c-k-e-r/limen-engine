@@ -21,12 +21,15 @@ namespace ext {
 			limen::stl::string name, activity;
 			float seconds = 0;
 			limen::stl::vector<Sound> sounds;
+			// its events that fire its script's OnScriptEventXX (SCRIPT_EVENT_FIREEVENT, 1003: XX its options), seconds into it
+			struct Fired { float seconds = 0; int32_t number = 0; };
+			limen::stl::vector<Fired> fired;
 		};
 		// a model's own sequences, in order; false: none read
 		bool mdlSequences( const limen::stl::string& filename, limen::stl::vector<Sequence>& out );
 		// a place on a model (its $attachment: a view model's muzzle), on a bone: where from it, in the engine's axes and metres; and where in the model
 		// at rest (its bones as they were made), and the way its +x goes there (Source's forward: a muzzle's shots)
-		struct Attachment { limen::stl::string name, bone; pod::Vector3f position = {}, place = {}, way = {}; };
+		struct Attachment { limen::stl::string name, bone; pod::Vector3f position = {}, place = {}, way = {}; pod::Quaternion<> turn = { 0, 0, 0, 1 }; }; // turn: on its bone, as position is
 		// a model's own attachments, in order; false: none read
 		bool mdlAttachments( const limen::stl::string& filename, limen::stl::vector<Attachment>& out );
 		// the bones its keyvalues' bone_followers name, whose solids its animation moves (a prop_dynamic's moving parts), in order; none: empty

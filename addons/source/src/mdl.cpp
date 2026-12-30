@@ -983,6 +983,7 @@ namespace impl {
 		limen::stl::vector<float> weights; // how much of it each bone of the model takes (its sequence's weight list); none: wholly
 		pod::clip::Grid grid; // its blends over pose parameters, each a clip of its own, in place of its frames
 		limen::stl::vector<pod::clip::Layer> layers; // what plays along with it (its autolayers)
+		limen::stl::vector<pod::Vector4f> motion; // where it moves what plays it, by frame (its linear movement): pod::Animation::motion
 	};
 
 	struct AnimBone {
@@ -1260,6 +1261,33 @@ namespace impl {
 				animation.additive = ( descFlags & 0x0004 ) != 0;
 				animation.frames = frames;
 				rulesOf( animdesc, animation );
+				// its movement (mstudiomovement_t, 44 bytes: its last frame, flags, its speeds, its yaw at its end, its way, where it is at its end
+				// from the start): where it has gone by each frame, in a line from piece to piece (the root's move studiomdl took out of its bones, LX
+				// LY: what moves an NPC that plays it); none that moves it, none
+				if ( const int32_t pieces = animAt<int32_t>( file.mdl, desc + 20 ), piecesAt = animAt<int32_t>( file.mdl, desc + 24 ); pieces > 0 && pieces < 64 && frames > 1 && piecesAt > 0 ) {
+					animation.motion.assign( frames, pod::Vector4f{} );
+					int32_t from = 0;
+					pod::Vector3f was = {};
+					float wasYaw = 0.0f;
+					bool moves = false;
+					for ( int32_t p = 0; p < pieces; ++p ) {
+						const int64_t at = desc + piecesAt + (int64_t) p * 44;
+						if ( at + 44 > (int64_t) file.mdl.size() ) break;
+						const int32_t to = std::clamp( animAt<int32_t>( file.mdl, at ), from, frames - 1 );
+						const float yaw = animAt<float>( file.mdl, at + 16 );
+						const pod::Vector3f there = { animAt<float>( file.mdl, at + 32 ), animAt<float>( file.mdl, at + 36 ), animAt<float>( file.mdl, at + 40 ) };
+						for ( int32_t f = from; f <= to; ++f ) {
+							const float t = to > from ? (float) ( f - from ) / (float) ( to - from ) : 1.0f;
+							const auto moved = impl::convertPos( was + ( there - was ) * t, scale );
+							// (Source's yaw turns the other way in engine axes, as an entity's angles do)
+							animation.motion[f] = pod::Vector4f{ moved.x, moved.y, moved.z, -( wasYaw + ( yaw - wasYaw ) * t ) * 0.0174532925f };
+						}
+						moves = moves || limen::vector::norm( there ) > 1.0e-3f || std::fabs( yaw ) > 1.0e-3f;
+						from = to; was = there; wasYaw = yaw;
+					}
+					for ( int32_t f = from + 1; f < frames; ++f ) animation.motion[f] = animation.motion[from];
+					if ( !moves ) animation.motion.clear();
+				}
 				limen::stl::vector<int32_t> track( file.bones.size(), -1 );
 				for ( size_t b = 0; b < file.bones.size(); ++b ) {
 					if ( file.mainBone[b] < 0 ) continue;
@@ -1410,9 +1438,10 @@ bool ext::valve::mdlSequences( const limen::stl::string& filename, limen::stl::v
 				const int32_t event = animAt<int32_t>( mdl, at + 4 ), type = animAt<int32_t>( mdl, at + 8 );
 				const auto named = ( type & ( 1 << 10 ) ) ? impl::animString( mdl, at + animAt<int32_t>( mdl, at + 76 ) ) : limen::stl::string();
 				const bool stops = named == "AE_CL_STOPSOUND";
-				if ( event != 5004 && named != "AE_CL_PLAYSOUND" && !stops ) continue;
 				limen::stl::string options;
 				for ( int64_t k = at + 12; k < at + 76 && k < (int64_t) mdl.size() && mdl[k]; ++k ) options += (char) mdl[k];
+				if ( event == 1003 || named == "SCRIPT_EVENT_FIREEVENT" ) { sequence.fired.emplace_back( Sequence::Fired{ animAt<float>( mdl, at ) * sequence.seconds, (int32_t) std::atoi( options.c_str() ) } ); continue; }
+				if ( event != 5004 && named != "AE_CL_PLAYSOUND" && !stops ) continue;
 				if ( !options.empty() ) sequence.sounds.emplace_back( Sequence::Sound{ animAt<float>( mdl, at ) * sequence.seconds, limen::string::trim( options ), stops } );
 			}
 			if ( !sequence.name.empty() && named.insert( limen::string::lowercase( sequence.name ) ).second ) out.emplace_back( std::move( sequence ) );
@@ -1471,6 +1500,17 @@ bool ext::valve::mdlAttachments( const limen::stl::string& filename, limen::stl:
 			way = turned( forward );
 		}
 		attachment.position = impl::convertPos( position );
+		// (its turn on its bone: the matrix's, as the bones' quaternions come over)
+		{
+			const float m00 = local[0], m01 = local[1], m02 = local[2], m10 = local[4], m11 = local[5], m12 = local[6], m20 = local[8], m21 = local[9], m22 = local[10];
+			pod::Quaternion<> q;
+			const float trace = m00 + m11 + m22;
+			if ( trace > 0.0f ) { const float s = std::sqrt( trace + 1.0f ) * 2.0f; q = { ( m21 - m12 ) / s, ( m02 - m20 ) / s, ( m10 - m01 ) / s, 0.25f * s }; }
+			else if ( m00 > m11 && m00 > m22 ) { const float s = std::sqrt( 1.0f + m00 - m11 - m22 ) * 2.0f; q = { 0.25f * s, ( m01 + m10 ) / s, ( m02 + m20 ) / s, ( m21 - m12 ) / s }; }
+			else if ( m11 > m22 ) { const float s = std::sqrt( 1.0f + m11 - m00 - m22 ) * 2.0f; q = { ( m01 + m10 ) / s, 0.25f * s, ( m12 + m21 ) / s, ( m02 - m20 ) / s }; }
+			else { const float s = std::sqrt( 1.0f + m22 - m00 - m11 ) * 2.0f; q = { ( m02 + m20 ) / s, ( m12 + m21 ) / s, 0.25f * s, ( m10 - m01 ) / s }; }
+			attachment.turn = limen::quaternion::normalize( pod::Quaternion<>{ q.y, -q.z, -q.x, q.w } );
+		}
 		attachment.place = impl::convertPos( place );
 		attachment.way = limen::vector::normalize( impl::convertPos( way, 1.0f ) );
 		if ( 0 <= bone && bone < (int32_t) posed.size() ) {
@@ -1629,6 +1669,7 @@ void ext::valve::readMdl( limen::graph::ImportContext& import, const limen::stl:
 				auto& animation = resources.animations[name];
 				animation.name = source.name;
 				animation.grid = source.grid; animation.additive = source.additive; animation.local = source.local; animation.weights = source.weights; animation.layers = source.layers;
+				animation.motion = source.motion;
 				// where a foot is on the ground, for rig foot locks: by animation, chain, cycle
 				for ( auto& rule : source.rules ) {
 					auto& entry = rules[source.name].emplace_back();

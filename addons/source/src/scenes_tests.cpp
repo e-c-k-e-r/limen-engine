@@ -43,3 +43,17 @@ TEST_WHEN(Valve_SceneGladosFirstLinesAndTriggers, limen::io::exists( "valve://ma
 	EXPECT_TRUE( limen::timeline::load( "scenes/test_chamber/ai_00_a_entry.vcd", loaded ) );
 	EXPECT_NEAR( loaded.length, 60.05f, 0.01f );
 })
+
+// an actor's parts in a scene (d1_canals' airboat scene): its clips played, its moves to and its turns to face targets, each its actor's
+TEST_WHEN(Valve_SceneActorsPartsAreTheirs, limen::io::exists( "valve://maps/d1_canals_06.bsp" ), {
+	limen::timeline::Timeline timeline;
+	EXPECT_TRUE( ext::valve::scene( "scenes/canals/airboat.vcd", timeline ) );
+	size_t n[6] = {};
+	for ( const auto& event : timeline.events ) {
+		++n[(int) event.kind];
+		if ( event.kind >= limen::timeline::Event::PLAY ) { EXPECT_FALSE( event.actor.empty() ); EXPECT_FALSE( event.what.empty() ); }
+	}
+	EXPECT_EQ( n[limen::timeline::Event::PLAY], (size_t) 3 );
+	EXPECT_EQ( n[limen::timeline::Event::MOVE], (size_t) 1 );
+	EXPECT_EQ( n[limen::timeline::Event::FACE], (size_t) 1 );
+})

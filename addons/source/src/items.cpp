@@ -575,6 +575,28 @@ limen::stl::string ext::valve::itemDescription( const limen::stl::string& classn
 }
 // the guns NPC classes hold (their own code's shots: npc_turret_floor.cpp's Shoot, npc_portal_turret_floor.cpp's, npc_turret_ceiling.cpp's), fired
 // from their muzzles along their aim (limen::npc::muzzle): no clip, no ammo, never taken
+// a zombie's claws (npc_zombie.cpp's, npc_fastzombie.cpp's, npc_poisonzombie.cpp's: sk_zombie_dmg_one_slash 10, sk_fastzombie_dmg_slash 3,
+// sk_zombie_poison_dmg_spit... its claws 20), a slash within reach as its swing plays (ACT_MELEE_ATTACK1), in no hand; "" none such
+limen::stl::string ext::valve::npcClaws( const limen::stl::string& classname ) {
+	// (a vortigaunt's is its zap: its beam (sk_vortigaunt_dmg_zap 25) as far as it sees, as its ACT_RANGE_ATTACK1 plays)
+	struct Claws { const char* classname; float damage, reach, rate; bool zap; };
+	static const Claws CLAWS[] = { { "npc_zombie", 10.0f, 55.0f, 1.3f, false }, { "npc_fastzombie", 3.0f, 55.0f, 0.4f, false }, { "npc_poisonzombie", 20.0f, 60.0f, 1.6f, false },
+		{ "npc_vortigaunt", 25.0f, 1024.0f, 2.0f, true } };
+	for ( const auto& claws : CLAWS ) {
+		if ( classname != claws.classname ) continue;
+		Builder b;
+		b.name( FMT_FORMAT( "{} {}", classname, claws.zap ? "zap" : "claws" ) ).behavior( "ItemBehavior" ).behavior( "WeaponBehavior" );
+		b.set( "item.take", false ).set( "item.slot", 1u );
+		b.set( "weapon.primary.kind", limen::stl::string( claws.zap ? "hitscan" : "melee" ) ).set( "weapon.primary.range", claws.reach * 0.0254f ).set( "weapon.primary.damage", claws.damage );
+		b.set( "weapon.primary.rate", claws.rate ).set( "weapon.primary.automatic", true ).set( "weapon.primary.hurts", (uint32_t) ( claws.zap ? limen::damage::SHOCK : limen::damage::SLASH ) );
+		if ( claws.zap ) {
+			b.set( "weapon.primary.tracer", limen::stl::string( "valve://materials/sprites/physbeam.vmt" ) ).set( "weapon.primary.tracers", 1u ).set( "weapon.primary.tracer width", 0.3f );
+			b.set( "weapon.primary.sound", limen::stl::string( "script:NPC_Vortigaunt.Zap" ) );
+		} else b.set( "weapon.activities", limen::stl::unordered_map<limen::stl::string, limen::stl::string>{ { "ACT_RANGE_ATTACK1", "ACT_MELEE_ATTACK1" } } );
+		return ext::json::encode( limen::description::toJson( b.build() ) );
+	}
+	return "";
+}
 limen::stl::string ext::valve::npcGun( const limen::stl::string& classname ) {
 	struct Gun { const char* classname; float damage, spread, rate; uint32_t bullets; const char* sound; const char* tracer; };
 	static const Gun GUNS[] = {
@@ -615,16 +637,20 @@ limen::stl::string ext::valve::npcGun( const limen::stl::string& classname ) {
 	return "";
 }
 namespace {
-	// valve-item://<class>.json: an item of Source's as a description; valve-item://gun/<class>.json: an NPC class's gun
+	// valve-item://<class>.json: an item of Source's as a description; valve-item://gun/<class>.json: an NPC class's gun; claws/<class>.json its claws
 	limen::stl::string classOf( const limen::stl::string& path ) {
 		auto name = limen::string::lowercase( path );
 		while ( !name.empty() && name.front() == '/' ) name.erase( name.begin() );
 		if ( name.ends_with( ".json" ) ) name.resize( name.size() - 5 );
 		return name;
 	}
-	limen::stl::string descriptionOf( const limen::stl::string& name ) { return name.starts_with( "gun/" ) ? ext::valve::npcGun( name.substr( 4 ) ) : ext::valve::itemDescription( name ); }
+	limen::stl::string descriptionOf( const limen::stl::string& name ) {
+		if ( name.starts_with( "claws/" ) ) return ext::valve::npcClaws( name.substr( 6 ) );
+		return name.starts_with( "gun/" ) ? ext::valve::npcGun( name.substr( 4 ) ) : ext::valve::itemDescription( name );
+	}
 	bool itemExists( pod::Mount&, const limen::stl::string& path ) {
 		const auto name = ::classOf( path );
+		if ( name.starts_with( "claws/" ) ) return !ext::valve::npcClaws( name.substr( 6 ) ).empty();
 		if ( name.starts_with( "gun/" ) ) return !ext::valve::npcGun( name.substr( 4 ) ).empty();
 		return ext::valve::describesItem( name ) && ( name == "item_dynamic_resupply" || !ext::valve::itemModel( name ).empty() );
 	}

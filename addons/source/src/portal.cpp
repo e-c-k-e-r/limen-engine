@@ -45,13 +45,30 @@ namespace {
 
 bool ext::valve::portal::game( const limen::graph::ImportContext& import ) { return import.model && ext::valve::gameOf( import.model->uri ) == "portal"; }
 
+limen::stl::string ext::valve::portal::modelOf( const limen::stl::string& classname ) {
+	return classname == "prop_portal_stats_display" ? "models/props/round_elevator_body.mdl" : ""; // (prop_portal_stats_display.cpp's PORTAL_STATS_DISPLAY_MODEL_NAME)
+}
+
 bool ext::valve::portal::describesClass( const limen::stl::string& classname ) {
-	return classname == "prop_portal" || classname == "func_noportal_volume" || classname == "func_portal_bumper" || classname == "trigger_portal_cleanser"
+	return classname == "worldspawn" || classname == "prop_portal" || classname == "func_noportal_volume" || classname == "func_portal_bumper" || classname == "trigger_portal_cleanser"
 		|| classname == "func_portal_detector" || classname == "npc_security_camera" || classname == "npc_portal_turret_floor" || classname == "npc_rocket_turret" || classname == "point_energy_ball_launcher";
 }
 
 bool ext::valve::portal::describeClass( limen::graph::ImportContext& import, const pod::Node& node, Entity& keys, const pod::AABB* bounds, Builder& b, int flags ) {
 	const auto classname = keys.text( "classname" );
+	// its rules for the player (portal_player.cpp, and its skill: Portal has no difficulty, so the convar's default, 1): unhurt a second it heals a
+	// point a tick (66 a second), a hurt keeps its view dim red ({64,0,0,64}) the while, and it takes half of a hurt but a fall's, a crush's, a poison's
+	// (hl2_gamerules.cpp's AdjustPlayerDamageTaken, sk_dmg_take_scale1)
+	if ( classname == "worldspawn" ) {
+		if ( !ext::valve::portal::game( import ) ) return false;
+		b.behavior( "PlayerRulesBehavior" );
+		b.set( "life.heal.wait", 1.0f ).set( "life.heal.rate", 66.0f );
+		b.set( "life.hurt.color", pod::Vector4f{ 64.0f / 255.0f, 0.0f, 0.0f, 64.0f / 255.0f } ).set( "life.hurt.least", 1.0f ).set( "life.hurt.seconds", 1.0f );
+		limen::stl::unordered_map<limen::stl::string, float> takes;
+		for ( const char* kind : { "bullet", "slash", "burn", "blast", "club", "shock", "energy", "radiation", "acid", "pierce", "cold", "psi", "emp" } ) takes[kind] = 0.5f;
+		b.set( "health.takes", takes );
+		return false; // (the world is the importer's)
+	}
 	// a portal: a pair by linkage group, the second its orange; its angles face it out of the surface it is on (Source's forward its +z, up its +y)
 	if ( classname == "prop_portal" ) {
 		const bool second = keys.number( "PortalTwo", 0.0 ) != 0.0;
@@ -140,6 +157,9 @@ bool ext::valve::portal::describeClass( limen::graph::ImportContext& import, con
 		b.set( "npc.sight.cones", limen::stl::vector<limen::NpcBehavior::Cone>{ all } );
 		b.set( "npc.aim.speed", 70.0f ).set( "npc.aim.yaw limits", pod::Vector2f{ -180, 180 } ).set( "npc.aim.pitch limits", pod::Vector2f{ -90, 90 } );
 		b.set( "alarm.hold", 0.5f ).set( "patrol.idle", limen::stl::string( "hold" ) ).set( "npc.falls", true );
+		// its eye: a glow on its lens while it is on (EyeOn: sprites/glow1, kRenderWorldGlow, red at 128, scale 0.3), out as it dies
+		b.set( "npc.glow.image", limen::stl::string( "valve://materials/sprites/glow1.vmt" ) ).set( "npc.glow.size", 0.0f ).set( "npc.glow.texel", 0.3f * impl::sourceToMeters );
+		b.set( "npc.glow.color", pod::Vector4f{ 1, 0, 0, 128.0f / 255.0f } );
 		return true;
 	}
 	// a floor turret (npc_portal_turret_floor.cpp over Half-Life 2's): closed until it sees one it hates within 1500 units in a 133 degree cone
@@ -151,8 +171,9 @@ bool ext::valve::portal::describeClass( limen::graph::ImportContext& import, con
 		ext::valve::npcModel( b, "models/props/turret_01.mdl", "eyes", { "LFT_Gun1_Muzzle", "RT_Gun1_Muzzle", "LFT_Gun2_Muzzle", "RT_Gun2_Muzzle" }, "Aim_LR", "Aim_UD", "npc_portal_turret_floor", 2 );
 		b.behavior( "AttackBehavior" ).behavior( "SearchBehavior" ).behavior( "DeployBehavior" ).behavior( "ToppleBehavior" ).behavior( "PatrolBehavior" );
 		b.set( "npc.aim.spares", false ); // (a turret fires through its own: no friend check of its own in Source)
-		b.set( "physics.type", "bounding box" ).set( "physics.mass", 30.0f ).set( "physics.model mass", true ).set( "physics.category", "dynamic" );
+		b.set( "physics.type", "hull" ).set( "physics.mass", 30.0f ).set( "physics.model mass", true ).set( "physics.category", "dynamic" ); // (its .phy: on its legs, it tips)
 		keys.bodied = true;
+		b.set( "holdable", true ); keys.holdable = true; // (npc_turret_floor.h's Use: PickupObject, its mass and size not limited)
 		b.set( "actor.faction", limen::stl::string( "combine" ) ).set( "actor.class", classname );
 		b.set( "npc.on", ( flags & 64 ) == 0 );
 		limen::NpcBehavior::Cone cone; cone.angle = 132.8f; cone.range = 1500.0f * impl::sourceToMeters;

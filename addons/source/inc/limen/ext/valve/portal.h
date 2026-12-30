@@ -18,6 +18,9 @@ namespace ext {
 			// weapon_portalgun's own over describeItem's: its shots fly as Portal's (3000 units a second, the portal put as one gets there), fizzle where
 			// none fits, its quick info's brackets; a map's CanFirePortal1 (on unless 0) and CanFirePortal2 (off unless 1), else both
 			void describeGun( limen::description::Builder&, const Entity* keys );
+			// the model one of Portal's classes has where its map gives none ("": none): prop_portal_stats_display's round elevator body (an exit
+			// elevator's, Test Chamber 13's)
+			limen::stl::string modelOf( const limen::stl::string& classname );
 		}
 	}
 }
