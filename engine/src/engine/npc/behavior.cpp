@@ -565,7 +565,7 @@ namespace {
 			return limen::npc::RUNNING;
 		} );
 		limen::npc::defineTask( "release", []( limen::Object& self, const limen::npc::Task&, bool, float ) -> Status { limen::npc::trigger( self, false ); return limen::npc::DONE; } );
-		limen::npc::defineTask( "say", []( limen::Object& self, const limen::npc::Task& task, bool, float ) -> Status { if ( !task.text.empty() ) limen::sound::play( self, task.text ); return limen::npc::DONE; } );
+		limen::npc::defineTask( "say", []( limen::Object& self, const limen::npc::Task& task, bool, float ) -> Status { if ( !task.text.empty() ) limen::sound::play( self, task.text, { .mix = "voice" } ); return limen::npc::DONE; } );
 		// its line for an event (`number` > 0: at once, its quiet over)
 		limen::npc::defineTask( "line", []( limen::Object& self, const limen::npc::Task& task, bool, float ) -> Status { limen::npc::line( self, task.text, task.number > 0.0f ); return limen::npc::DONE; } );
 		limen::npc::defineTask( "output", []( limen::Object& self, const limen::npc::Task& task, bool, float ) -> Status { limen::io::fire( self, task.text, {}, self.getComponent<State>().run.enemy ); return limen::npc::DONE; } );
@@ -746,7 +746,7 @@ void limen::npc::line( limen::Object& self, const limen::stl::string& event, boo
 		if ( line.chance < 1.0f && ::uniform() >= line.chance ) { again = at + ::againOf( line ); return; }
 	}
 	if ( at < m.run.talked && !m.run.saying.file.empty() ) limen::sound::stop( self, m.run.saying.file );
-	m.run.saying.file = limen::sound::play( self, line.sounds[(size_t) ( ::uniform() * line.sounds.size() ) % line.sounds.size()] );
+	m.run.saying.file = limen::sound::play( self, line.sounds[(size_t) ( ::uniform() * line.sounds.size() ) % line.sounds.size()], { .mix = "voice" } );
 	m.run.saying.priority = line.priority;
 	m.run.talked = at + line.quiet;
 	again = at + ::againOf( line );

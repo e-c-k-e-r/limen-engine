@@ -42,10 +42,11 @@ namespace {
 	}
 	// heard from the player and shown as its caption: a log's sound and words
 	void heard( const limen::stl::string& sound, const limen::stl::string& titled, const limen::stl::string& written, float seconds ) {
-		if ( auto* listener = ::player(); listener && !sound.empty() ) {
-			limen::sound::Play how;
-			how.spatial = false; how.unique = true;
-			limen::sound::play( *listener, sound, how );
+		// (a voice on its own channel: the last log or mail still playing is cut, as Shock's one at a time)
+		limen::sound::Resolved resolved;
+		if ( auto* listener = ::player(); listener && !sound.empty() && limen::sound::resolve( sound, listener, resolved ) ) {
+			resolved.channel = "log";
+			limen::sound::play( *listener, resolved, { .spatial = false, .unique = true, .mix = "voice" } );
 		}
 		const auto title = ::captioned( titled ), text = ::captioned( written );
 		if ( !title.empty() || !text.empty() ) limen::gui::caption( title.empty() ? text : text.empty() ? title : title + "<cr>" + text, ::secondsOf( seconds, titled, written ) );

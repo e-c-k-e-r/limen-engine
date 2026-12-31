@@ -77,7 +77,7 @@ namespace {
 			if ( m.strike.dissolves && ::dissolves( *other ) ) {
 				if ( const auto* npc = other->getComponentPointer<limen::NpcBehavior::State>() ) {
 					const auto found = npc->lines.find( "dissolved" );
-					if ( found != npc->lines.end() && !found->second.sounds.empty() ) limen::sound::playAt( ::middleOf( *other ), found->second.sounds[limen::random::sound.below( found->second.sounds.size() )] );
+					if ( found != npc->lines.end() && !found->second.sounds.empty() ) limen::sound::playAt( ::middleOf( *other ), found->second.sounds[limen::random::sound.below( found->second.sounds.size() )], { .mix = "voice" } );
 				}
 				other->queueDeletion();
 				continue;

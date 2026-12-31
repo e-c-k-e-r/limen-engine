@@ -94,3 +94,33 @@ TEST(Sound_AnEntityWithNoEmitterBehaviorPlaysOnItsEmitter, {
 	EXPECT_TRUE( prop.hasComponent<limen::AudioEmitter>() && !prop.getComponent<limen::AudioEmitter>().get().empty() );
 	root.removeChild( prop );
 })
+
+// a voice on a channel is heard in the voices' mix and the next on it cuts it: Shock's mails and logs played over each other, at the effects' volume
+TEST(Sound_AVoiceOnAChannelIsInItsMixAndTheNextCutsIt, {
+	limen::Object root;
+	root.setUid();
+	auto& listener = root.createChild().as<limen::Object>();
+	listener.setUid();
+	limen::sound::Resolved first, second;
+	first.waves = { "/sounds/ui/buttonclick.ogg" }; second.waves = { "/sounds/ui/deny.ogg" };
+	first.channel = second.channel = "log";
+	EXPECT_FALSE( limen::sound::play( listener, first, { .spatial = false, .mix = "voice" } ).empty() );
+	const auto& pools = listener.getComponent<limen::AudioEmitter>().get();
+	const limen::audio::Clip* before = pools.count( "channel:log" ) && !pools.at( "channel:log" ).empty() ? pools.at( "channel:log" ).front().clip : nullptr;
+	const auto played = limen::sound::play( listener, second, { .spatial = false, .mix = "voice" } );
+	EXPECT_FALSE( played.empty() );
+	EXPECT_EQ( pools.size(), (size_t) 1 );
+	const auto found = pools.find( "channel:log" );
+	EXPECT_TRUE( found != pools.end() && found->second.size() == 1 );
+	if ( found != pools.end() && found->second.size() == 1 ) {
+		const auto& source = found->second.front();
+		EXPECT_EQ( source.level.mix, limen::stl::string( "voice" ) );
+		EXPECT_TRUE( before && source.clip && source.clip != before ); // (the second's clip in its place: a muted run loads no file names)
+	}
+	limen::sound::Resolved said;
+	said.waves = { "/sounds/ui/ding.ogg" }; said.mix = "voice";
+	const auto line = limen::sound::play( listener, said );
+	const auto heard = pools.find( line );
+	EXPECT_TRUE( heard != pools.end() && !heard->second.empty() && heard->second.front().level.mix == "voice" ); // (a script's CHAN_VOICE)
+	root.removeChild( listener );
+})

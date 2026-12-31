@@ -28,6 +28,7 @@ namespace limen {
 			limen::stl::string channel; // an entity's sound on a channel cuts its last on it (Source's CHAN_WEAPON); "": they play over each other
 			int8_t loop = -1; // 0: play once, -1: as the file does
 			bool everywhere = false; // heard everywhere alike: not placed, not panned, nothing in its way (Source's SNDLVL_NONE)
+			limen::stl::string mix; // the mix it is heard in (sfx, voice: Source's CHAN_VOICE); "": sfx
 		};
 		// resolves a scheme's ref for an entity; false when it names nothing
 		using Resolver = bool (*)( const limen::stl::string& ref, limen::Entity* at, Resolved& );
@@ -42,6 +43,7 @@ namespace limen {
 			float volume = 1.0f, pitch = 1.0f; // times the resolved ones
 			float radius = NAN; // metres, nan: the resolved one, else the emitter's
 			float reference = NAN; // metres heard whole, then falling as one over the distance; nan: the resolved one, else the emitter's
+			limen::stl::string mix; // the mix it is heard in (voice: a line said); "": the resolved one's
 		};
 		// plays one of its waves on the entity's emitter (sound:Emit); returns the file, "" if none
 		limen::stl::string LIMEN_API play( limen::Entity&, const Resolved&, const Play& = {} );
@@ -97,6 +99,7 @@ namespace limen {
 		// filename "" when none has one; the current scene's
 		struct LIMEN_API Wave {
 			limen::stl::string filename; float volume = 1.0f, pitch = 1.0f;
+			limen::stl::string mix; // "": sfx
 			static const limen::property::Table& properties();
 		};
 		Wave LIMEN_API waveOf( int32_t materialID, const limen::stl::string& event );

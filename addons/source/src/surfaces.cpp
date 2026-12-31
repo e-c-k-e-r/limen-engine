@@ -152,6 +152,7 @@ namespace {
 		// its channel: a weapon's, an item's, a voice's, a body's cut the entity's last on it; auto and static play over others (snd_dma.cpp)
 		const auto channel = limen::string::lowercase( limen::string::trim( found->second.get( "channel" ) ) );
 		if ( channel == "chan_weapon" || channel == "chan_item" || channel == "chan_voice" || channel == "chan_body" || channel == "chan_stream" ) out.channel = channel.substr( 5 );
+		if ( channel == "chan_voice" || channel == "chan_voice2" ) out.mix = "voice"; // (a character's: heard at the voices' volume)
 		// its soundlevel as where it is heard whole (sound_shared.cpp); none: everywhere alike, not panned (snd_dma.cpp: "don't pan sounds with no
 		// attenuation"); unset: the entity's (Source's SNDLVL_NORM)
 		const float level = ::levelOf( found->second );

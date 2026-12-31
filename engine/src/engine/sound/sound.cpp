@@ -58,7 +58,7 @@ limen::stl::string limen::sound::play( limen::Entity& entity, const Resolved& re
 	const auto& wave = resolved.waves[limen::random::sound.below( resolved.waves.size() )];
 	limen::AudioEmitterBehavior::Emit emit;
 	emit.filename = entity.resolveURI( wave );
-	emit.volume.mix = "sfx";
+	emit.volume.mix = !how.mix.empty() ? how.mix : !resolved.mix.empty() ? resolved.mix : "sfx";
 	emit.gain = ::pick( resolved.volume ) * how.volume;
 	const float pitch = ::pick( resolved.pitch ) * how.pitch;
 	if ( pitch != 1.0f ) emit.pitch = pitch;
@@ -93,7 +93,7 @@ void limen::sound::adjust( limen::Entity& entity, const limen::stl::string& file
 	auto& pools = entity.getComponent<limen::AudioEmitter>().get();
 	auto found = pools.find( filename );
 	if ( found == pools.end() ) return;
-	for ( auto& source : found->second ) { limen::audio::level( source, "sfx", std::max( 0.0f, volume ) ); limen::audio::pitch( source, std::max( 0.01f, pitch ) ); }
+	for ( auto& source : found->second ) { limen::audio::level( source, source.level.mix.empty() ? "sfx" : source.level.mix, std::max( 0.0f, volume ) ); limen::audio::pitch( source, std::max( 0.01f, pitch ) ); }
 }
 limen::stl::string limen::sound::surfaceOf( int32_t materialID ) {
 	auto& resources = limen::graph::ofCurrentScene<limen::graph::Resources>();
@@ -133,7 +133,7 @@ limen::stl::string limen::sound::playAt( const pod::Vector3f& at, const Wave& wa
 	limen::audio::loop( source, false );
 	limen::audio::position( source, at );
 	limen::audio::pitch( source, wave.pitch );
-	limen::audio::level( source, "sfx", wave.volume );
+	limen::audio::level( source, wave.mix.empty() ? "sfx" : wave.mix, wave.volume );
 	if ( !limen::property::isUnset( radius ) ) limen::audio::maxDistance( source, radius );
 	limen::audio::play( source );
 	if ( ::heard ) ::heard( at, limen::sound::Wave{ filename, wave.volume, wave.pitch } );
@@ -146,6 +146,7 @@ limen::stl::string limen::sound::playAt( const pod::Vector3f& at, const limen::s
 	wave.filename = resolved.waves[limen::random::sound.below( resolved.waves.size() )];
 	wave.volume = ::pick( resolved.volume ) * how.volume;
 	wave.pitch = ::pick( resolved.pitch ) * how.pitch;
+	wave.mix = !how.mix.empty() ? how.mix : resolved.mix;
 	return playAt( at, wave, !limen::property::isUnset( how.radius ) ? how.radius : resolved.radius );
 }
 const limen::property::Table& limen::sound::Wave::properties() {

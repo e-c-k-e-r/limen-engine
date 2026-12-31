@@ -89,9 +89,9 @@ namespace {
 			const bool known = limen::sound::resolve( event.what, actor, resolved );
 			const bool everywhere = !known || resolved.everywhere;
 			// (heard everywhere: GLaDOS's lines, SNDLVL_NONE, from the listener where its actor sounds nothing of its own; else where the actor is)
-			if ( actor->hasComponent<limen::AudioEmitter>() ) limen::sound::play( *actor, event.what, { .spatial = !everywhere } );
-			else if ( everywhere && !limen::scene::scenes.empty() ) limen::sound::play( limen::scene::current().getController(), event.what, { .spatial = false } );
-			else if ( actor->hasComponent<pod::Transform<>>() ) limen::sound::playAt( limen::transform::flatten( actor->getComponent<pod::Transform<>>() ).position, event.what );
+			if ( actor->hasComponent<limen::AudioEmitter>() ) limen::sound::play( *actor, event.what, { .spatial = !everywhere, .mix = "voice" } );
+			else if ( everywhere && !limen::scene::scenes.empty() ) limen::sound::play( limen::scene::current().getController(), event.what, { .spatial = false, .mix = "voice" } );
+			else if ( actor->hasComponent<pod::Transform<>>() ) limen::sound::playAt( limen::transform::flatten( actor->getComponent<pod::Transform<>>() ).position, event.what, { .mix = "voice" } );
 		}
 		if ( !event.caption.empty() ) limen::gui::caption( event.caption, std::max( 1.5f, event.end - event.start ) );
 	}
