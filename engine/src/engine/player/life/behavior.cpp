@@ -13,9 +13,14 @@
 #include <limen/utils/io/inputs.h>
 #include <limen/utils/init/init.h>
 #include <limen/engine/property/entity.h>
+#include <limen/engine/gui/gui.h>
+#include <algorithm>
+#include <cmath>
 
 LIMEN_BEHAVIOR_REGISTER_CPP(limen::PlayerLifeBehavior)
 LIMEN_BEHAVIOR_TRAITS_CPP(limen::PlayerLifeBehavior, ticks = true, renders = false, thread = "")
+LIMEN_BEHAVIOR_REGISTER_CPP(limen::PlayerRulesBehavior)
+LIMEN_BEHAVIOR_TRAITS_CPP(limen::PlayerRulesBehavior, ticks = true, renders = false, thread = "")
 #define this (&self)
 namespace {
 	using State = limen::PlayerLifeBehavior::State;
@@ -31,6 +36,25 @@ namespace {
 		if ( limen::animator::of( body ) ) return &body;
 		for ( auto* child : body.getChildren() ) if ( limen::animator::of( child->as<limen::Object>() ) ) return &child->as<limen::Object>();
 		return nullptr;
+	}
+	// a hurt since its last tick flashes its view, more for more of its health; unhurt `heal.wait` seconds it heals at its rate, whole points
+	void hurtAndHeal( limen::Object& self, State& m ) {
+		if ( !self.hasComponent<limen::HealthBehavior::State>() ) return;
+		auto& health = self.getComponent<limen::HealthBehavior::State>();
+		const double now = limen::time::current;
+		if ( m.run.health >= 0.0f && health.health < m.run.health ) {
+			const float share = health.max > 0.0f ? ( m.run.health - health.health ) / health.max : 1.0f;
+			const float cover = m.hurt.color.w * std::clamp( std::max( share, m.hurt.least ), 0.0f, 1.0f );
+			if ( cover > 0.0f && m.hurt.seconds > 0.0f ) limen::gui::fade( { m.hurt.color.x, m.hurt.color.y, m.hurt.color.z, cover }, m.hurt.seconds, 0.0f, true, false );
+			m.run.hurt = now;
+			m.run.healed = 0.0f;
+		}
+		if ( m.heal.wait >= 0.0f && m.heal.rate > 0.0f && health.health > 0.0f && health.health < health.max && now - m.run.hurt >= m.heal.wait ) {
+			m.run.healed += m.heal.rate * limen::time::delta;
+			const float whole = std::floor( m.run.healed );
+			if ( whole >= 1.0f ) { m.run.healed -= whole; limen::HealthBehavior::set( self, std::min( health.max, health.health + whole ), self.uid() ); }
+		}
+		m.run.health = health.health;
 	}
 	// the middle of a ragdoll's bodies; false: none
 	bool centreOf( limen::Object& root, pod::Vector3f& at ) {
@@ -134,6 +158,7 @@ void limen::PlayerLifeBehavior::initialize( limen::Object& self ) {
 void limen::PlayerLifeBehavior::tick( limen::Object& self ) {
 	auto& m = this->getComponent<State>();
 	if ( ::deadOf( self ) && !m.run.dead ) ::die( self );
+	if ( !m.run.dead ) ::hurtAndHeal( self, m );
 	if ( !m.run.dead ) {
 		// where it came in: where it first stands (a map puts it there as it loads)
 		if ( !m.run.placed && this->hasComponent<limen::PlayerMovementBehavior::State>() && this->getComponent<limen::PlayerMovementBehavior::State>().floored && this->hasComponent<pod::PhysicsBody>() && this->getComponent<pod::PhysicsBody>().world ) {
@@ -190,6 +215,28 @@ void limen::PlayerLifeBehavior::render( limen::Object& self ) {}
 void limen::PlayerLifeBehavior::destroy( limen::Object& self ) {}
 #undef this
 
+#define this (&self)
+void limen::PlayerRulesBehavior::initialize( limen::Object& self ) { self.wake(); } // (a map's entity starts asleep)
+void limen::PlayerRulesBehavior::tick( limen::Object& self ) {
+	auto& m = this->getComponent<State>();
+	if ( limen::scene::scenes.empty() ) return;
+	auto& scene = limen::scene::current();
+	auto& player = scene.getPlayer();
+	if ( &player == &scene || player.uid() == m.run.given ) return;
+	// (only what its own description says: the player's other settings stay)
+	auto& to = player.as<limen::Object>();
+	if ( to.hasComponent<limen::PlayerLifeBehavior::State>() ) limen::description::load( self, limen::PlayerLifeBehavior::State::properties(), &to.getComponent<limen::PlayerLifeBehavior::State>() );
+	if ( to.hasComponent<limen::HealthBehavior::State>() ) limen::description::load( self, limen::HealthBehavior::State::properties(), &to.getComponent<limen::HealthBehavior::State>() );
+	// how its game moves (movement.*), bobs its head (camera.bob.*), and falls
+	if ( to.hasComponent<limen::PlayerMovementBehavior::State>() ) limen::description::load( self, limen::PlayerMovementBehavior::State::properties(), &to.getComponent<limen::PlayerMovementBehavior::State>() );
+	if ( to.hasComponent<limen::PlayerCameraBehavior::State>() ) limen::description::load( self, limen::PlayerCameraBehavior::State::properties(), &to.getComponent<limen::PlayerCameraBehavior::State>() );
+	if ( limen::description::sets( self, "physics.gravity" ) ) limen::property::set( to, "physics.gravity", limen::description::jsonOf( self, "physics.gravity" ) );
+	m.run.given = player.uid();
+}
+void limen::PlayerRulesBehavior::render( limen::Object& self ) {}
+void limen::PlayerRulesBehavior::destroy( limen::Object& self ) {}
+#undef this
+
 const limen::property::Table& limen::PlayerLifeBehavior::State::properties() {
 	using Self = limen::PlayerLifeBehavior::State;
 	static const auto table = limen::property::table<Self>( "player life", {
@@ -197,6 +244,11 @@ const limen::property::Table& limen::PlayerLifeBehavior::State::properties() {
 		LIMEN_PROPERTY( delay, "life.delay", "seconds dead before it may come back" ).min( 0 ),
 		LIMEN_PROPERTY( distance, "life.distance", "how far behind its body the eye follows it, metres" ).min( 0 ),
 		LIMEN_PROPERTY( height, "life.height", "how far above its body the eye follows it, metres" ),
+		LIMEN_PROPERTY( hurt.color, "life.hurt.color", "a hurt's flash: its colour, and how much it covers for a hurt of its whole health" ),
+		LIMEN_PROPERTY( hurt.least, "life.hurt.least", "the least share of that a hurt covers" ).min( 0 ),
+		LIMEN_PROPERTY( hurt.seconds, "life.hurt.seconds", "seconds a hurt's flash takes to clear; 0 none" ).min( 0 ),
+		LIMEN_PROPERTY( heal.wait, "life.heal.wait", "seconds unhurt before it heals; below 0 never" ),
+		LIMEN_PROPERTY( heal.rate, "life.heal.rate", "health a second it heals" ).min( 0 ),
 	} );
 	return table;
 }

@@ -67,6 +67,7 @@ bool ext::valve::portal::describeClass( limen::graph::ImportContext& import, con
 		limen::stl::unordered_map<limen::stl::string, float> takes;
 		for ( const char* kind : { "bullet", "slash", "burn", "blast", "club", "shock", "energy", "radiation", "acid", "pierce", "cold", "psi", "emp" } ) takes[kind] = 0.5f;
 		b.set( "health.takes", takes );
+		ext::valve::playerMovement( b, true );
 		return false; // (the world is the importer's)
 	}
 	// a portal: a pair by linkage group, the second its orange; its angles face it out of the surface it is on (Source's forward its +z, up its +y)

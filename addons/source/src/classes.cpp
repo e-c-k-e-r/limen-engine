@@ -313,6 +313,24 @@ void ext::valve::triggered( Builder& b, Entity& keys, int flags, const pod::AABB
 	b.set( "physics.category", "trigger" );
 }
 
+// Half-Life 2's (hl2_player.cpp, gamemovement.cpp, movevars_shared.cpp, baseplayer_shared.cpp): 190 units a second, 150 walking, 320 sprinting, a
+// third of it crouched; sv_accelerate 10, sv_friction 4 of no less than sv_stopspeed 100; in the air 30 units a second of its way at
+// sv_airaccelerate 10; a jump of 160 under sv_gravity 600; a step each 0.4 s, 0.3 from 220 units a second, none under 90; no head bob, no roll
+// (sv_rollangle 0). Portal's has no suit, so it always walks (CHL2_Player::HandleSpeedChanges: 150), its air 60 units a second at 15
+// (portal_gamemovement.cpp), and its steps come however slow (portal_player_shared.cpp)
+void ext::valve::playerMovement( limen::description::Builder& b, bool portal ) {
+	const float units = impl::sourceToMeters;
+	b.behavior( "PlayerRulesBehavior" );
+	b.set( "movement.move", ( portal ? 150.0f : 190.0f ) * units ).set( "movement.walk", 150.0f * units ).set( "movement.run", ( portal ? 150.0f : 320.0f ) * units );
+	b.set( "movement.back", 1.0f ).set( "movement.side", 1.0f ).set( "movement.crouched", 1.0f / 3.0f );
+	b.set( "movement.accelerate", 10.0f ).set( "movement.air accelerate", portal ? 15.0f : 10.0f ).set( "movement.air", portal ? 60.0f / 150.0f : 30.0f / 190.0f );
+	b.set( "movement.friction", 4.0f ).set( "movement.stop", 100.0f * units );
+	b.set( "movement.jump", pod::Vector3f{ 0.0f, 160.0f * units, 0.0f } ).set( "movement.step", 18.0f * units ).set( "movement.crouch", 36.0f * units );
+	b.set( "physics.gravity", pod::Vector3f{ 0.0f, -600.0f * units, 0.0f } );
+	b.set( "movement.steps.every", pod::Vector2f{ 0.4f, 0.3f } ).set( "movement.steps.stride", pod::Vector2f{ 0.0f, 0.0f } ).set( "movement.steps.least", portal ? 0.0f : 90.0f * units );
+	b.set( "camera.bob.down", 0.0f ).set( "camera.bob.side", 0.0f ).set( "camera.bob.roll", 0.0f );
+}
+
 bool ext::valve::describesClass( const limen::stl::string& classname ) {
 	return classname == "func_door" || classname == "func_door_rotating" || classname == "prop_door_rotating" || classname == "func_movelinear" || classname == "func_water_analog"
 		|| classname == "func_button" || classname == "func_rot_button" || classname == "func_rotating" || classname == "func_brush" || classname == "func_wall_toggle"
@@ -342,6 +360,11 @@ bool ext::valve::describeClass( limen::graph::ImportContext& import, const pod::
 	bool voiced = false; // a mover, button or follower sound: AudioEmitterBehavior
 	// a game's own first (Portal's: portal.cpp)
 	if ( ext::valve::portal::describeClass( import, node, keys, bounds, b, flags ) ) return true;
+	// the rest's rules for their player: Half-Life 2's way of moving (the world is the importer's)
+	if ( classname == "worldspawn" ) {
+		if ( !ext::valve::portal::game( import ) ) ext::valve::playerMovement( b, false );
+		return false;
+	}
 	if ( ext::valve::describeNpc( import, node, keys, bounds, b, flags ) ) return true;
 
 	// a switched or patterned light: named, styled, patterned or initially dark; the sun only when switched

@@ -7,11 +7,20 @@
 	//	"orientation": [ 0, 1, 0, 0 ]
 	},
 	// the Dark Engine's player, in its own numbers at a foot a unit (0.3048 m): 6.0 high and 1.2 wide (a capsule of radius 1.2 u and a segment of 3.6 u), the eye 5.6 u up (2.6 over the centre), 32 u/s^2 of gravity, a jump of 14 u/s, a walk of 5.5 u/s and a run of 11 and 22,
-	// steps of 2 u, 2.02 u less tall crouched (sim/plyrspd.h, physics/physapi.h, phmoapi.cpp, phcore.cpp of the game's source)
+	// steps of 2 u, 2.02 u less tall crouched (sim/plyrspd.h, physics/physapi.h, phmoapi.cpp, phcore.cpp of the game's source).
+	// Backwards half of ahead (+backfast), sideways 0.7 (+moveleftfast), crouched 0.6 (plyrmode.cpp); its control pulls it to its speed in about a
+	// quarter second, and let go friction stops it at 30.7 u/s^2 (0.96 of 32: physapi.cpp, phcore.cpp), nothing in the air; a footfall each 2.5 u
+	// of its way from 5 u/s, 5.5 at 15 (4 past it), none under 1.5 (plyrmov.cpp); its head dips 0.4 u and sways 0.1 at each (phmodata.c), no roll
 	"metadata": {
-		"movement": { "walk": 1.68, "move": 3.35, "run": 6.71, "jump": [ 0, 4.27, 0 ], "step": 0.61, "crouch": 0.62 },
+		"movement": {
+			"walk": 1.68, "move": 3.35, "run": 6.71, "jump": [ 0, 4.27, 0 ], "step": 0.61, "crouch": 0.62,
+			"back": 0.5, "side": 0.7, "crouched": 0.6,
+			"accelerate": 6.4, "air accelerate": 0, "air": 0,
+			"friction": 0.937, "stop": 10, // (a stop speed past its own: a constant slowing)
+			"steps": { "stride": [ 0.762, 1.676 ], "least": 0.457 }
+		},
 		"physics": { "radius": 0.366, "height": 1.097, "gravity": [ 0, -9.754, 0 ] },
-		"camera": { "position": [ 0, 0.79, 0 ] }
+		"camera": { "position": [ 0, 0.79, 0 ], "bob": { "down": 0.122, "side": 0.0305, "roll": 0 } }
 	}
 //	"metadata": { "physics": { "gravity": [ 0, 0, 0 ] } }
 }

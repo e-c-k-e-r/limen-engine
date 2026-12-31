@@ -249,7 +249,8 @@ local function tickWater( inputState )
 	waterLevel = level
 end
 
-local footstepTimer = 0.0
+local footstepTimer = 0.0 -- (in water)
+local stepsTaken = nil -- the movement's count of steps as last seen
 local waterStepLeft = false
 -- a step on what the player stands on: the sound its material's surface gives for a step (uf::graph::soundOf: what its importer says, a Source map's by its
 -- materials' $surfaceprop, else the engine's own in sounds/surfaces.json), left and right in turn, half as loud ducking
@@ -322,6 +323,11 @@ local tickFootsteps = function( inputState )
 	end
 	wasFloored = isFloored
 
+	-- on the ground a step each one the movement takes (its game's way: by time as Source's, by its stride as System Shock 2's)
+	local taken = moveStates.steps
+	local stepped = stepsTaken ~= nil and taken ~= stepsTaken
+	stepsTaken = taken
+
 	if not isWalking or isNoclipped then
 		footstepTimer = 0.0
 		return
@@ -331,11 +337,10 @@ local tickFootsteps = function( inputState )
 
 	if not isFloored then return end
 
-	if footstepTimer > 0.0 then return end
-
 	-- in water what is stepped in is the water (UpdateStepSound): at the waist Wade.Step at 0.65 every 600 ms, at the feet Water.Step at 0.2 (0.5 running: from 220 units a second) every 400 ms (300 running); the
 	-- step is 100 ms longer and 0.65 as loud ducking, and it is heard from 90 units a second (60 ducking)
 	if waterLevel == 1 or waterLevel == 2 then
+		if footstepTimer > 0.0 then return end
 		if physicsBody:getVelocity():norm() < ( isCrouching and 60 or 90 ) * 0.0254 then return end
 		local fast = physicsBody:getVelocity():norm() >= 220 * 0.0254
 		local wade = waterLevel == 2
@@ -345,15 +350,7 @@ local tickFootsteps = function( inputState )
 		return
 	end
 
-	playFootstepSound( getFloorMaterial(), isCrouching )
-
-	if isRunning then
-		footstepTimer = 0.3
-	elseif isCrouching then
-		footstepTimer = 0.6
-	else
-		footstepTimer = 0.45
-	end
+	if stepped then playFootstepSound( getFloorMaterial(), isCrouching ) end
 end
 
 ent:addHook( "entity:Use.%UID%", function( payload )

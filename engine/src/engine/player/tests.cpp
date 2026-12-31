@@ -114,18 +114,17 @@ TEST(Player_CrouchedAndOnALadderIsWhatItsMovementsRecordSectionCarries, {
 
 // movement settings come from its file, friction from its body's `physics.friction`, never written by movement; it starts noclipped per its
 // definition; crouch state is not read (`test Player`)
-TEST(Player_AMovementsSettingsAreReadAndItsFrictionIsItsBodys, {
+TEST(Player_AMovementsSettingsAreRead, {
 	limen::Object self;
 	limen::PlayerMovementBehavior::State movement;
-	auto json = ::parsed( R"({ "movement": { "move": 6, "run": 9, "air": 0.1, "crouch": 0.9, "jump": [ 0, 5.5, 0 ], "step": 0.4, "strafe": false },
-		"physics": { "friction": 0.9, "mass": 80 }, "system": { "noclipped": true, "crouching": true } })" );
+	auto json = ::parsed( R"({ "movement": { "move": 6, "run": 9, "air": 0.1, "crouch": 0.9, "jump": [ 0, 5.5, 0 ], "step": 0.4, "strafe": false,
+		"back": 0.5, "friction": 0.9, "steps": { "stride": [ 0.7, 1.6 ] } }, "physics": { "mass": 80 }, "system": { "noclipped": true, "crouching": true } })" );
 	limen::description::read( json, movement );
 	EXPECT_NEAR( movement.settings.move, 6.0f, 1.0e-6f ); EXPECT_NEAR( movement.settings.run, 9.0f, 1.0e-6f ); EXPECT_NEAR( movement.settings.walk, 1.0f, 1.0e-6f );
 	EXPECT_NEAR( movement.settings.jump.y, 5.5f, 1.0e-6f ); EXPECT_NEAR( movement.settings.stepHeight, 0.4f, 1.0e-6f ); EXPECT_FALSE( movement.settings.strafe );
+	EXPECT_NEAR( movement.settings.back, 0.5f, 1.0e-6f ); EXPECT_NEAR( movement.settings.side, 1.0f, 1.0e-6f ); EXPECT_NEAR( movement.settings.friction, 0.9f, 1.0e-6f );
+	EXPECT_NEAR( movement.settings.steps.stride.y, 1.6f, 1.0e-6f ); EXPECT_NEAR( movement.settings.steps.every.x, 0.4f, 1.0e-6f ); // (unset: Source's)
 	EXPECT_TRUE( movement.noclipped ); EXPECT_FALSE( movement.crouching );
-	limen::ObjectBehavior::State object;
-	limen::description::read( json, object );
-	EXPECT_NEAR( object.physics.friction, 0.9f, 1.0e-6f );
 
 	ext::json::Value saved;
 	limen::property::save( movement, saved, true );
@@ -162,7 +161,6 @@ TEST(Player_OnWhatMovesItIsCarried, {
 	limen::physics::update( platform );
 	playerObj.getComponent<limen::PlayerInputBehavior::State>(); // no input
 	playerObj.getComponent<limen::PlayerMovementBehavior::State>();
-	playerObj.getComponent<limen::ObjectBehavior::State>().physics.friction = 0.9f; // the player's
 	auto& body = ::shaped( world, playerObj, pod::Capsule{ 0.4f, { 0, 0.5f, 0 } }, 80.0f );
 	body.transform->position = { 0, 1.2f, 0 };
 	limen::physics::update( body );
@@ -177,6 +175,52 @@ TEST(Player_OnWhatMovesItIsCarried, {
 	EXPECT_NEAR( platform.transform->position.x, 4.0f, 0.05f );
 	EXPECT_NEAR( body.transform->position.x - start, platform.transform->position.x, 0.1f );
 	EXPECT_NEAR( limen::physics::groundVelocity( body ).x, 2.0f, 1.0e-4f );
+})
+
+// a game's way of moving is its movement's settings: on flat ground, System Shock 2's backwards at half its speed, its steps each stride of the way
+// (0.8 m at 1.7 m/s), and let go a constant slowing (its friction of a stop speed past its own: 9.4 m/s a second); Source's slows by 4 of its speed
+// a second (`test Player_AGames`)
+TEST(Player_AGamesWayOfMovingIsItsMovementsSettings, {
+	limen::physics::World world;
+	limen::Object groundObj, playerObj;
+	groundObj.setUid(); playerObj.setUid();
+	auto& ground = ::shaped( world, groundObj, pod::AABB{ { -50, -0.25f, -50 }, { 50, 0.25f, 50 } }, 0.0f );
+	limen::physics::update( ground );
+	auto& input = playerObj.getComponent<limen::PlayerInputBehavior::State>();
+	auto& movement = playerObj.getComponent<limen::PlayerMovementBehavior::State>();
+	auto& settings = movement.settings;
+	settings.move = 3.35f; settings.back = 0.5f; settings.side = 0.7f; settings.accelerate = 6.4f; settings.friction = 0.937f; settings.stop = 10.0f;
+	settings.steps.stride = { 0.762f, 1.676f }; settings.steps.least = 0.457f;
+	auto& body = ::shaped( world, playerObj, pod::Capsule{ 0.4f, { 0, 0.5f, 0 } }, 80.0f );
+	body.transform->position = { 0, 1.2f, 0 };
+	limen::physics::update( body );
+	const float dt = limen::physics::settings.timestep;
+	const float was = limen::physics::time::delta;
+	limen::physics::time::delta = dt; // (the tick's time: the frame's, as the steps here are)
+	const auto run = [&]( float seconds ) { for ( int i = 0; i < (int) std::lround( seconds / dt ); ++i ) { limen::PlayerMovementBehavior::tick( playerObj ); limen::physics::step( world, dt ); } };
+	run( 0.5f ); // settle onto it
+	EXPECT_TRUE( movement.floored );
+	input.movement = { 0, -1 };
+	const auto start = body.transform->position;
+	const uint32_t taken = movement.stepsTaken;
+	run( 2.0f );
+	const float across = std::sqrt( body.velocity.x * body.velocity.x + body.velocity.z * body.velocity.z );
+	EXPECT_NEAR( across, 1.675f, 0.02f );
+	const float gone = limen::vector::norm( body.transform->position - start );
+	const float stride = 0.762f + ( 1.676f - 0.762f ) * ( 1.675f - 1.524f ) / ( 4.572f - 1.524f );
+	EXPECT_NEAR( (float) ( movement.stepsTaken - taken ), 1.0f + std::floor( gone / stride ), 1.0f ); // (the first as it set out)
+	input.movement = {};
+	run( 0.1f );
+	EXPECT_NEAR( std::sqrt( body.velocity.x * body.velocity.x + body.velocity.z * body.velocity.z ), 1.675f - 9.37f * 0.1f, 0.06f );
+	run( 0.2f );
+	EXPECT_NEAR( std::sqrt( body.velocity.x * body.velocity.x + body.velocity.z * body.velocity.z ), 0.0f, 1.0e-3f );
+	// Source's: from 4.83 m/s, 4 of it a second while over 2.54 m/s
+	settings.friction = 4.0f; settings.stop = 2.54f;
+	body.velocity = { 4.83f, body.velocity.y, 0.0f };
+	limen::physics::update( body );
+	run( 0.1f );
+	EXPECT_NEAR( body.velocity.x, 4.83f * std::pow( 1.0f - 4.0f * dt, std::lround( 0.1f / dt ) ), 0.08f );
+	limen::physics::time::delta = was;
 })
 
 // in the air, as Portal's AirMove: holding against a fling (faster than 7.62 m/s across) leaves it, where a slower way is turned by it; a fall at an

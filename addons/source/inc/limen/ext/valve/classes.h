@@ -63,6 +63,10 @@ namespace ext {
 		// maps/ is in; "" none known
 		limen::stl::string gameOf( const limen::stl::string& file );
 
+		// a Source game's way for its player to move, given by its map's rules (limen::PlayerRulesBehavior): Half-Life 2's, or Portal's (no suit:
+		// always walking; a freer air)
+		void playerMovement( limen::description::Builder&, bool portal );
+
 		// what a game's classes share (Portal's, portal.h): a body of its brush model's box (in source units about its origin), metres
 		void boxed( limen::description::Builder&, const pod::AABB& bounds );
 		// a trigger's: who sets it off of its flags (clients, NPCs, pushables, physics), else `otherwise`; its behaviour and a box it passes through

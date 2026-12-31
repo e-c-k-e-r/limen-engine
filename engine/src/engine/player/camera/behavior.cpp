@@ -251,7 +251,7 @@ void limen::PlayerCameraBehavior::tick( limen::Object& self ) {
 			auto& input = this->getComponent<limen::PlayerInputBehavior::State>();
 			auto& movement = this->getComponent<limen::PlayerMovementBehavior::State>();
 
-			float targetRoll = -input.movement.x * 0.02f;
+			float targetRoll = -input.movement.x * metadata.bob.roll;
 			metadata.viewRoll = std::lerp(metadata.viewRoll, targetRoll, 8.0f * ONE_OVER_SIXTY);
 
 			if ( this->hasComponent<pod::PhysicsBody>() ) {
@@ -329,6 +329,22 @@ void limen::PlayerCameraBehavior::tick( limen::Object& self ) {
 		}
 	}
 
+	// its head's bob: a dip and a sway at each step's middle, the sway to each side in turn, as much of it as it is walking on the ground
+	{
+		auto& bob = metadata.bob;
+		if ( !metadata.fixed ) cameraTransform.position -= bob.applied;
+		bob.applied = {};
+		if ( ( bob.down != 0.0f || bob.side != 0.0f ) && this->hasComponent<limen::PlayerMovementBehavior::State>() ) {
+			const auto& movement = this->getComponent<limen::PlayerMovementBehavior::State>();
+			const float dt = std::min( limen::time::delta, 0.1f );
+			const bool stepping = movement.walking && movement.floored && !movement.noclipped && !movement.climbing && !movement.swimming && !movement.stepDue;
+			bob.weight = std::clamp( bob.weight + ( stepping ? 1.0f : -1.0f ) * dt * 6.0f, 0.0f, 1.0f );
+			const float rise = std::sin( 3.14159265358f * std::clamp( movement.stepPhase, 0.0f, 1.0f ) ) * bob.weight;
+			bob.applied = pod::Vector3f{ ( movement.stepsTaken & 1u ) ? bob.side : -bob.side, -bob.down, 0.0f } * rise;
+			if ( !metadata.fixed ) cameraTransform.position += bob.applied;
+		} else bob.weight = 0.0f;
+	}
+
 	// (the kick: up is against a turn about +x, right with one about +y)
 	{
 		const auto& punch = metadata.punch;
@@ -378,6 +394,9 @@ const limen::property::Table& limen::PlayerCameraBehavior::State::properties() {
 		LIMEN_PROPERTY( lens.top, "camera.settings.top", "ortho top" ).effects( LENS ),
 		LIMEN_PROPERTY( lens.nearPlane, "camera.settings.near", "ortho near plane" ).effects( LENS ),
 		LIMEN_PROPERTY( lens.farPlane, "camera.settings.far", "ortho far plane" ).effects( LENS ),
+		LIMEN_PROPERTY( bob.down, "camera.bob.down", "its head's dip at each step's middle, metres (Dark's footfalls)" ),
+		LIMEN_PROPERTY( bob.side, "camera.bob.side", "its head's sway at each step's middle, to each side in turn, metres" ),
+		LIMEN_PROPERTY( bob.roll, "camera.bob.roll", "its roll as it strafes, radians at a full strafe" ),
 	} );
 	return table;
 }

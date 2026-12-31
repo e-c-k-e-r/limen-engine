@@ -25,9 +25,10 @@
 		"health": { "health": 100, "armorMax": 100 }, // (Source's suit holds 100 armour)
 		"actor": { "faction": "player", "class": "player" }, // (what NPCs see it as: limen::npc's factions)
 		"inventory": { "takes": true, "items": [ "/items/gravgun.json", "/items/physgun.json", "/items/toolgun.json" ], "held": 0 }, // (an item used is taken; 1-9 take one in hand, G lets it go)
-		// Half-Life 2's and Portal's (in metres, a unit 0.0254): walk 150, move 190, run 320 units a second (hl2_walkspeed, hl2_normspeed,
-		// hl2_sprintspeed; Portal's _NORM_SPEED); in the air up to 30 a second along the way it is pushed (AIR_SPEED_CAP over 190); a jump of
-		// 160 units a second, 21 units high under sv_gravity 600 (GAMEMOVEMENT_JUMP_HEIGHT)
+		// Half-Life 2's (in metres, a unit 0.0254): walk 150, move 190, run 320 units a second (hl2_walkspeed, hl2_normspeed, hl2_sprintspeed);
+		// in the air up to 30 a second along the way it is pushed (AIR_SPEED_CAP over 190); a jump of 160 units a second, 21 units high under
+		// sv_gravity 600 (GAMEMOVEMENT_JUMP_HEIGHT); sv_accelerate, sv_friction, sv_stopspeed the movement's own. A map's rules give its game's
+		// (limen::PlayerRulesBehavior: Portal's, System Shock 2's)
 		"movement": {
 			"walk": 3.81,
 			"move": 4.83,
@@ -51,7 +52,6 @@
 			"mask": "player",
 		
 			"mass": 80,
-			"friction": 0.90,
 			"restitution": 0.0
 		},
 		"camera": {

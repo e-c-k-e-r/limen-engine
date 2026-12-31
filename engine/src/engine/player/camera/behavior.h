@@ -74,6 +74,10 @@ namespace limen {
 			struct { float amplitude = 0.0f, frequency = 0.0f, seconds = 0.0f; double start = -1.0, next = 0.0; pod::Vector3f aim = {}; float aimRoll = 0.0f, roll = 0.0f; pod::Vector3f applied = {}; } shaking;
 			// a lunge: how far, out and back over how long, from when (-1 none); what of it was put on the camera last tick
 			struct { float by = 0.0f, out = 0.0f, back = 0.0f; double start = -1.0; pod::Vector3f applied = {}; } lunging;
+			// its head's bob as it walks (Dark's player head, its footfalls'): down and to the side (to each in turn) at each step's middle, metres; its
+			// roll as it strafes, radians at a full strafe (none: Source's sv_rollangle 0); how much of it there is now, eased in and out; what of it was
+			// put on the camera last tick
+			struct { float down = 0.0f, side = 0.0f, roll = 0.02f; float weight = 0.0f; pod::Vector3f applied = {}; } bob;
 
 			// its look in a record (a save's player): its camera's turn about the body, and how far it is turned
 			void pack( limen::Object&, limen::record::Writer& );

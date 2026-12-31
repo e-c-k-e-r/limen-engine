@@ -14,6 +14,7 @@
 #include <limen/ext/openvr/openvr.h>
 #include <limen/utils/math/physics.h>
 #include <limen/utils/math/physics/common.h>
+#include <limen/utils/math/physics/narrowphase/sweep.h>
 #include <limen/spec/controller/controller.h>
 #include <limen/utils/io/inputs.h>
 #include <limen/utils/init/init.h>
@@ -23,10 +24,12 @@
 #define ONE_OVER_SIXTY 0.016666f
 
 namespace {
-	// noclip: no gravity and no collisions, else a player's body
-	void noclip( pod::PhysicsBody& body, bool noclipped ) {
-		if ( noclipped ) limen::physics::setGravity( body, pod::Vector3f{0,0,0} );
-		else limen::physics::setGravity( body );
+	// noclip: no gravity and no collisions, else a player's body, its own gravity given back (Portal's sv_gravity 600 its player's, not the world's)
+	void noclip( pod::PhysicsBody& body, bool noclipped, limen::PlayerMovementBehavior::State& m ) {
+		if ( noclipped ) {
+			if ( !( body.gravity == pod::Vector3f{0,0,0} ) ) m.unclipped = body.gravity;
+			limen::physics::setGravity( body, pod::Vector3f{0,0,0} );
+		} else limen::physics::setGravity( body, m.unclipped );
 		limen::physics::setColliderCategory( body, noclipped ? "NONE" : "PLAYER" );
 		limen::physics::setColliderMask( body, noclipped ? "NONE" : "PLAYER" );
 	}
@@ -64,7 +67,7 @@ void limen::PlayerMovementBehavior::initialize(limen::Object& self) {
 	limen::description::load( self, metadata );
 	LIMEN_BEHAVIOR_STATE_BIND_RECORD_HOOKS( metadata ); // crouched, on a ladder, in a save's player
 
-	if ( metadata.noclipped ) ::noclip( this->getComponent<pod::PhysicsBody>(), true );
+	if ( metadata.noclipped ) ::noclip( this->getComponent<pod::PhysicsBody>(), true, metadata );
 }
 
 void limen::PlayerMovementBehavior::tick(limen::Object& self) {
@@ -118,7 +121,7 @@ void limen::PlayerMovementBehavior::tick(limen::Object& self) {
 		TIMER(0.25, input.noclipToggle) {
 			bool state = !metadata.noclipped;
 			metadata.noclipped = state;
-			::noclip( physicsBody, state );
+			::noclip( physicsBody, state, metadata );
 			LIMEN_MSG_DEBUG_IN(Scene, "{}abled noclip: {}", (state ? "En" : "Dis"), limen::vector::toString(transform.position));
 		}
 	}
@@ -129,15 +132,19 @@ void limen::PlayerMovementBehavior::tick(limen::Object& self) {
 
 	currentSpeed *= input.magnitude;
 
-	float currentFriction = this->getComponent<limen::ObjectBehavior::State>().physics.friction; // its body's floor friction
 	if ( metadata.noclipped ) currentSpeed *= 1.5f;
-	if ( !metadata.floored || metadata.noclipped ) currentFriction = 1.0f;
 	if ( metadata.noclipped ) physicsBody.velocity = {};
 
+	// its way, slower backwards and sideways as its game has it (the share between ahead's and those for a way between them), and crouched
+	const float ahead = input.movement.y < 0.0f ? metadata.settings.back : 1.0f;
 	pod::Vector3f target = (axes.forward * input.movement.y) + (axes.right * input.movement.x);
 	if (limen::vector::norm(target) > 0) {
+		const float asked = std::sqrt( input.movement.x * input.movement.x + input.movement.y * input.movement.y );
+		const float shared = std::sqrt( input.movement.x * input.movement.x * metadata.settings.side * metadata.settings.side + input.movement.y * input.movement.y * ahead * ahead );
+		if ( !metadata.noclipped && asked > 0.0f ) currentSpeed *= shared / asked;
 		target = limen::vector::normalize(target);
 	}
+	if ( metadata.crouching && !metadata.noclipped ) currentSpeed *= metadata.settings.crouched;
 
 	// in water: over half under a surface moves where it looks like a swimmer, jump and crouch are up and down
 	// the step holds it up and slows it
@@ -332,9 +339,28 @@ void limen::PlayerMovementBehavior::tick(limen::Object& self) {
 		if ( physicsBody.velocity.y > 0.1f ) physicsBody.velocity = -metadata.ladder * metadata.settings.climb * 0.8f + pod::Vector3f{ 0, 1.5f, 0 };
 	}
 
-	// (its friction is what it keeps of its speed each sixtieth of a second)
-	const float kept = currentFriction < 1.0f ? std::pow( std::max( currentFriction, 0.0f ), dt * 60.0f ) : currentFriction;
-	physicsBody.velocity *= { kept, 1.0f, kept };
+	// on the ground it slows by its friction's share of its speed a second, of no less than its stop speed's (Source's Friction)
+	if ( metadata.floored && !metadata.noclipped ) {
+		const float across = std::sqrt( physicsBody.velocity.x * physicsBody.velocity.x + physicsBody.velocity.z * physicsBody.velocity.z );
+		if ( across > 1.0e-4f ) {
+			const float kept = std::max( across - std::max( across, metadata.settings.stop ) * metadata.settings.friction * dt, 0.0f ) / across;
+			physicsBody.velocity.x *= kept; physicsBody.velocity.z *= kept;
+		}
+	}
+	// (its friction is its own, above: what it touches drags it none, as Source's player is moved, not slid; a ramp's contact held it to a crawl)
+	physicsBody.material.staticFriction = physicsBody.material.dynamicFriction = 0.0f;
+	physicsBody.material.frictionCombine = pod::CombineMode::MIN;
+	// on ground it can stand on, gravity's pull along that ground is not felt (Source's WalkMove keeps to its ground: one stopped on Portal's 45
+	// degree ramps over stairs stays, as a box's foot on a tread does, and walks up them at its pace): what this tick's steps add along it given
+	// back first, the pull into it kept. Not as it leaves it (a jump)
+	if ( metadata.floored && !metadata.noclipped && physicsBody.object && physicsBody.world && physicsBody.velocity.y < 1.0f ) {
+		const auto under = limen::physics::sweep( physicsBody, {}, { 0, -0.05f, 0 }, *physicsBody.world, (uint32_t) physicsBody.collider.mask & ~(uint32_t) pod::Collider::CATEGORY_TRIGGER, 0.0f );
+		const pod::Vector3f g = limen::physics::getGravity( physicsBody );
+		if ( under.hit && limen::vector::isValid( g ) && under.contact.normal.y >= limen::physics::settings.groundedThreshold ) {
+			const auto n = limen::vector::normalize( under.contact.normal );
+			physicsBody.velocity -= ( g - n * limen::vector::dot( g, n ) ) * dt;
+		}
+	}
 
 	metadata.walking = (input.movement.x != 0 || input.movement.y != 0);
 	metadata.running = input.run;
@@ -349,6 +375,7 @@ void limen::PlayerMovementBehavior::tick(limen::Object& self) {
 		walk.ground = limen::physics::settings.groundedThreshold;
 		// (what it stands on as its body meets it: a player clip too, a ramp over a stair, Test Chamber 11's; not a trigger)
 		walk.mask = (uint32_t) physicsBody.collider.mask & ~(uint32_t) pod::Collider::CATEGORY_TRIGGER;
+		if ( !metadata.climbing && !metadata.swimming ) walk.fall = std::max( 0.0f, -physicsBody.velocity.y * dt );
 		const auto step = limen::motor::walk( physicsBody, transform, walk );
 		if ( step.rose != 0.0f && this->hasComponent<limen::PlayerCameraBehavior::State>() ) this->getComponent<limen::PlayerCameraBehavior::State>().stairOffset -= step.rose;
 		if ( step.grounded ) metadata.floored = true;
@@ -393,7 +420,7 @@ void limen::PlayerMovementBehavior::tick(limen::Object& self) {
 			physicsBody.velocity += target * std::clamp(
 				currentSpeed * factor - limen::vector::dot(physicsBody.velocity, target),
 				0.0f,
-				currentSpeed * 10.0f * dt
+				currentSpeed * ( metadata.floored ? metadata.settings.accelerate : metadata.settings.airAccelerate ) * dt
 			);
 		}
 
@@ -423,10 +450,34 @@ void limen::PlayerMovementBehavior::tick(limen::Object& self) {
 	if ( crouch != metadata.crouching ) {
 		if ( !physicsBody.object || physicsBody.collider.type != pod::ShapeType::CAPSULE ) { metadata.crouching = crouch; metadata.deltaCrouch = true; }
 		else if ( ( crouch || metadata.noclipped || ::roomToStand( physicsBody, metadata.settings.crouch, metadata.floored ) ) && ::crouched( physicsBody, metadata.settings.crouch, crouch ) ) {
-			if ( crouch && metadata.floored ) transform.position.y -= metadata.settings.crouch;
+			// (on the ground its feet stay where they are, down as it crouches, up as it stands: Source's FinishDuck and FinishUnDuck; in the air its
+			// head stays, its feet coming up or going down. Standing, they were put a crouch's height into what it stood on, which pushed it out: a
+			// cube it stood on was shoved away from under it)
+			if ( metadata.floored ) transform.position.y += crouch ? -metadata.settings.crouch : metadata.settings.crouch;
 			metadata.crouching = crouch;
 			metadata.deltaCrouch = true;
 		}
+	}
+
+	// its steps: on the ground, walking, fast enough across it, a step's share of time or of its stride gone; due at once as it starts again from
+	// standing
+	{
+		const auto& asked = metadata.settings.steps;
+		const float across = std::sqrt( physicsBody.velocity.x * physicsBody.velocity.x + physicsBody.velocity.z * physicsBody.velocity.z );
+		const float least = asked.least * ( metadata.crouching ? 2.0f / 3.0f : 1.0f ); // (Source's 60 units a second crouched, of 90)
+		if ( metadata.floored && metadata.walking && !metadata.noclipped && !metadata.climbing && !metadata.swimming && across > 0.05f && across >= least ) {
+			float share = 0.0f;
+			if ( asked.stride.x > 0.0f ) {
+				const float t = std::clamp( ( across - 1.524f ) / ( 4.572f - 1.524f ), 0.0f, 1.0f );
+				share = across * dt / std::max( 0.05f, asked.stride.x + ( asked.stride.y - asked.stride.x ) * t );
+			} else share = dt / std::max( 0.05f, ( across >= 5.588f ? asked.every.y : asked.every.x ) + ( metadata.crouching ? 0.1f : 0.0f ) );
+			metadata.stepPhase += share;
+			if ( metadata.stepDue || metadata.stepPhase >= 1.0f ) {
+				++metadata.stepsTaken;
+				metadata.stepPhase = metadata.stepDue ? 0.0f : metadata.stepPhase - std::floor( metadata.stepPhase );
+				metadata.stepDue = false;
+			}
+		} else if ( metadata.floored ) metadata.stepDue = true; // (stopped: its next is at once; not a landing's, whose sound is its own)
 	}
 
 	if ( physicsBody.object ) limen::physics::setVelocity(physicsBody, physicsBody.velocity + ground);
@@ -473,6 +524,16 @@ const limen::property::Table& limen::PlayerMovementBehavior::State::properties()
 		LIMEN_PROPERTY( settings.jump, "movement.jump", "jump velocity" ),
 		LIMEN_PROPERTY( settings.swim, "movement.swim", "swim speed, m/s" ).min( 0 ),
 		LIMEN_PROPERTY( settings.climb, "movement.climb", "ladder climb speed, m/s" ).min( 0 ),
+		LIMEN_PROPERTY( settings.back, "movement.back", "speed backwards, a share of ahead's" ).min( 0 ),
+		LIMEN_PROPERTY( settings.side, "movement.side", "speed sideways, a share of ahead's" ).min( 0 ),
+		LIMEN_PROPERTY( settings.crouched, "movement.crouched", "speed crouched, a share" ).min( 0 ),
+		LIMEN_PROPERTY( settings.accelerate, "movement.accelerate", "on the ground, how fast it gets to its speed: a share of it a second (sv_accelerate)" ).min( 0 ),
+		LIMEN_PROPERTY( settings.airAccelerate, "movement.air accelerate", "in the air, the same (sv_airaccelerate)" ).min( 0 ),
+		LIMEN_PROPERTY( settings.friction, "movement.friction", "on the ground, how fast it slows: a share of its speed a second (sv_friction)" ).min( 0 ),
+		LIMEN_PROPERTY( settings.stop, "movement.stop", "the least speed friction slows it by, m/s (sv_stopspeed)" ).min( 0 ),
+		LIMEN_PROPERTY( settings.steps.every, "movement.steps.every", "seconds between steps [walking, from 5.59 m/s]; a tenth more crouched" ),
+		LIMEN_PROPERTY( settings.steps.stride, "movement.steps.stride", "metres between steps [to 1.52 m/s, from 4.57]; 0: by `every`" ),
+		LIMEN_PROPERTY( settings.steps.least, "movement.steps.least", "the least speed across the ground that steps, m/s" ).min( 0 ),
 		LIMEN_PROPERTY( noclipped, "system.noclipped", "noclip (noclip key)" ).effects( NOCLIP ),
 	} );
 	return table;
@@ -481,7 +542,7 @@ namespace {
 	// a property change reapplies noclip to its body
 	void changed( limen::Entity& self, const limen::property::Property& property ) {
 		auto& metadata = self.getComponent<limen::PlayerMovementBehavior::State>();
-		if ( ( property.changes & limen::PlayerMovementBehavior::NOCLIP ) && self.hasComponent<pod::PhysicsBody>() ) ::noclip( self.getComponent<pod::PhysicsBody>(), metadata.noclipped );
+		if ( ( property.changes & limen::PlayerMovementBehavior::NOCLIP ) && self.hasComponent<pod::PhysicsBody>() ) ::noclip( self.getComponent<pod::PhysicsBody>(), metadata.noclipped, metadata );
 	}
 	static limen::init::Registration playerMovementProperties( []{ limen::property::bind<limen::PlayerMovementBehavior::State>( ::changed ); } );
 }
@@ -504,6 +565,7 @@ namespace {
 				.field<&limen::PlayerMovementBehavior::State::swimming>( "swimming" )
 				.field<&limen::PlayerMovementBehavior::State::climbing>( "climbing" )
 				.field<&limen::PlayerMovementBehavior::State::mounting>( "mounting" )
+				.field<&limen::PlayerMovementBehavior::State::stepsTaken>( "steps" )
 				.done();
 		} );
 	} );

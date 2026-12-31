@@ -28,13 +28,27 @@ namespace limen {
 				pod::Vector3f jump = {0, 8, 0};
 				float swim = 3.0f;
 				float climb = 3.0f; // ladder speed, m/s
+				// a game's way of moving (Source's gamemovement, Dark's player physics): its speed backwards and sideways, a share of its speed ahead, and
+				// crouched; how fast it gets to its speed, on the ground and in the air, a share of it a second (sv_accelerate, sv_airaccelerate); how fast
+				// it slows on the ground, a share of its speed a second, of no less than `stop` (sv_friction, sv_stopspeed)
+				float back = 1.0f, side = 1.0f, crouched = 1.0f / 3.0f;
+				float accelerate = 10.0f, airAccelerate = 10.0f;
+				float friction = 4.0f, stop = 2.54f;
+				// its steps: from `least` fast across the ground, one each of `every`'s seconds, the first walking, the second from 5.59 m/s (Source's 0.4
+				// and 0.3, a tenth more crouched), or, a stride given, each of its metres (System Shock 2's: the first up to 1.52 m/s, the second from 4.57)
+				struct { pod::Vector2f every = { 0.4f, 0.3f }; pod::Vector2f stride = {}; float least = 2.29f; } steps;
 			} settings;
+			// the steps it has taken, and how far it is into the next (0 to 1); one is due as it starts walking (runtime)
+			uint32_t stepsTaken = 0;
+			float stepPhase = 0.0f;
+			bool stepDue = true;
 
 			bool walking = false;
 			bool running = false;
 			bool crouching = false;
 			bool floored = true;
 			bool noclipped = false; // `system.noclipped`: initial and current state
+			pod::Vector3f unclipped = { NAN, NAN, NAN }; // its own gravity, given back as noclip ends (none: the world's) (runtime)
 			bool deltaCrouch = false;
 			bool swimming = false;
 			bool climbing = false; // on a ladder
