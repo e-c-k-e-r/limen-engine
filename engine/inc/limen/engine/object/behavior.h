@@ -73,6 +73,9 @@ namespace limen {
 			bool outside = false; // (runtime) told it is out of the world, until it is back
 			limen::stl::vector<Medium> medium;
 			bool holdable = false; // the player can carry it: a light, moving prop
+			// how it is carried (Source's preferred carry angles): `turn` its turn to the holder's facing (unset: its own as taken, aligned); `upright` (a
+			// floor turret's) taken not upright, it faces where the holder looks, level while that is down
+			struct { pod::Quaternion<> turn = { NAN, NAN, NAN, NAN }; bool upright = false; } carried;
 			struct { bool persist = false; } region; // survives its region's release
 		#if !LIMEN_ENV_DREAMCAST
 			struct { pod::Vector3f albedo = { NAN, NAN, NAN }; } gi; // its colour to the GI as a moving body; unset: grey

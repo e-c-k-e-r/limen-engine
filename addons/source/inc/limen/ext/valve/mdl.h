@@ -7,7 +7,7 @@ namespace ext {
 	namespace valve {
 		// a model's mass in kg, its surface over its materials', its collider's mass centre, its solid's damping (its .phy's, per second: linear, of its
 		// turn); `read`: a model was read into it
-		struct ModelBody { float mass = 0; limen::stl::string surface; bool centered = false; pod::Vector3f center = {}; float damping = 0, rotdamping = 0; bool read = false; int32_t contents = 0; /* its QC's $contents (CONTENTS_GRATE 0x8: a fence) */ };
+		struct ModelBody { float mass = 0; limen::stl::string surface; bool centered = false; pod::Vector3f center = {}; float damping = 0, rotdamping = 0; bool read = false; int32_t contents = 0; /* its QC's $contents (CONTENTS_GRATE 0x8: a fence) */ pod::Vector3f carryAngles = { NAN, NAN, NAN }; /* its $keyvalues' physgun_interactions preferred_carryangles, "p y r" (a car battery's) */ };
 		// a model's meshes into a map's import: per body part the one `body` picks, materials from skin family `skin`, the mesh named by mdlVariant
 		bool loadMdl( limen::graph::ImportContext& import, const limen::stl::string& filename, int32_t body = 0, int32_t skin = 0, ModelBody* modelBody = NULL );
 		// a model's mesh name for a body and skin: the filename for 0 and 0

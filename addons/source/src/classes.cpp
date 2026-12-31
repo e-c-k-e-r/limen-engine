@@ -1316,6 +1316,8 @@ void ext::valve::describeEntity( limen::graph::ImportContext& import, int32_t in
 		// (what the player lifts: Half-Life 2's 35 kg, Portal's 85: its cube is 40)
 		const float lift = ext::valve::portal::game( import ) ? ext::valve::portal::LIFT_MASS : 35.0f;
 		if ( !keys.holdable ) { b.set( "holdable", mass > 0.0f && mass <= lift && !preventPickup ); keys.holdable = true; } // a still prop's mass is 0 (one held still is not held while it is)
+		// carried at its model's angles to the player's facing (CPhysicsProp's preferred_carryangles: a car battery's), as an entity's angles turn
+		if ( model.read && !limen::property::isUnset( model.carryAngles.x ) ) b.set( "carried.turn", limen::quaternion::euler( model.carryAngles.x * RAD, -model.carryAngles.y * RAD, -model.carryAngles.z * RAD ) );
 	}
 	// a weapon or an item: an item of the inventory's, a body that moves, its model's mass (ext::valve::describeItem)
 	else if ( ( ext::valve::describesItem( classname ) || classname == "item_item_crate" ) && 0 <= node.mesh && node.mesh < (int32_t) import.model->meshes.size() ) {

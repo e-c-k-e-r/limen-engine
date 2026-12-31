@@ -363,6 +363,15 @@ namespace impl {
 			const limen::stl::string surface( at, strnlen( at, mdlBuffer.size() - mdlHdr->surfacepropindex ) );
 			if ( !surface.empty() ) modelBody->surface = limen::string::lowercase( surface );
 		}
+		// how a player carries it, Source's CPhysicsProp's (its $keyvalues, one "mdlkeyvalue" block)
+		if ( 0 < mdlHdr->keyvalueindex && 0 < mdlHdr->keyvaluesize && (size_t) mdlHdr->keyvalueindex + (size_t) mdlHdr->keyvaluesize <= mdlBuffer.size() ) {
+			const char* text = (const char*) mdlBuffer.data() + mdlHdr->keyvalueindex;
+			ext::valve::KeyValues keys;
+			ext::valve::parseKeyValues( keys, limen::stl::string( text, strnlen( text, (size_t) mdlHdr->keyvaluesize ) ) );
+			const auto* interactions = keys.find( "physgun_interactions" );
+			for ( const auto& block : keys.children ) if ( !interactions && block.block ) interactions = block.find( "physgun_interactions" );
+			if ( interactions && interactions->block ) if ( const auto angles = interactions->get( "preferred_carryangles" ); !angles.empty() ) modelBody->carryAngles = impl::triple( angles );
+		}
 	}
 
 	// read the skeleton: source is right handed z up, x forward, y left; the engine is left handed y up, z forward, x right

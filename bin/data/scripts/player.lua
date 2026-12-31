@@ -17,7 +17,7 @@ if not timers.throw:running() then timers.throw:start(); end
 -- CPlayerPickupController and CGrabController; Source units noted, metres here): it weighs a kilogram while held, floats where the hold puts it,
 -- keeps how it was turned to the player's facing (not the eye's pitch), turned to the nearest axis within 30 degrees; let go when held back too long
 local UNIT = 0.0254
-local hands = { mass = 0, turn = nil, inside = nil, error = 0, since = 0 }
+local hands = { mass = 0, turn = nil, upright = false, inside = nil, error = 0, since = 0 }
 -- what they carry, 0 nothing (the gravity gun reads it)
 local carry = ent:properties( "carry", { uid = { 0, "what the hands carry, 0 nothing", min = 0 } } )
 -- setup light
@@ -85,14 +85,29 @@ local function holdPoint( eye, physics )
 end
 local function eyeOf() return fixedCamera and ent:getComponent( "Transform" ):flatten() or camera.transform:flatten() end
 
--- a prop taken hold of: a kilogram while held, weightless, its turn to the player's facing kept (aligned)
+-- how what is taken is carried: its own turn to the facing (`carried.turn`: a car battery's), or upright as the eye looks (`carried.upright`, a
+-- floor turret taken not upright); nil, false: its turn as taken
+local function preferred( prop, orientation )
+	local turn = prop:property( "carried.turn" )
+	if type( turn ) == "table" and turn[1] then return Quaternion( turn[1], turn[2], turn[3], turn[4] ), false end
+	return nil, prop:property( "carried.upright" ) == true and orientation:rotate( Vector3f( 0, 1, 0 ) ).y <= 0.9
+end
+-- its turn as the eye looks: upright, facing where it looks, pitched up with it as it looks up (a turret's PreferredCarryAngles); else its turn to the facing
+local function carriedTurn( eye, turn, upright )
+	if upright then return eye:axes().forward.y >= 0 and eye.orientation or facingOf( eye ) end
+	return facingOf( eye ):multiply( turn )
+end
+
+-- a prop taken hold of: a kilogram while held, weightless, its turn to the player's facing kept (aligned), or as it prefers
 local function takeHold( prop )
 	local physics = prop:getComponent( "PhysicsBody" )
 	local transform = prop:getComponent( "Transform" ):flatten()
 	carry.uid = prop:uid()
 	ent:setProperty( "inventory.carrying", carry.uid ) -- (what is in hand holds its fire: +attack throws, +attack2 drops)
 	hands.mass = physics:getMass()
-	hands.turn = aligned( facingOf( eyeOf() ):inverse():multiply( transform.orientation ) )
+	local turn, upright = preferred( prop, transform.orientation )
+	hands.turn = turn or aligned( facingOf( eyeOf() ):inverse():multiply( transform.orientation ) )
+	hands.upright = upright
 	hands.inside = transform.orientation:inverse():rotate( centreOf( physics ) - transform.position ) -- (its centre in its own axes, as it was taken)
 	hands.error, hands.since = 0, time.current()
 	physics:setMass( 1 )
@@ -115,7 +130,6 @@ local function letGo( throw )
 		physics:applyImpulse( eyeOf():axes().forward * ( 1000 * UNIT * factor ) )
 		local spin = Vector3f( math.random() * 2 - 1, math.random() * 2 - 1, math.random() * 2 - 1 )
 		if spin:norm() > 0 then physics:applyAngularVelocity( Quaternion.axisAngle( spin:normalize(), math.rad( 10 ) * factor ), 0.1 ) end
-		playUiSound("phys_launch"..math.random(1,4))
 	end
 	return true
 end
@@ -159,7 +173,7 @@ local function tickHands( transform, axes )
 	if inputs.action( "attack2" ) then letGo( false ) return end
 	local eye = eyeOf()
 	local target = holdPoint( eye, physics )
-	local want = facingOf( eye ):multiply( hands.turn )
+	local want = carriedTurn( eye, hands.turn, hands.upright )
 	local origin
 	origin, want = physics:heldThrough( eye.position, target - want:rotate( hands.inside ), want, physicsBody ) -- (gone through a portal the eye looks through, or across one either went through: held past it)
 	physics:driveTo( origin, want, 0, 1000 * UNIT, math.rad( 3600 ) )

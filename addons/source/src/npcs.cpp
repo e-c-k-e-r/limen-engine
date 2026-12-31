@@ -331,6 +331,7 @@ bool ext::valve::describeNpc( limen::graph::ImportContext& import, const pod::No
 		b.set( "physics.type", "hull" ).set( "physics.mass", 30.0f ).set( "physics.model mass", true ).set( "physics.category", "dynamic" ); // (its .phy: on its legs, it tips)
 		keys.bodied = true;
 		b.set( "holdable", true ); keys.holdable = true; // (npc_turret_floor.h's Use: PickupObject, its mass and size not limited)
+		b.set( "carried.upright", true ); // (taken not upright, it is carried upright: its HasPreferredCarryAnglesForPlayer)
 		b.set( "actor.faction", limen::stl::string( citizen ? "player_ally" : "combine" ) ).set( "actor.class", classname );
 		b.set( "npc.on", ( flags & 64 ) == 0 );
 		b.set( "npc.sight.cones", limen::stl::vector<limen::NpcBehavior::Cone>{ ::cone( 132.8f, 1200.0f ) } );

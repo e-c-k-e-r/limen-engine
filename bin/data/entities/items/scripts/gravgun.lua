@@ -10,7 +10,7 @@ local UNIT = 0.0254
 local reach = { hold = 250 * UNIT, pull = 1000 * UNIT, punt = 250 * UNIT }
 local maxMass = 250
 local timers = { primary = 0, secondary = 0, pulse = 0 }
-local held = { uid = 0, mass = 0, turn = nil, inside = nil, error = 0, since = 0 }
+local held = { uid = 0, mass = 0, turn = nil, facing = nil, upright = false, inside = nil, error = 0, since = 0 }
 local was = { attack = false, attack2 = false }
 local heavyLatch = false
 local looks = {
@@ -54,6 +54,7 @@ local function glow( image, at, size, seconds )
 	if not effect.view( image, ent, size, seconds, "additive" ) then effect.add( image, at, size, seconds, "additive" ) end
 end
 local function centreOf( physics ) local b = physics:bounds() return ( b.min + b.max ) * 0.5, ( b.max - b.min ) * 0.5 end
+local function facingOf( eye ) local forward = eye:axes().forward return Quaternion.axisAngle( Vector3f( 0, 1, 0 ), math.atan2( forward.x, forward.z ) ) end
 -- the launch's look: a beam from what went to the gun, its core flaring
 local function blast( eye, at )
 	local from = muzzle( eye )
@@ -90,7 +91,8 @@ local function release( holder, eye, launch )
 end
 ent:addHook( "item:Holster.%UID%", function( payload ) release( entities.get( payload.holder ), nil, false ) end )
 
--- take hold: it weighs a kilogram while held (it does not push the player about), floats, keeps how it is turned to the eye
+-- take hold: it weighs a kilogram while held (it does not push the player about), floats, keeps how it is turned to the eye, or is carried as it
+-- prefers (player.lua's: `carried.turn` to the facing, `carried.upright` a floor turret taken not upright)
 local function takeHold( holder, eye, prop )
 	local physics = prop:getComponent( "PhysicsBody" )
 	held.uid = prop:uid()
@@ -98,6 +100,9 @@ local function takeHold( holder, eye, prop )
 	held.mass = physics:getMass()
 	local transform = prop:getComponent( "Transform" ):flatten()
 	held.turn = eye.orientation:inverse():multiply( transform.orientation )
+	local facing = prop:property( "carried.turn" )
+	held.facing = type( facing ) == "table" and facing[1] and Quaternion( facing[1], facing[2], facing[3], facing[4] ) or nil
+	held.upright = not held.facing and prop:property( "carried.upright" ) == true and transform.orientation:rotate( Vector3f( 0, 1, 0 ) ).y <= 0.9
 	held.inside = transform.orientation:inverse():rotate( centreOf( physics ) - transform.position ) -- (its centre in its own axes, as it was taken)
 	held.error, held.since = 0, now()
 	spec.holding = true
@@ -179,6 +184,7 @@ ent:bind( "tick", function( self )
 		local centre = centreOf( physics )
 		local target = holdPoint( holder, eye, physics )
 		local want = eye.orientation:multiply( held.turn )
+		if held.upright then want = forward.y >= 0 and eye.orientation or facingOf( eye ) elseif held.facing then want = facingOf( eye ):multiply( held.facing ) end
 		local origin
 		origin, want = physics:heldThrough( eye.position, target - want:rotate( held.inside ), want, holder:getComponent( "PhysicsBody" ) ) -- (gone through a portal the eye looks through, or across one either went through: held past it)
 		physics:driveTo( origin, want, 0, 1000 * UNIT, math.rad( 3600 ) )

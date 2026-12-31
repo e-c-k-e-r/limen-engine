@@ -416,6 +416,8 @@ const limen::property::Table& limen::ObjectBehavior::State::properties() {
 		LIMEN_PROPERTY( physics.angularDamping, "physics.angularDamping", "angular damping, per second" ).min( 0 ).effects( BODY ),
 		LIMEN_PROPERTY( medium, "medium", "media volumes: water or ladder" ).effects( MEDIA ),
 		LIMEN_PROPERTY( holdable, "holdable", "player can carry it (light, movable)" ),
+		LIMEN_PROPERTY( carried.turn, "carried.turn", "its turn to its holder's facing while carried; unset = its own as taken" ),
+		LIMEN_PROPERTY( carried.upright, "carried.upright", "taken not upright, carried facing where its holder looks (Source's floor turret)" ),
 		LIMEN_PROPERTY( region.persist, "region.persist", "persist when its region unloads" ),
 	#if !LIMEN_ENV_DREAMCAST
 		LIMEN_PROPERTY( gi.albedo, "gi.albedo", "GI colour when moving; unset = grey" ),

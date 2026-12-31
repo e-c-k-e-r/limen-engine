@@ -1480,6 +1480,7 @@ TEST(SourceClass_TheRestOfAnEntitysDescriptionIsWrittenAtImport, {
 	const auto sky = add( R"({ "classname": "prop_physics", "model": "models/crate.mdl", "skyboxed": true })" ); limen::graph::ownModel( import ).nodes[sky].mesh = 0;
 	const auto stand = add( R"({ "classname": "prop_static", "model": "models/table.mdl" })" ); limen::graph::ownModel( import ).nodes[stand].mesh = 1;
 	for ( auto i : { crate, still, sky } ) { keyed[i].model.mass = 20.0f; keyed[i].model.read = true; } // (as their model was read)
+	keyed[crate].model.carryAngles = { 15, 180, 0 }; // (a car battery's preferred_carryangles: it faces the player, tipped back)
 	for ( auto i : { table, stand } ) { keyed[i].model.mass = 50.0f; keyed[i].model.read = true; }
 	for ( auto i : { crate, table, still, sky, stand } ) describe( i );
 	EXPECT_EQ( descriptionOf( crate )["physics"]["type"].as<limen::stl::string>( "" ), limen::stl::string( "obb" ) );
@@ -1488,6 +1489,13 @@ TEST(SourceClass_TheRestOfAnEntitysDescriptionIsWrittenAtImport, {
 	EXPECT_TRUE( descriptionOf( crate )["holdable"].as<bool>( false ) );
 	EXPECT_NEAR( descriptionOf( table )["physics"]["mass"].as<float>( 0.0f ), 100.0f, 0.0f );
 	EXPECT_FALSE( descriptionOf( table )["holdable"].as<bool>( true ) ); // (heavier than one is held)
+	{
+		const auto& turn = descriptionOf( crate )["carried"]["turn"];
+		const auto want = limen::quaternion::euler( 15.0f * 3.14159265f / 180.0f, -3.14159265f, 0.0f );
+		EXPECT_TRUE( turn.is_array() && turn.size() == 4 );
+		if ( turn.is_array() && turn.size() == 4 ) for ( size_t i = 0; i < 4; ++i ) EXPECT_NEAR( turn[i].as<float>( 0.0f ), want[i], 1.0e-5f );
+		EXPECT_TRUE( descriptionOf( table )["carried"]["turn"].is_null() ); // (none: its own as taken)
+	}
 	// motion disabled: its mass kept, held still until EnableMotion (the player's use takes nothing held still)
 	EXPECT_EQ( descriptionOf( still )["physics"]["category"].as<limen::stl::string>( "" ), limen::stl::string( "dynamic" ) );
 	EXPECT_NEAR( descriptionOf( still )["physics"]["mass"].as<float>( 0.0f ), 20.0f, 0.0f );
