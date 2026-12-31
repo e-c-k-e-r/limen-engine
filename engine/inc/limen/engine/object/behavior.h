@@ -64,10 +64,13 @@ namespace limen {
 				bool still = false; // held where it is with its mass, as the physics gun freezes, until let move (Source's Motion Disabled, EnableMotion)
 				bool collides = true; // off: its body meets nothing, nothing meets it (Source's DisableCollision: an elevator's opened doors)
 				bool seeThrough = false; // NPCs see what is behind it, though it stops what moves and is shot (glass: Source's CONTENTS_WINDOW)
+				bool steady = false; // what moves and meets it never pushes it (Source's NPCs: the player can't shove them), pod::PhysicsBody::steady
 				float friction = 0.5f, dynamicFriction = 0.3f, rollingFriction = 0.0f, spinningFriction = 0.0f, restitution = 0.2f;
 				uint8_t frictionCombine = 0, restitutionCombine = 1; // pod::CombineMode: average, min, multiply, max
 				float linearDamping = 0.0f, angularDamping = 0.02f;
+				pod::Vector2f limits = {}; // how far from the world's origin along an axis, and how fast along one, before it is out of the world (OnOutOfWorld)
 			} physics;
+			bool outside = false; // (runtime) told it is out of the world, until it is back
 			limen::stl::vector<Medium> medium;
 			bool holdable = false; // the player can carry it: a light, moving prop
 			struct { bool persist = false; } region; // survives its region's release

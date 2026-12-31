@@ -393,13 +393,10 @@ namespace {
 	rayHit.invoker = body;
 	rayHit.contact.penetration = maxDistance;
 
-	auto& dynamicBvh = world.dynamicBvh;
-	auto& staticBvh = world.staticBvh;
 	auto& bodies = world.bodies;
 
 	STATIC_THREAD_LOCAL(limen::stl::vector<pod::BVH::index_t>, candidates);
-	impl::queryBVH( dynamicBvh, ray, candidates );
-	if ( limen::physics::settings.useSplitBvhs ) impl::queryBVH( staticBvh, ray, candidates );
+	impl::queryWorld( world, ray, candidates, maxDistance );
 
 
 	for ( auto i : candidates ) {

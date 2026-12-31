@@ -147,3 +147,20 @@ TEST(Sweep_MeetsAHullOfPiecesPieceByPiece, {
 	EXPECT_NEAR( hit.contact.penetration, 0.5f, 2.0e-3f ); // (its side, half a metre out, to the wall at 1)
 	EXPECT_NEAR( hit.contact.normal.x, -1.0f, 1.0e-3f );
 })
+
+// a fast body launched from inside what it spares (a turret's slug, in the turret's ball): it flies on, its way ahead not stopped by that
+TEST(Sweep_AFastBodyFliesOutOfWhatItSpares, {
+	Bodies b;
+	auto& turret = b.add( pod::Sphere{ 0.9f }, pod::Vector3f{ 0, 0, 0 } );
+	auto& slug = b.add( pod::Sphere{ 0.3f }, pod::Vector3f{ 0.2f, 0, 0.5f }, 1.0f );
+	limen::physics::setGravity( slug, pod::Vector3f{} );
+	b.objects.front().setUid();
+	slug.spared = b.objects.front().uid();
+	EXPECT_TRUE( slug.spared != 0 && turret.object == &b.objects.front() );
+	b.ready();
+	limen::physics::setVelocity( slug, { 0, 0, 60.0f } );
+	limen::physics::step( b.world, 1.0f / 60.0f );
+	EXPECT_TRUE( slug.velocity.z > 50.0f );
+	EXPECT_TRUE( slug.transform->position.z > 1.0f );
+	b.objects.front().unsetUid();
+})

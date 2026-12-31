@@ -398,6 +398,7 @@ void impl::resolveManifold( pod::PhysicsBody& a, pod::PhysicsBody& b, pod::Manif
 	// ignore if a body is a trigger
 	if ( (a.collider.category & pod::Collider::CATEGORY_TRIGGER) || (b.collider.category & pod::Collider::CATEGORY_TRIGGER) ) return;
 
+	const impl::Steadied steadied( manifold );
 	if ( limen::physics::settings.blockContactSolver ) {
 		if ( impl::blockSolver( a, b, manifold, dt ) ) return;
 	}
@@ -405,11 +406,14 @@ void impl::resolveManifold( pod::PhysicsBody& a, pod::PhysicsBody& b, pod::Manif
 }
 
 void impl::prepareManifolds( limen::stl::vector<pod::Manifold>& manifolds, float dt ) {
-	for ( auto& manifold : manifolds ) for ( auto& contact : manifold.points ) {
-		impl::prepareRestitution( *manifold.a, *manifold.b, contact, dt );
-		impl::prepareFriction( *manifold.a, *manifold.b, contact );
+	for ( auto& manifold : manifolds ) {
+		const impl::Steadied steadied( manifold );
+		for ( auto& contact : manifold.points ) {
+			impl::prepareRestitution( *manifold.a, *manifold.b, contact, dt );
+			impl::prepareFriction( *manifold.a, *manifold.b, contact );
+		}
 	}
-	if ( limen::physics::settings.warmupSolver ) for ( auto& manifold : manifolds ) impl::warmupManifold( *manifold.a, *manifold.b, manifold, dt );
+	if ( limen::physics::settings.warmupSolver ) for ( auto& manifold : manifolds ) { const impl::Steadied steadied( manifold ); impl::warmupManifold( *manifold.a, *manifold.b, manifold, dt ); }
 }
 
 void impl::solveManifold( limen::stl::vector<pod::Manifold>& manifolds, float dt ) {

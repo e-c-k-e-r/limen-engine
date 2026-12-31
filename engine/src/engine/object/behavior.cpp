@@ -217,7 +217,8 @@ void limen::ObjectBehavior::configure( pod::PhysicsBody& body, const limen::Obje
 	material.restitution = physics.restitution;
 	material.frictionCombine = (pod::CombineMode) physics.frictionCombine;
 	material.restitutionCombine = (pod::CombineMode) physics.restitutionCombine;
-	for ( auto* each = &body; each; each = each->next ) each->seeThrough = physics.seeThrough;
+	for ( auto* each = &body; each; each = each->next ) { each->seeThrough = physics.seeThrough; each->steady = physics.steady; }
+	body.limits = physics.limits;
 	body.linearDamping = physics.linearDamping;
 	body.angularDamping = physics.angularDamping;
 	if ( !physics.inertia ) body.inverseInertiaTensor = { 0.0f, 0.0f, 0.0f };
@@ -315,6 +316,13 @@ void limen::ObjectBehavior::tick( limen::Object& self ) {
 	}
 #endif
 
+	// out of the world (its body past its limits: Source's IsInWorld), told once until it is back
+	if ( this->hasComponent<pod::PhysicsBody>() ) {
+		const bool outside = this->getComponent<pod::PhysicsBody>().activity.outside;
+		if ( outside && !metadata.outside ) limen::io::fire( self, "OnOutOfWorld", {}, this->uid() );
+		metadata.outside = outside;
+	}
+
 	if ( metadata.transform.trackParent && this->hasParent() ) {
 		auto& parent = this->getParent();
 		auto& transform = this->getComponent<pod::Transform<>>();
@@ -395,6 +403,7 @@ const limen::property::Table& limen::ObjectBehavior::State::properties() {
 		LIMEN_PROPERTY( physics.still, "physics.still", "held where it is with its mass until let move (EnableMotion)" ).effects( STILL ),
 		LIMEN_PROPERTY( physics.collides, "physics.collides", "it meets what it meets; off: nothing (DisableCollision)" ).effects( COLLIDES ),
 		LIMEN_PROPERTY( physics.seeThrough, "physics.see through", "NPCs see what is behind it (glass)" ).effects( BODY ),
+		LIMEN_PROPERTY( physics.steady, "physics.steady", "what moves and meets it never pushes it (Source's NPCs)" ).effects( BODY ),
 		LIMEN_PROPERTY( physics.friction, "physics.friction", "static friction (player: floor slowdown)" ).min( 0 ).effects( BODY ),
 		LIMEN_PROPERTY( physics.dynamicFriction, "physics.dynamicFriction", "sliding friction" ).min( 0 ).effects( BODY ),
 		LIMEN_PROPERTY( physics.rollingFriction, "physics.rollingFriction", "rolling friction" ).min( 0 ).effects( BODY ),
@@ -403,6 +412,7 @@ const limen::property::Table& limen::ObjectBehavior::State::properties() {
 		LIMEN_PROPERTY( physics.frictionCombine, "physics.frictionCombine", "friction combine mode" ).named( combine ).effects( BODY ),
 		LIMEN_PROPERTY( physics.restitutionCombine, "physics.restitutionCombine", "bounce combine mode" ).named( combine ).effects( BODY ),
 		LIMEN_PROPERTY( physics.linearDamping, "physics.linearDamping", "linear damping, per second" ).min( 0 ).effects( BODY ),
+		LIMEN_PROPERTY( physics.limits, "physics.limits", "how far from the world's origin along an axis and how fast along one before it is out of the world (OnOutOfWorld), m and m/s; 0 none" ).effects( BODY ),
 		LIMEN_PROPERTY( physics.angularDamping, "physics.angularDamping", "angular damping, per second" ).min( 0 ).effects( BODY ),
 		LIMEN_PROPERTY( medium, "medium", "media volumes: water or ladder" ).effects( MEDIA ),
 		LIMEN_PROPERTY( holdable, "holdable", "player can carry it (light, movable)" ),

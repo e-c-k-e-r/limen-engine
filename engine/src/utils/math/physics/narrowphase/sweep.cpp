@@ -206,8 +206,7 @@ pod::RayQuery limen::physics::sweep( const pod::PhysicsBody& shape, const pod::V
 
 	STATIC_THREAD_LOCAL(limen::stl::vector<pod::BVH::index_t>, candidates);
 	candidates.clear();
-	impl::queryBVHPlace( world.dynamicBvh, swept, candidates );
-	if ( limen::physics::settings.useSplitBvhs ) impl::queryBVHPlace( world.staticBvh, swept, candidates );
+	impl::queryWorldPlace( world, swept, candidates );
 	STATIC_THREAD_LOCAL(limen::stl::vector<pod::BVH::index_t>, triangles);
 	for ( auto i : candidates ) {
 		const auto* b = world.bodies[i];

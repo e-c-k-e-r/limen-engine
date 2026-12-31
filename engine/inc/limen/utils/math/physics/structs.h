@@ -417,6 +417,7 @@ namespace pod {
 		bool kinematic = false;
 		bool frozen = false;
 		bool settled = false; // it has had a step (or was woken): what it came inside of is behind it
+		bool outside = false; // past its limits as of its last step
 		const PhysicsBody* emerging = NULL; // what still it was sent off inside of (a launcher's ball in its barrel): not met until it is out of it
 		float frozenInverseMass = 0.0f;
 		pod::PhysicsBody* referenceFrame = NULL;
@@ -610,6 +611,12 @@ namespace pod {
 		pod::PhysicsBody* owner = NULL;
 		size_t spared = 0; // an entity (uid) whose bodies it never meets: a projectile its launcher's (Source's owner, Dark's launcher); 0 none
 		bool seeThrough = false; // what an NPC sees through, a shot still meets (Source's windows; Dark's objects but doors and AI_BlkVis ones)
+		// moved by its own velocity alone: to what moves and meets it (the player, a thrown prop) it is as heavy as the world, stopping it or pushing
+		// it and never pushed (Source's NPCs' shadow bodies); two steady ones push each other as any two bodies (impl::Steadied)
+		bool steady = false;
+		// how far from the world's origin along an axis, and how fast along one, it may go before it is out of the world (Source's IsInWorld: 16384
+		// units, 2000 a second), metres and metres a second; 0 no bound. Out, its entity is woken (activity.outside)
+		pod::Vector2f limits = {};
 		pod::PhysicsBody* parent = NULL;
 		const pod::Transform<>* parentSeen = NULL;
 		uint32_t parentRevision = 0; // World::bodiesRevision at that lookup
@@ -738,6 +745,7 @@ namespace limen {
 		};
 		BodyIndex bodyIndex;
 		uint32_t bodiesRevision = 0;
+		uint32_t bodiesRemoved = 0; // bodies taken away: each moves those after it down a place (a BVH built before has other bodies' indices)
 
 		// media the bodies are in, locked because loads change it while the step reads it
 		struct Media {

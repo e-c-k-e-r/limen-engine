@@ -1166,6 +1166,10 @@ void ext::valve::describeEntity( limen::graph::ImportContext& import, int32_t in
 		b.set( "io.links", keys.links );
 	}
 	if ( keys.has( "hammerid" ) ) b.id( limen::description::Id::of( keys.text( "hammerid" ) ) );
+	// one that tells as it is out of the world (a box Portal makes again): out past 16384 units from the origin, or faster than 2000 a second along an
+	// axis (CBaseEntity::IsInWorld)
+	if ( std::any_of( keys.links.begin(), keys.links.end(), []( const limen::io::Link& link ) { return limen::string::lowercase( link.relation ) == "onoutofworld"; } ) )
+		b.set( "physics.limits", pod::Vector2f{ 16384.0f * impl::sourceToMeters, 2000.0f * impl::sourceToMeters } );
 
 	// its prefab and model asset, once
 	const auto fromAsset = [&]( const char* prefab, const limen::stl::string& asset ) {

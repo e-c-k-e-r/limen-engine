@@ -272,11 +272,14 @@ void impl::portalStep( limen::physics::World& world, const limen::stl::vector<im
 			const float closing = std::max( 0.0f, -limen::vector::dot( body.velocity, normalOf( p ) ) ) * dt;
 			if ( middle.z - half.z > ON_PLANE + closing || middle.z + half.z < -p.depth ) continue;
 			// its middle is past the plane: only what came in from in front (in it last step, or past it within this one) is in it; out of the partner
-			// if it is within the opening, else still in it (tipped into its edge, held by the lining)
-			if ( middle.z < 0.0f ) {
+			// if it is within the opening, else still in it (tipped into its edge, held by the lining). Its middle is the point pass() carries through
+			// (its body's place), not its box's: a tilted turret's box, turned a quarter through a floor portal into a wall's, came out behind the
+			// wall's plane and went back, to and fro each step
+			const auto centre = localOf( p, impl::getTransform( body ).position );
+			if ( centre.z < 0.0f ) {
 				const float into = -limen::vector::dot( body.velocity, normalOf( p ) ) * dt;
-				if ( had != p.id && -middle.z > into + ON_PLANE ) continue;
-				if ( portal.leads && std::fabs( middle.x ) <= p.half.x && std::fabs( middle.y ) <= p.half.y ) { ::pass( world, body, portal ); in = body.portal; break; }
+				if ( had != p.id && -centre.z > into + ON_PLANE ) continue;
+				if ( portal.leads && std::fabs( centre.x ) <= p.half.x && std::fabs( centre.y ) <= p.half.y ) { ::pass( world, body, portal ); in = body.portal; break; }
 			}
 			in = p.id;
 			break;

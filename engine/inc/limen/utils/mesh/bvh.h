@@ -65,6 +65,7 @@ namespace pod {
 		};
 
 		bool dirty = false;
+		uint32_t removed = 0; // a world's: how many of its bodies had been taken away as it was built (one since: its indices may be others')
 
 		pod::AABB rootBounds;
 		limen::stl::vector<pod::BVH::index_t> indices;

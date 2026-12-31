@@ -1,11 +1,13 @@
 #include <limen/utils/math/physics/common.h>
 #include <limen/utils/math/physics/integration.h>
 #include <limen/utils/math/physics/solvers.h>
+#include <limen/utils/math/physics/constraints/contact.h>
 
 namespace {
 	// one position correction pass: `percent` of what is beyond the slop up to `limit`, `heldOnly` for static contacts
 	void correct( limen::stl::vector<pod::Manifold>& manifolds, float percent, float limit, bool heldOnly ) {
 		for ( auto& manifold : manifolds ) {
+			const impl::Steadied steadied( manifold );
 			auto& a = *manifold.a;
 			auto& b = *manifold.b;
 

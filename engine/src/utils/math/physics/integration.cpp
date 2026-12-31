@@ -219,6 +219,10 @@ void impl::integrateKinematic( pod::PhysicsBody& body, float dt ) {
 	}
 }
 
+namespace {
+	thread_local const pod::PhysicsBody* moving = nullptr; // (what integrate's way ahead is looked along for)
+	bool meets( const pod::PhysicsBody& other ) { return !moving || !impl::spares( *moving, other ); }
+}
 void impl::integrate( pod::PhysicsBody& body, float dt ) {
 	// only integrate awake and dynamic bodies
 	if ( !body.activity.awake || body.inverseMass == 0.0f ) return;
@@ -277,7 +281,9 @@ void impl::integrate( pod::PhysicsBody& body, float dt ) {
 		const float smallest = std::max( 0.005f, std::min( { extent.x, extent.y, extent.z } ) );
 		if ( distance > smallest * 0.5f ) {
 			const pod::Vector3f way = move / distance;
-			const auto hit = limen::physics::rayCast( pod::Ray{ ( body.bounds.min + body.bounds.max ) * 0.5f, way }, world, &body, distance + smallest, pod::Collider::CATEGORY_STATIC );
+			// (not what it never meets: a turret's slug starts inside the turret that fired it)
+			::moving = &body;
+			const auto hit = limen::physics::rayCast( pod::Ray{ ( body.bounds.min + body.bounds.max ) * 0.5f, way }, world, &body, distance + smallest, pod::Collider::CATEGORY_STATIC, &::meets );
 			if ( hit.hit && hit.contact.penetration - smallest < distance ) {
 				move = way * std::max( 0.0f, hit.contact.penetration - smallest );
 				const pod::Vector3f facing = limen::vector::dot( hit.contact.normal, way ) > 0.0f ? -hit.contact.normal : hit.contact.normal; // (toward it)

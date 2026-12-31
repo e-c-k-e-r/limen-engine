@@ -235,7 +235,8 @@ namespace {
 		b.set( "npc.move.walking", limen::stl::string( "ACT_WALK" ) ).set( "npc.move.running", limen::stl::string( "ACT_RUN" ) );
 		b.set( "physics.type", limen::stl::string( "capsule" ) ).set( "physics.radius", 13.0f * UNITS ).set( "physics.height", ( 72.0f - 26.0f ) * UNITS );
 		b.set( "physics.offset", pod::Vector3f{ 0, 36.0f * UNITS, 0 } ).set( "physics.mass", 80.0f ).set( "physics.inertia", false ).set( "physics.friction", 0.9f );
-		b.set( "physics.category", limen::stl::string( "npc" ) ).set( "physics.mask", limen::stl::string( "npc" ) );
+		// (a shadow body in Source: the player, a thrown prop, never shove it; it pushes what it walks into)
+		b.set( "physics.category", limen::stl::string( "npc" ) ).set( "physics.mask", limen::stl::string( "npc" ) ).set( "physics.steady", true );
 		keys.bodied = true;
 		if ( fights ) b.behavior( "AttackBehavior" ).behavior( "SearchBehavior" );
 		b.behavior( "PatrolBehavior" ).behavior( "HealthBehavior" ).behavior( "PerformBehavior" ); // (Perform: what scripts give it)

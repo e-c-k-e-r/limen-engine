@@ -188,6 +188,32 @@ TEST(Portal_ACharacterComesOutUpright, {
 	limen::physics::settings = saved;
 })
 
+// out of a portal on a 45 degree panel (Test Chamber 13's) a character that fell in slowly rises at least as out of a floor (Source's 0.7071
+// takes the panel's normal, 0.70710677)
+TEST(Portal_ACharacterOutOfAPanelsRisesAsOutOfAFloor, {
+	auto saved = limen::physics::settings;
+	Rooms rooms;
+	pod::Portal b;
+	limen::physics::getPortal( rooms.world, rooms.out, b );
+	// (its +z out and up the panel, towards -x: a quarter turn about y, then an eighth about the panel's right)
+	b.orientation = limen::quaternion::multiply( limen::quaternion::axisAngle( pod::Vector3f{ 0, 0, 1 }, -HALF_TURN * 0.25f ), limen::quaternion::axisAngle( pod::Vector3f{ 0, 1, 0 }, -HALF_TURN * 0.5f ) );
+	limen::physics::setPortal( rooms.world, b );
+	const auto out = limen::quaternion::rotate( b.orientation, pod::Vector3f{ 0, 0, 1 } );
+	EXPECT_NEAR( out.y, 0.7071f, 1e-3f );
+	limen::Object bodyObject;
+	auto& body = limen::physics::create( rooms.world, bodyObject, 80.0f, pod::Vector3f{} );
+	limen::physics::initialize( body, pod::Capsule{ .radius = 0.3f, .up = { 0, 0.5f, 0 } } );
+	body.angularFactor = {};
+	body.collider.category = pod::Collider::CATEGORY_PLAYER;
+	body.transform->position = { 0.0f, 0.85f, 0.0f };
+	float rose = -1.0f;
+	rooms.run( 1.0f, [&]{ if ( body.portalPasses == 1 && rose < 0.0f ) rose = body.velocity.y; } );
+	EXPECT_EQ( body.portalPasses, 1u );
+	EXPECT_TRUE( rose >= 7.0f ); // (its 7.62 m/s, less the rest of that step's fall)
+	limen::physics::destroy( bodyObject );
+	limen::physics::settings = saved;
+})
+
 // what walks into an opening slowly goes through: the wall its partner is on, brought back to the opening's plane, has the opening's hole in it
 TEST(Portal_ACharacterWalkingInGoesThrough, {
 	auto saved = limen::physics::settings;

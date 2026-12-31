@@ -17,6 +17,24 @@ namespace impl {
 	void warmupContact( pod::PhysicsBody& a, pod::PhysicsBody& b, const pod::Contact& c, float dt );
 	void warmupManifold( pod::PhysicsBody& a, pod::PhysicsBody& b, const pod::Manifold& manifold, float dt );
 	
+	// while a contact of a steady body (pod::PhysicsBody::steady) and one that moves and is not is solved, the steady one is as heavy as the world:
+	// its inverse mass none until this goes
+	struct Steadied {
+		pod::PhysicsBody* body = NULL;
+		float inverseMass = 0.0f;
+		explicit Steadied( const pod::Manifold& manifold ) {
+			if ( !manifold.a || !manifold.b || manifold.a->steady == manifold.b->steady ) return;
+			auto* steady = manifold.a->steady ? manifold.a : manifold.b;
+			const auto* other = manifold.a->steady ? manifold.b : manifold.a;
+			if ( steady->inverseMass == 0.0f || other->inverseMass == 0.0f ) return;
+			body = steady;
+			inverseMass = steady->inverseMass;
+			steady->inverseMass = 0.0f;
+		}
+		~Steadied() { if ( body ) body->inverseMass = inverseMass; }
+		Steadied( const Steadied& ) = delete;
+		Steadied& operator=( const Steadied& ) = delete;
+	};
 	void resolveManifold( pod::PhysicsBody& a, pod::PhysicsBody& b, pod::Manifold& manifold, float dt );
 	void prepareManifolds( limen::stl::vector<pod::Manifold>& manifolds, float dt );
 	void solveManifold( limen::stl::vector<pod::Manifold>& manifolds, float dt );

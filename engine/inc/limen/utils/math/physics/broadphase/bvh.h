@@ -35,6 +35,11 @@ namespace impl {
 	void queryBVH( const pod::BVH& bvh, const pod::Ray& ray, limen::stl::vector<pod::BVH::index_t>& outIndices, float maxDist = FLT_MAX );
 	void queryBVH( const pod::BVH& bvh, const pod::Ray& ray, limen::stl::vector<pod::BVH::index_t>& outIndices, pod::BVH::index_t nodeID, float maxDist = FLT_MAX );
 	
+	// a world's bodies by its BVHs, near a ray (within maxDist) or in a place (a sweep's, at rest too); while one was built before a body was taken
+	// away (its indices are other bodies', past the end) every body whose bounds meet it instead
+	void queryWorld( const limen::physics::World& world, const pod::Ray& ray, limen::stl::vector<pod::BVH::index_t>& outIndices, float maxDist = FLT_MAX );
+	void queryWorldPlace( const limen::physics::World& world, const pod::AABB& bounds, limen::stl::vector<pod::BVH::index_t>& outIndices );
+
 	void queryFlatOverlaps( const pod::BVH& bvh, pod::BVH::pairs_t& outPairs );
 	void queryFlatOverlaps( const pod::BVH& bvhA, const pod::BVH& bvhB, pod::BVH::pairs_t& outPairs );
 	void queryFlatOverlaps( const pod::BVH& bvhA, const pod::Transform<>& tA, const pod::BVH& bvhB, const pod::Transform<>& tB, pod::BVH::pairs_t& outPairs );

@@ -81,6 +81,25 @@ float limen::physics::volume( const pod::PhysicsBody& body ) {
 			const float r = impl::scaledRadius( c.capsule.radius, scale ), length = 2.0f * limen::vector::norm( c.capsule.up * scale );
 			return float( M_PI ) * r * r * length + 4.0f / 3.0f * float( M_PI ) * r * r * r;
 		}
+		case pod::ShapeType::CONVEX_HULL: if ( c.convexHull.mesh ) {
+			// its pieces' own (each closed: the tetrahedra its triangles make with one of its points sum to it), not its box's: a tipped turret's
+			// box held twenty times its volume, and goo threw it thirty metres up
+			float total = 0.0f;
+			for ( const auto& view : c.convexHull.mesh->buffer_views ) {
+				if ( view.vertex.count < 4 ) continue;
+				const auto& indices = view["index"];
+				const auto& positions = view["position"];
+				const auto apex = limen::mesh::fetchVertex( view, positions, 0 );
+				float piece = 0.0f;
+				for ( size_t i = 0, slots = limen::mesh::triangleSlots( view ); i < slots; ++i ) {
+					if ( !limen::mesh::isTriangle( view, indices, i ) ) continue;
+					const auto tri = limen::mesh::fetchTriangle( view, indices, positions, i );
+					piece += limen::vector::dot( tri.points[0] - apex, limen::vector::cross( tri.points[1] - apex, tri.points[2] - apex ) ) / 6.0f;
+				}
+				total += std::abs( piece );
+			}
+			if ( total > 0.0f ) return total * std::abs( scale.x * scale.y * scale.z );
+		} [[fallthrough]];
 		default: {
 			const auto d = body.bounds.max - body.bounds.min;
 			return 0.5f * std::abs( d.x * d.y * d.z );

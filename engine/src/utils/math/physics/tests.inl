@@ -117,13 +117,17 @@ TEST(RaySphere_HitsABodyAtRest, {
 	EXPECT_NEAR(hit.contact.penetration, 4.0f, EPS);
 })
 
-// a body that joined after the BVH was built (no step since: the editor pauses the simulation) is in a ray's way once the world is refreshed
-TEST(RaySphere_HitsABodyAddedSinceTheLastStepOnceRefreshed, {
+// a body made since the BVH was built (no step since: the editor pauses the simulation) is in a ray's way once the world is refreshed; one taken
+// away is not in it at once, and the rest are where they are: the BVH's indices are others' since (a dead ragdoll's limbs crashed the next ray)
+TEST(RaySphere_MeetsTheBodiesThereAreSinceTheLastStep, {
 	limen::physics::World world;
-	limen::Object first, added;
+	limen::Object first, added, other;
 	auto& old = limen::physics::create(world, first, pod::Sphere{1.0f}, 1.0f);
 	old.transform->position = {10,0,0};
 	old.bounds = impl::computeAABB( old );
+	auto& later = limen::physics::create(world, other, pod::Sphere{1.0f}, 1.0f);
+	later.transform->position = {20,0,0};
+	later.bounds = impl::computeAABB( later );
 	impl::buildBroadphaseBVH( world.dynamicBvh, world.bodies );
 
 	auto& body = limen::physics::create(world, added, pod::Sphere{1.0f}, 1.0f);
@@ -134,10 +138,17 @@ TEST(RaySphere_HitsABodyAddedSinceTheLastStepOnceRefreshed, {
 	EXPECT_FALSE(limen::physics::rayCast(ray, world, 100.0f).hit); // (the BVH built before it)
 	limen::physics::refresh( world );
 	pod::RayQuery hit = limen::physics::rayCast(ray, world, 100.0f);
-
 	EXPECT_TRUE(hit.hit);
 	EXPECT_TRUE(hit.body == &body);
 	EXPECT_NEAR(hit.contact.penetration, 4.0f, EPS);
+
+	// (the first taken away: the BVH's index of the last now past the end)
+	limen::physics::destroy( first );
+	EXPECT_TRUE(limen::physics::rayCast(ray, world, 100.0f).body == &body);
+	pod::Ray far{ {20,0,-5}, limen::vector::normalize(pod::Vector3f{0,0,1}) };
+	EXPECT_TRUE(limen::physics::rayCast(far, world, 100.0f).body == &later);
+	pod::Ray gone{ {10,0,-5}, limen::vector::normalize(pod::Vector3f{0,0,1}) };
+	EXPECT_FALSE(limen::physics::rayCast(gone, world, 100.0f).hit);
 })
 
 TEST(SphereSphere_NoCollision, {
@@ -1821,6 +1832,28 @@ TEST(PhysicsInterpolation_AdoptsExternalWrites, {
 	EXPECT_NEAR( entity.orientation.y, turned.y, 1.0e-4f );
 	EXPECT_NEAR( entity.position.x, 5.0f, 1.0e-6f );
 	EXPECT_LT( entity.position.y, y );
+})
+
+// a turn applied to the sim (applyRotation: the player's mouse) in the tick its entity's place is also written (a step up) is kept, the place
+// taken as written
+TEST(PhysicsInterpolation_ATurnKeptWhenThePlaceIsWrittenToo, {
+	SettingsGuard guard( true );
+	const float timestep = limen::physics::settings.timestep;
+
+	limen::physics::World world;
+	limen::Object obj;
+	auto& body = limen::physics::create( world, obj, pod::Sphere{1.0f}, 1.0f );
+	auto& entity = obj.getComponent<pod::Transform<>>();
+	entity.position = { 0, 10, 0 };
+	for ( int k = 0; k < 3; ++k ) limen::physics::tick( world, timestep );
+
+	limen::physics::applyRotation( body, pod::Vector3f{ 0, 1, 0 }, 1.0f );
+	entity.position.y += 0.1f;
+	const float x = entity.position.x;
+	for ( int k = 0; k < 2; ++k ) limen::physics::tick( world, timestep );
+	const auto turned = limen::quaternion::axisAngle( pod::Vector3f{ 0, 1, 0 }, 1.0f );
+	EXPECT_NEAR( std::fabs( limen::vector::dot( entity.orientation, turned ) ), 1.0f, 1.0e-4f );
+	EXPECT_NEAR( entity.position.x, x, 1.0e-5f );
 })
 
 // a shift moves a body with what it is presented between: on a tick with no step it goes on falling from where it was put (a place written is

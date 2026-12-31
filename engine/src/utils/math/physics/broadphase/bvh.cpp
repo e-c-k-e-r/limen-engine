@@ -777,6 +777,30 @@ void impl::queryBVH( const pod::BVH& bvh, const pod::AABB& bounds, limen::stl::v
 		}
 	}
 }
+namespace {
+	// (built before a body was taken away: every one after it moved down a place, the last past the end; one made since is after its indices, not
+	// met until the step builds it again, as one moved is met where it was)
+	bool stale( const limen::physics::World& world ) { return world.dynamicBvh.removed != world.bodiesRemoved || ( limen::physics::settings.useSplitBvhs && world.staticBvh.removed != world.bodiesRemoved ); }
+}
+void impl::queryWorld( const limen::physics::World& world, const pod::Ray& ray, limen::stl::vector<pod::BVH::index_t>& outIndices, float maxDist ) {
+	if ( ::stale( world ) ) {
+		for ( size_t i = 0; i < world.bodies.size(); ++i ) {
+			float tMin = 0.0f, tMax = 0.0f;
+			if ( impl::rayAabbIntersect( ray, ::treeBounds( *world.bodies[i] ), tMin, tMax ) && tMin <= maxDist ) outIndices.emplace_back( (pod::BVH::index_t) i );
+		}
+		return;
+	}
+	impl::queryBVH( world.dynamicBvh, ray, outIndices, maxDist );
+	if ( limen::physics::settings.useSplitBvhs ) impl::queryBVH( world.staticBvh, ray, outIndices, maxDist );
+}
+void impl::queryWorldPlace( const limen::physics::World& world, const pod::AABB& bounds, limen::stl::vector<pod::BVH::index_t>& outIndices ) {
+	if ( ::stale( world ) ) {
+		for ( size_t i = 0; i < world.bodies.size(); ++i ) if ( impl::aabbOverlap( bounds, ::treeBounds( *world.bodies[i] ) ) ) outIndices.emplace_back( (pod::BVH::index_t) i );
+		return;
+	}
+	impl::queryBVHPlace( world.dynamicBvh, bounds, outIndices );
+	if ( limen::physics::settings.useSplitBvhs ) impl::queryBVHPlace( world.staticBvh, bounds, outIndices );
+}
 void impl::queryBVHPlace( const pod::BVH& bvh, const pod::AABB& bounds, limen::stl::vector<pod::BVH::index_t>& outIndices ) {
 	if ( !bvh.flatNodes.empty() ) {
 		const auto& nodes = bvh.flatNodes;

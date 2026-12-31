@@ -90,7 +90,7 @@ namespace {
 		limen::physics::unconstrain( body );
 
 		auto it = std::find( world.bodies.begin(), world.bodies.end(), &body );
-		if ( it != world.bodies.end() ) world.bodies.erase( it );
+		if ( it != world.bodies.end() ) { world.bodies.erase( it ); ++world.bodiesRemoved; }
 		++world.bodiesRevision;
 		world.staticBvh.dirty = world.dynamicBvh.dirty = true;
 
@@ -289,7 +289,7 @@ namespace {
 		if ( parent ) importBody( world, *parent );
 
 		const bool first = !pose.valid;
-		bool adopted = false;
+		bool adopted = false, adoptedAxis[3] = { false, false, false }, adoptedOrientation = false;
 		if ( first ) {
 			pose.prevPosition = pose.currPosition = pose.presentedPosition = transform.position;
 			pose.prevOrientation = pose.currOrientation = pose.presentedOrientation = transform.orientation;
@@ -299,11 +299,11 @@ namespace {
 			for ( int axis = 0; axis < 3; ++axis ) {
 				if ( transform.position[axis] == pose.presentedPosition[axis] ) continue;
 				pose.prevPosition[axis] = pose.currPosition[axis] = pose.presentedPosition[axis] = transform.position[axis];
-				adopted = true;
+				adopted = adoptedAxis[axis] = true;
 			}
 			if ( !same( transform.orientation, pose.presentedOrientation ) ) {
 				pose.prevOrientation = pose.currOrientation = pose.presentedOrientation = transform.orientation;
-				adopted = true;
+				adopted = adoptedOrientation = true;
 			}
 		}
 		if ( adopted ) activate( body );
@@ -314,12 +314,16 @@ namespace {
 		// a step never scales it: a scale other than its sim's was set (the editor), its own or what it is under
 		const bool rescaled = !first && !same( transform.reference ? transform.scale * outer.scale : transform.scale, body.sim.scale );
 
-		// sim was written between steps (applyRotation, doors), newer, the pose follows it
-		const bool touched = body.simTouched && !first && !adopted;
+		// sim was written between steps (applyRotation, doors), newer, the pose follows it in what the entity did not write itself (a turn
+		// applied to the sim in a tick its place was also set kept: the player's mouse turn as it steps up)
+		const bool touched = body.simTouched && !first;
 		body.simTouched = false;
 		if ( touched ) {
-			if ( !transform.reference ) { pose.currPosition = body.sim.position; pose.currOrientation = body.sim.orientation; }
-			else toLocal( outer, body.sim.position, body.sim.orientation, pose.currPosition, pose.currOrientation );
+			pod::Vector3f position = body.sim.position;
+			pod::Quaternion<> orientation = body.sim.orientation;
+			if ( transform.reference ) toLocal( outer, body.sim.position, body.sim.orientation, position, orientation );
+			for ( int axis = 0; axis < 3; ++axis ) if ( !adoptedAxis[axis] ) pose.currPosition[axis] = position[axis];
+			if ( !adoptedOrientation ) pose.currOrientation = orientation;
 		}
 
 		if ( first || adopted || rescaled || ( !touched && transform.reference && body.inverseMass == 0.0f ) ) {
@@ -533,6 +537,7 @@ void limen::physics::refresh( limen::physics::World& world ) {
 	const bool split = limen::physics::settings.useSplitBvhs;
 	if ( split && world.staticBvh.dirty ) impl::buildBroadphaseBVH( world.staticBvh, world.bodies, limen::physics::settings.broadphaseBvhCapacity, split, true );
 	if ( world.dynamicBvh.dirty ) impl::buildBroadphaseBVH( world.dynamicBvh, world.bodies, limen::physics::settings.broadphaseBvhCapacity, split, false );
+	world.staticBvh.removed = world.dynamicBvh.removed = world.bodiesRemoved;
 }
 void limen::physics::terminate() {
 	limen::physics::terminate( limen::scene::current() );
@@ -560,6 +565,7 @@ void limen::physics::terminate( limen::physics::World& world ) {
 	for ( auto* object : objects ) if ( object ) destroyChain( *object );
 	world.bodies.clear(); // bodies that had no object to go through
 	++world.bodiesRevision;
+	++world.bodiesRemoved;
 	world.activeCollisions.clear();
 	world.previousCollisions.clear();
 	world.collisionEvents.clear();
@@ -666,6 +672,8 @@ void limen::physics::step( limen::physics::World& world, float dt ) {
 			// no-op
 		} break;
 	}
+	// (both of the bodies there are now: one taken away made them dirty, and they were built again)
+	staticBvh.removed = dynamicBvh.removed = world.bodiesRemoved;
 
 	stage.next("physics: broadphase queries");
 
@@ -1005,6 +1013,15 @@ void limen::physics::step( limen::physics::World& world, float dt ) {
 	for ( auto* b : bodies ) impl::snapVelocity( *b, dt );
 	for ( auto* b : bodies ) ::moveEnded( *b );
 	checkStage( "snapping the velocities", bodies );
+	// one gone past its limits wakes its entity, which tells of it (OnOutOfWorld)
+	for ( auto* b : bodies ) {
+		if ( !b || b->inverseMass == 0.0f || ( b->limits.x <= 0.0f && b->limits.y <= 0.0f ) ) continue;
+		const auto& p = b->sim.position; const auto& v = b->velocity;
+		const auto past = []( const pod::Vector3f& at, float most ) { return most > 0.0f && ( std::fabs( at.x ) >= most || std::fabs( at.y ) >= most || std::fabs( at.z ) >= most ); };
+		const bool outside = past( p, b->limits.x ) || past( v, b->limits.y );
+		if ( outside && !b->activity.outside && b->object ) b->object->wake();
+		b->activity.outside = outside;
+	}
 
 	stage.end();
 }

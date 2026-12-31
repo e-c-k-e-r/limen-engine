@@ -28,6 +28,7 @@ namespace impl {
 	
 	bool shouldCollide( const pod::Collider& a, const pod::Collider& b );
 	bool shouldCollide( const pod::PhysicsBody& a, const pod::PhysicsBody& b );
+	bool spares( const pod::PhysicsBody& a, const pod::PhysicsBody& b ); // one spares the other's entity (a projectile and what launched it)
 
 	// portals (portal.cpp): an open one (its partner is there) with its partner and what passing it does; one that leads nowhere is
 	// here as another's way out, for what is coming out of it
