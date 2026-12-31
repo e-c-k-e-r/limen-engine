@@ -287,7 +287,21 @@ void ext::vulkan::RenderMode::createCommandBuffers() {
 	this->mostRecentCommandPoolId = limen::thread::current_id();
 	this->rebuild = false;
 	this->rerecord = false;
+	this->stale = 0;
 	this->execute = true;
+}
+// one slot recorded again into the commands the last recording made (their thread's pool held): its fence waited, it is not in use
+void ext::vulkan::RenderMode::recordSlot( size_t slot ) {
+	STATIC_THREAD_LOCAL(limen::stl::vector<ext::vulkan::Graphic*>, graphics);
+	ext::vulkan::immediateGraphics( graphics );
+	ext::vulkan::drawableGraphics( graphics );
+	for ( auto* graphic : overlays ) if ( graphic->initialized && graphic->process ) graphics.emplace_back( graphic );
+	auto pool = device->getCommandPool( this->queueEnum, this->mostRecentCommandPoolId );
+	auto lock = device->lockPool( pool );
+	this->onlySlot = (int32_t) slot;
+	createCommandBuffers( graphics );
+	this->onlySlot = -1;
+	this->stale &= ~( 1u << slot );
 }
 ext::vulkan::RenderMode::commands_container_t& ext::vulkan::RenderMode::getCommands( limen::thread::id_t id ) {
 	bool exists = this->commands.has(id); //this->commands.count(id) > 0;
@@ -348,6 +362,7 @@ void ext::vulkan::RenderMode::cleanupAllCommands() {
 		commandBuffers.clear();
 	}
 	container.clear();
+	this->stale = 0;
 }
 void ext::vulkan::RenderMode::cleanupCommands( limen::thread::id_t id ) {
 	auto& container = this->commands.container();

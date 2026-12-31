@@ -40,7 +40,8 @@ void limen::Object::queueDeletion() {
 	// hidden from lookups now, even by a uid held since a frame drew it; freed a frame later
 	this->hideUid();
 	limen::scene::invalidateGraphs();
-	limen::renderer::states::rebuild = true;
+	// (what it drew of a graph its release lets go, asking for the renderer's record again; one that renders by its behaviours asks here)
+	if ( !this->getGraph().render.empty() ) limen::renderer::states::rebuild = true;
 
 	limen::graph::release( *this );
 	limen::record::taken( *this ); // a placed one: its scene records it as removed

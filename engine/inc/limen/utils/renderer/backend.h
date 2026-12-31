@@ -50,6 +50,7 @@ namespace limen {
 		namespace states {
 			extern LIMEN_API bool rebuild;
 			extern LIMEN_API bool resized;
+			extern LIMEN_API bool rerecord; // every render mode records again before it next draws (what they drew changed: a drawable gone), nothing rebound or waited for
 		}
 
 		// what a backend can do, where the engine would otherwise do without or lower it itself

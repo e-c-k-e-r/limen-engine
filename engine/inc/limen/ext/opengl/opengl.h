@@ -75,6 +75,7 @@ namespace ext {
 		namespace states {
 			using limen::renderer::states::rebuild;
 			using limen::renderer::states::resized;
+			using limen::renderer::states::rerecord;
 			extern LIMEN_API uint32_t currentBuffer;
 
 			extern LIMEN_API uint32_t frameAccumulate;

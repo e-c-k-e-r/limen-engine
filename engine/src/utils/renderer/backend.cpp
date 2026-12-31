@@ -22,6 +22,7 @@ bool limen::renderer::settings::experimental::dedicatedThread = false;
 
 bool limen::renderer::states::rebuild = false;
 bool limen::renderer::states::resized = false;
+bool limen::renderer::states::rerecord = false;
 
 const limen::renderer::Backend* limen::renderer::backend = NULL; // constant-initialized, so set before any backend registers
 spec::uni::Window* limen::renderer::window = NULL;

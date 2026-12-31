@@ -341,7 +341,7 @@ void ext::vulkan::removeDrawable( limen::renderer::DrawableId id ) {
 	::drawableGenerations[slot] = ::nextGeneration( ::drawableGenerations[slot] );
 	::unusedDrawables.emplace_back( slot );
 	::graveyard.emplace_back( Buried{ d } ); // no new command buffer has it; the ones in flight still draw it
-	ext::vulkan::states::rebuild = true;
+	ext::vulkan::states::rerecord = true;
 }
 // a mesh streamed in or changed: its drawables' buffers again, rebound where reallocated
 bool ext::vulkan::updateMesh( limen::renderer::MeshId meshId, const limen::Mesh& given ) {

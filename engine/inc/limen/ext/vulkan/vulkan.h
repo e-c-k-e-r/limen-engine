@@ -180,6 +180,7 @@ namespace ext {
 			extern LIMEN_API bool initialized;
 			using limen::renderer::states::rebuild;
 			using limen::renderer::states::resized;
+			using limen::renderer::states::rerecord;
 			extern LIMEN_API uint32_t currentBuffer;
 			extern LIMEN_API uint32_t imageIndex;
 			

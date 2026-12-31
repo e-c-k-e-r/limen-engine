@@ -139,6 +139,7 @@ void ext::vulkan::BaseRenderMode::render() {
 
 	// record command just-in-time, as the image index isn't guaranteed
 	this->_record();
+	this->stale &= ~( 1u << states::currentBuffer );
 	
 	// dispatch
 	{
@@ -182,6 +183,8 @@ ext::vulkan::GraphicDescriptor ext::vulkan::BaseRenderMode::bindGraphicDescripto
 void ext::vulkan::BaseRenderMode::createCommandBuffers( const limen::stl::vector<ext::vulkan::Graphic*>& graphics ) {
 
 }
+// each frame's commands are recorded as it is drawn (_record): one recorded again waits for nothing
+bool ext::vulkan::BaseRenderMode::recordsBySlot() const { return true; }
 
 bool ext::vulkan::BaseRenderMode::_acquire() {
 	if ( ::acquired ) return true;

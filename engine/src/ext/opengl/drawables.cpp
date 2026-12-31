@@ -161,7 +161,7 @@ void ext::opengl::removeDrawable( limen::renderer::DrawableId id ) {
 	::drawableGenerations[slot] = ::nextGeneration( ::drawableGenerations[slot] );
 	::unusedDrawables.emplace_back( slot );
 	::graveyard.emplace_back( Buried{ d } );
-	ext::opengl::states::rebuild = true;
+	ext::opengl::states::rerecord = true;
 }
 // GL draws from the mesh's arrays as it records: pointed at them again (they may have moved), recorded again
 bool ext::opengl::updateMesh( limen::renderer::MeshId meshId, const limen::Mesh& given ) {
@@ -184,7 +184,7 @@ void ext::opengl::updateDraws( limen::renderer::DrawableId id, const pod::DrawCo
 	if ( !d ) return;
 	d->commands.assign( commands, commands + count );
 	::useCommands( *d );
-	ext::opengl::states::rebuild = true;
+	ext::opengl::states::rerecord = true; // (its draws read its commands where they were: recorded again, nothing bound anew)
 }
 void ext::opengl::drawableGraphics( limen::stl::vector<ext::opengl::Graphic*>& out, bool initialized ) {
 	std::lock_guard<std::mutex> lock( ::drawablesMutex );

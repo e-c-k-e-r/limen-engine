@@ -78,6 +78,11 @@ namespace ext {
 					bool enabled = false;
 					pod::Vector4f value = { 1, 1, 1, 1 };
 					const pod::Vector4f* pointer = NULL;
+					// an instance's: its object's colour times its material's as they are when it is drawn (a pulse, a fade: nothing recorded
+					// again), times its detail's tint; at alpha 0 it is not drawn (`enabled`: the colour is applied where it is not white)
+					const pod::Vector4f* object = NULL;
+					const pod::Vector4f* material = NULL;
+					pod::Vector3f tint = { 1, 1, 1 };
 				} color;
 			};
 

@@ -442,6 +442,15 @@ pod::Matrix4f ext::opengl::CommandBuffer::bindUniform( const ext::opengl::Buffer
 }
 
 void ext::opengl::CommandBuffer::drawIndexed( const ext::opengl::CommandBuffer::InfoDraw& drawInfo ) {
+	// an instance's colour as it is now (its object's times its material's, its detail's tint): at alpha 0 it is not drawn
+	pod::Vector4f live = drawInfo.color.value;
+	bool colored = drawInfo.color.enabled;
+	if ( drawInfo.color.object && drawInfo.color.material ) {
+		live = *drawInfo.color.object * *drawInfo.color.material;
+		if ( live.w == 0.0f ) return;
+		for ( int c = 0; c < 3; ++c ) live[c] *= drawInfo.color.tint[c];
+		colored = drawInfo.color.enabled && live != pod::Vector4f{ 1.0f, 1.0f, 1.0f, 1.0f };
+	}
 	if ( ::shadowState.modelViewDirty ) {
 		GL_ERROR_CHECK(glMatrixMode(GL_MODELVIEW));
 		GL_ERROR_CHECK(glLoadMatrixf( &::shadowState.modelView[0] ));
@@ -540,8 +549,8 @@ void ext::opengl::CommandBuffer::drawIndexed( const ext::opengl::CommandBuffer::
 		::shadowState.depthWriteEnabled = drawInfo.descriptor.depth.write;
 	}
 	pod::Vector4f color = {1,1,1,1};
-	if ( drawInfo.color.enabled ) {
-		color = drawInfo.color.pointer ? *drawInfo.color.pointer : drawInfo.color.value;
+	if ( colored ) {
+		color = drawInfo.color.pointer ? *drawInfo.color.pointer : live;
 		color = limen::vector::clamp( color, pod::Vector4f{0,0,0,0}, pod::Vector4f{1, 1, 1, 1}  );
 	}
 	if ( color != ::shadowState.color ) {
@@ -661,7 +670,7 @@ void ext::opengl::CommandBuffer::drawIndexed( const ext::opengl::CommandBuffer::
 		::shadowState.normalArrayEnabled = false;
 	}
 
-	if ( drawInfo.attributes.color.pointer && !drawInfo.color.enabled ) {
+	if ( drawInfo.attributes.color.pointer && !colored ) {
 		if ( !::shadowState.colorArrayEnabled ) {
 			GL_ERROR_CHECK(glEnableClientState(GL_COLOR_ARRAY));
 			::shadowState.colorArrayEnabled = true;
@@ -701,7 +710,7 @@ void ext::opengl::CommandBuffer::drawIndexed( const ext::opengl::CommandBuffer::
 			::shadowState.boundTexture0 = texture0.image;
 		}
 
-		GLenum texEnv = (lightmapOnly || drawInfo.attributes.color.pointer || drawInfo.color.enabled) ? GL_MODULATE : GL_REPLACE;
+		GLenum texEnv = (lightmapOnly || drawInfo.attributes.color.pointer || colored) ? GL_MODULATE : GL_REPLACE;
 		if ( lightmapOnly ) { GL_ERROR_CHECK(glTexCoordPointer(2, stType, stStride, stPtr)); }
 		else { GL_ERROR_CHECK(glTexCoordPointer(2, uvType, uvStride, uvPtr)); }
 		GL_ERROR_CHECK(glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, texEnv));

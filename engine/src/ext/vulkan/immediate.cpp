@@ -113,6 +113,15 @@ namespace {
 
 // pictures in the world: a scene graphic in the forward pass for each texture and way it is drawn (depth tested or not), its shader turning each to the eye
 namespace {
+	// a batch's buffers held at a power of two of vertices and of indices (64 at least; zeros past its own, its draw of its own count, the
+	// indirect made before): one a sprite larger than they held made them again, and every render mode recorded again for it (a turret's laser,
+	// a muzzle flash, a portal's particles, every few frames); now only as it doubles
+	template<typename V> void roomy( limen::Mesh& mesh ) {
+		const auto round = []( size_t n ) { size_t r = 64; while ( r < n ) r <<= 1; return r; };
+		const size_t vertices = mesh.vertex.count, indices = mesh.index.count;
+		if ( round( vertices ) > vertices ) mesh.insertVertices( limen::stl::vector<V>( round( vertices ) - vertices ) );
+		if ( round( indices ) > indices ) mesh.insertIndices( limen::stl::vector<uint32_t>( round( indices ) - indices ) );
+	}
 	struct SpriteVertex {
 		pod::Vector3f position; // its corner (FIXED), else its middle
 		pod::Vector2f uv;
@@ -303,7 +312,7 @@ void ext::vulkan::overlay( const limen::renderer::Overlay& frame ) {
 			graphic.updateAllDescriptorSets(); // the sets hold the old images' views, not the textures
 		}
 		if ( !unchanged ) {
-			if ( graphic.updateMesh( ::mesh ) ) ext::vulkan::states::rebuild = true;
+			if ( graphic.updateMesh( ::mesh ) ) ext::vulkan::rerecordGraphic( graphic );
 			::drawnVertices.swap( vertices ); ::drawnIndices.swap( indices );
 		}
 	}
@@ -342,6 +351,7 @@ void ext::vulkan::worldText( const limen::renderer::WorldText& frame ) {
 		batch.mesh.insertVertices( vertices[index] );
 		batch.mesh.insertIndices( indices[index] );
 		batch.mesh.generateIndirect();
+		::roomy<WorldVertex>( batch.mesh );
 
 		// (one not made yet is made only to draw something: an empty one in the scene's graphics is no graphic, and nothing would ever make it one)
 		if ( vertices[index].empty() && !graphics.count( ::worldKeyOf( index ) ) ) { batch.drawn = false; continue; }
@@ -382,7 +392,7 @@ void ext::vulkan::worldText( const limen::renderer::WorldText& frame ) {
 				graphic.updateAllDescriptorSets(); // the sets hold the old image's view, not the texture
 				batch.bound = atlas;
 			}
-			if ( graphic.updateMesh( batch.mesh ) ) ext::vulkan::states::rebuild = true;
+			if ( graphic.updateMesh( batch.mesh ) ) ext::vulkan::rerecordGraphic( graphic );
 		}
 	}
 }
@@ -426,11 +436,12 @@ void ext::vulkan::worldSprites( const limen::renderer::WorldSprites& frame ) {
 		batch.mesh.insertVertices( group.vertices );
 		batch.mesh.insertIndices( group.indices );
 		batch.mesh.generateIndirect();
+		::roomy<SpriteVertex>( batch.mesh );
 		// (drawn in a scene before this one: this scene's has none to draw as nothing; one is made only to draw something)
 		if ( !group.texture && !graphics.count( key ) ) { batch.drawn = false; continue; }
 		auto& graphic = graphics[key];
 		// (what fits where it is: written with the others' in one copy after)
-		if ( graphic.initialized ) { if ( graphic.updateMesh( batch.mesh, &writes ) ) ext::vulkan::states::rebuild = true; batch.drawn = group.texture != 0; continue; }
+		if ( graphic.initialized ) { if ( graphic.updateMesh( batch.mesh, &writes ) ) ext::vulkan::rerecordGraphic( graphic ); batch.drawn = group.texture != 0; continue; }
 		if ( !group.texture ) continue;
 		std::lock_guard<std::mutex> lock( ::texturesMutex );
 		const auto& texture = ::valid( group.texture ) ? ::textures[group.texture].texture : ext::vulkan::Texture2D::empty;
@@ -638,7 +649,7 @@ void ext::vulkan::particles( const limen::renderer::Particles& frame ) {
 		graphic.material.addTexture( "samplerTexture" ).aliasTexture( texture );
 		graphic.initialize();
 		graphic.initializeMesh( batch.mesh );
-		ext::vulkan::states::rebuild = true;
+		ext::vulkan::adoptGraphic( graphic );
 	}
 	// one whose emitter is gone: its particles gone too, told once, and it free for another of its shape
 	for ( auto& [ key, batch ] : ::particleBatches ) {
@@ -693,7 +704,7 @@ void ext::vulkan::debug( const limen::renderer::Debug& frame ) {
 			}
 			graphic.initialize();
 			graphic.initializeMesh( ::debugLines );
-		} else if ( graphic.updateMesh( ::debugLines ) ) ext::vulkan::states::rebuild = true; // to-do: rebuild the deferred mode only
+		} else if ( graphic.updateMesh( ::debugLines ) ) ext::vulkan::rerecordGraphic( graphic );
 	}
 
 	if ( !( frame.labels.empty() && ::debugLabelsNone ) ) {
@@ -747,7 +758,7 @@ void ext::vulkan::debug( const limen::renderer::Debug& frame ) {
 				graphic.updateAllDescriptorSets(); // the sets hold the old image's view, not the texture
 				::debugBound = atlas;
 			}
-			if ( graphic.updateMesh( ::debugLabels ) ) ext::vulkan::states::rebuild = true;
+			if ( graphic.updateMesh( ::debugLabels ) ) ext::vulkan::rerecordGraphic( graphic );
 		}
 	}
 }

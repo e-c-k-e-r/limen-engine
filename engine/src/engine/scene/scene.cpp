@@ -219,10 +219,14 @@ limen::Scene::Graph limen::Scene::getGraph() {
 				if ( entry.serial >= 0 || entry.parallel >= 0 ) next.entries.emplace_back( entry );
 			});
 
+			// the renderer records again only when what renders by its behaviours came or went: an entity that draws nothing of itself (a muzzle
+			// flash's light, a particle effect, a sound's source) made or let go every few frames by a turret's fire had every render mode wait for
+			// the GPU and record again each time; what draws (a graph's objects, drawables, views, shadows) asks for it where it changes
+			const bool renders = snapshot->entities.empty() || snapshot->render != next.render;
 			next.generation = ++generations;
 			graphCache.publish( std::move( next ) );
 			snapshot = graphCache.snapshot();
-			limen::renderer::states::rebuild = true;
+			if ( renders ) limen::renderer::states::rebuild = true;
 		}
 	}
 	return Graph( std::shared_ptr<const Graph::container_t>( snapshot, &snapshot->entities ) );

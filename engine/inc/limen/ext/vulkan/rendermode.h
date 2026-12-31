@@ -37,6 +37,10 @@ namespace ext {
 			bool executed = false;
 			bool rebuild = false;
 			bool rerecord = false;
+			// its commands to record again slot by slot (a bit each: swapchain's): each as its turn comes, after its slot's fence is waited, so a
+			// record again waits for nothing (recordsBySlot: one that can; else all at once, after the GPU is done with them)
+			uint32_t stale = 0;
+			int32_t onlySlot = -1; // (recording that slot alone, into the commands it has)
 			bool resized = false;
 			
 			uint32_t width = 0;
@@ -147,6 +151,8 @@ namespace ext {
 			
 			virtual void initialize( Device& device );
 			virtual void createCommandBuffers();
+			virtual bool recordsBySlot() const { return false; }
+			void recordSlot( size_t slot );
 			virtual void createCommandBuffers( const limen::stl::vector<ext::vulkan::Graphic*>& graphics );
 			virtual void bindPipelines();
 			virtual void bindPipelines( const limen::stl::vector<ext::vulkan::Graphic*>& graphics );

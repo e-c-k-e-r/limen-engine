@@ -282,6 +282,26 @@ void ext::opengl::initialize() {
 
 	// bind shaders
 }
+namespace {
+	// a mode that records the graphic: the one it names (a Deferred by its name, a RenderTarget by its target: what their records walk), or one
+	// with a pipeline for it in a pass
+	bool records( ext::opengl::RenderMode& mode, const ext::opengl::Graphic& graphic ) {
+		if ( graphic.descriptor.renderMode == mode.getName() || graphic.descriptor.renderMode == mode.getTarget() ) return true;
+		for ( size_t pass = 0; pass < mode.renderTarget.passes.size(); ++pass ) {
+			const auto descriptor = mode.bindGraphicDescriptor( graphic.descriptor, pass );
+			if ( !descriptor.invalidated && graphic.hasPipeline( descriptor ) ) return true;
+		}
+		return false;
+	}
+}
+void ext::opengl::adoptGraphic( ext::opengl::Graphic& graphic ) {
+	const limen::stl::vector<ext::opengl::Graphic*> one = { &graphic };
+	for ( auto* mode : ::fetchRenderModes() ) {
+		if ( !mode || !mode->device ) continue;
+		mode->bindPipelines( one );
+		if ( !mode->rerecord && ::records( *mode, graphic ) ) mode->rerecord = true;
+	}
+}
 void ext::opengl::tick(){
 	ext::opengl::mutex.lock();
 	
@@ -308,13 +328,13 @@ void ext::opengl::tick(){
 	{ LIMEN_PROFILE_ZONE("gl new graphics");
 		limen::stl::vector<ext::opengl::Graphic*> graphics;
 		ext::opengl::immediateGraphics( graphics, false );
-		for ( auto* graphic : graphics ) { graphic->initializePipeline(); ext::opengl::states::rebuild = true; }
+		for ( auto* graphic : graphics ) { graphic->initializePipeline(); ext::opengl::adoptGraphic( *graphic ); }
 	}
 	{
 		// the graph's drawables, the backend's: as the entities' graphics
 		limen::stl::vector<ext::opengl::Graphic*> graphics;
 		ext::opengl::drawableGraphics( graphics, false );
-		for ( auto* graphic : graphics ) { graphic->initializePipeline(); ext::opengl::states::rebuild = true; }
+		for ( auto* graphic : graphics ) { graphic->initializePipeline(); ext::opengl::adoptGraphic( *graphic ); }
 	#if LIMEN_USE_OPENGL_FIXED_FUNCTION
 		graphics.clear();
 		ext::opengl::drawableGraphics( graphics, true );
@@ -322,11 +342,31 @@ void ext::opengl::tick(){
 	#endif
 	}
 
+	// what the modes record changed (a drawable whose mesh or scene came to be, one gone, one hidden or shown): they record again, as they would
+	// have each frame
+	{
+		static limen::stl::vector<ext::opengl::Graphic*> drawn; // (the renderer's tick is one thread's)
+		static uint64_t last = 0;
+		drawn.clear();
+		ext::opengl::immediateGraphics( drawn );
+		ext::opengl::drawableGraphics( drawn );
+		uint64_t signature = 1469598103934665603ull ^ drawn.size();
+		for ( auto* graphic : drawn ) signature = ( signature ^ (uint64_t) (uintptr_t) graphic ) * 1099511628211ull;
+		if ( signature != last ) { last = signature; ext::opengl::states::rerecord = true; }
+	}
+
 	LIMEN_PROFILE_ZONE("gl record");
+	if ( ext::opengl::states::rerecord ) { for ( auto& renderMode : renderModes ) if ( renderMode ) renderMode->rerecord = true; ext::opengl::states::rerecord = false; }
 	auto tasks = limen::thread::schedule( settings::invariant::multithreadedRecording );
 	for ( auto& renderMode : renderModes ) { if ( !renderMode ) continue;
 		// one not drawn now (a shadow map nothing changed for) records again before it is next drawn: what its commands drew may be gone by then
 		if ( renderMode->executed && !renderMode->execute ) { if ( ext::opengl::states::rebuild ) renderMode->rebuild = true; continue; }
+		// (`profile counters`: which render modes are rebuilt or re-recorded, and why, as Vulkan's)
+		if ( limen::profile::enabled ) {
+			if ( ext::opengl::states::rebuild ) limen::profile::count( FMT_FORMAT( "renderer rebuild (global flag): {}", renderMode->getName() ).c_str() );
+			else if ( renderMode->rebuild ) limen::profile::count( FMT_FORMAT( "renderer rebuild (its own flag): {}", renderMode->getName() ).c_str() );
+			else if ( renderMode->rerecord ) limen::profile::count( FMT_FORMAT( "renderer re-record: {}", renderMode->getName() ).c_str() );
+		}
 		if ( ext::opengl::states::rebuild || renderMode->rebuild ) tasks.queue([renderMode]{
 			renderMode->bindPipelines();
 			renderMode->createCommandBuffers();

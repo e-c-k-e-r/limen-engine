@@ -15,6 +15,7 @@ namespace ext {
 			virtual VkSubmitInfo queue();
 			virtual void render();
 			virtual void destroy();
+			virtual bool recordsBySlot() const;
 
 			bool _acquire(); // false: no image (the swapchain is made again first), no frame
 			void _record();

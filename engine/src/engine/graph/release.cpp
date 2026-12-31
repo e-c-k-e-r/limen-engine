@@ -189,7 +189,7 @@ bool graphdetail::releaseNode( limen::graph::Instance& instance, const pod::Node
 	#endif
 	}
 	if ( given == 0 ) return false;
-	limen::renderer::states::rebuild = true;
+	limen::renderer::states::rerecord = true; // (its objects' draws gone: nothing rebound)
 	if ( verbose ) LIMEN_MSG_DEBUG_IN( Graph, "Released the object of {} of {}, {} slices of the static grid", limen::graph::nameOf( model, (int32_t) ( &node - model.nodes.data() ) ), model.uri, slices );
 	return true;
 }

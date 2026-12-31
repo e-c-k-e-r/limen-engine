@@ -84,6 +84,12 @@ namespace ext {
 		Graphics* LIMEN_API immediatesOf( limen::renderer::SceneId scene ); // the world text's and the debug's graphics of a scene (created on first ask), NULL: no scene
 		void LIMEN_API immediateGraphics( limen::stl::vector<ext::vulkan::Graphic*>&, bool initialized = true ); // (what the render modes record, with the drawables)
 		void LIMEN_API tickImmediates( bool all = false ); // a set of a scene let go of is destroyed a few ticks on (all: every one, at the end)
+		// a graphic newly made ready to draw: its pipelines bound in each render mode that draws it, and those modes alone recorded again (slot by
+		// slot where they can), not every mode rebuilt (its sets are new: nothing in use changes)
+		void LIMEN_API adoptGraphic( ext::vulkan::Graphic& );
+		// a graphic whose buffers were made again (its mesh outgrew them): the modes that draw it record again (slot by slot where they can), not
+		// every mode rebuilt; its old buffers are retired after the frames in flight, and only its commands hold them (none of its sets)
+		void LIMEN_API rerecordGraphic( const ext::vulkan::Graphic& );
 		void LIMEN_API rebindDrawables( limen::renderer::SceneId ); // (a scene's, bound again: what they bake into changed)
 		void LIMEN_API releaseRenderModeDrawables( const limen::stl::string& name ); // (every drawable's pipelines and sets for a render mode that is gone)
 

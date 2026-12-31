@@ -32,6 +32,7 @@ namespace ext {
 			
 			virtual RenderTarget& getRenderTarget(size_t = 0);
 			virtual void createCommandBuffers( const limen::stl::vector<ext::vulkan::Graphic*>& graphics );
+			virtual bool recordsBySlot() const;
 			virtual void initialize( Device& device );
 			virtual void build( bool = true );
 			virtual void tick();

@@ -1121,6 +1121,11 @@ void ext::vulkan::DeferredRenderMode::postSet( const limen::stl::string& name, c
 	post->params[key] = values;
 	post->writes = ext::vulkan::swapchain.buffers;
 }
+// slot by slot: what it has recorded, none of a bake's tile (whose shading is told once the frame that drew it is done)
+bool ext::vulkan::DeferredRenderMode::recordsBySlot() const {
+	if ( this->bakeRecorded ) return false;
+	return this->commands.has( this->mostRecentCommandPoolId ) && const_cast<DeferredRenderMode*>( this )->getCommands( this->mostRecentCommandPoolId ).size() == ext::vulkan::swapchain.buffers;
+}
 void ext::vulkan::DeferredRenderMode::render() {
 	if ( this->commands.container().empty() ) return;
 
@@ -1129,6 +1134,8 @@ void ext::vulkan::DeferredRenderMode::render() {
 	// wait on the slot's previous deferred submit so its fence can be re-signaled
 	VK_CHECK_RESULT(vkWaitForFences( *device, 1, &fences[states::currentBuffer], VK_TRUE, VK_DEFAULT_FENCE_TIMEOUT ));
 	VK_CHECK_RESULT(vkResetFences( *device, 1, &fences[states::currentBuffer] ));
+	// (its commands, stale since what it draws changed (a portal's view came or went), recorded again now it is not in use)
+	if ( this->stale & ( 1u << states::currentBuffer ) ) this->recordSlot( states::currentBuffer );
 
 	// (queue() waits for the uploads: the TLAS built from the copied instances, the draws, a bake's tile)
 	VkSubmitInfo submitInfo = this->queue();
@@ -1213,7 +1220,7 @@ void ext::vulkan::DeferredRenderMode::createCommandBuffers( const limen::stl::ve
 	auto& scene = limen::scene::current();
 	const auto& grid = limen::graph::ofCurrentScene<limen::gi::SceneGrid>(); // read on recording threads: created with the scene, so the lookup never adds one
 
-	auto& commands = getCommands();
+	auto& commands = getCommands( this->onlySlot >= 0 ? this->mostRecentCommandPoolId : limen::thread::current_id() );
 
 	float depthClear = limen::matrix::reverseInfiniteProjection ? 0.0f : 1.0f;
 	for ( auto graphic : graphics ) {
@@ -1263,6 +1270,7 @@ void ext::vulkan::DeferredRenderMode::createCommandBuffers( const limen::stl::ve
 		if ( any ) this->gpuMark( commandBuffer, frame, stage == "lit" ? "post lit" : "post final" );
 	};
 	for (size_t frame = 0; frame < commands.size(); ++frame) {
+		if ( this->onlySlot >= 0 && frame != (size_t) this->onlySlot ) continue;
 		auto commandBuffer = commands[frame];
 		VK_CHECK_RESULT( vkBeginCommandBuffer(commandBuffer, &cmdBufInfo) );
 		this->gpuTimestamp( commandBuffer, frame, true );

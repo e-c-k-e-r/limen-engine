@@ -270,13 +270,27 @@ void limen::profile::count( const char* name, int64_t amount ) {
 	counters[name] += amount;
 }
 
+namespace {
+	// `profile hitch <ms> [file]`: a frame that took longer, every thread's zones through it of half a millisecond or more, appended to the file
+	// (a stall that comes now and then, gone from the rings before a dump: what each thread was doing as it happened)
+	std::atomic<double> hitchMs{ 0.0 };
+	std::string hitchPath = "hitches.txt";
+	std::atomic<size_t> hitchCount{ 0 };
+	void hitched( uint64_t from, uint64_t to );
+}
 void limen::profile::frame() {
 	uint64_t t = now();
-	std::lock_guard<std::mutex> lock( frameMutex );
-	if ( latestFrame ) frameMs[frameHead++ % frameCapacity] = ( t - latestFrame ) / 1e6;
-	frameBefore = latestFrame;
-	latestFrame = t;
-	if ( enabled ) ++framesWhileEnabled;
+	uint64_t from = 0;
+	{
+		std::lock_guard<std::mutex> lock( frameMutex );
+		if ( latestFrame ) frameMs[frameHead++ % frameCapacity] = ( t - latestFrame ) / 1e6;
+		frameBefore = latestFrame;
+		latestFrame = t;
+		if ( enabled ) ++framesWhileEnabled;
+		from = frameBefore;
+	}
+	const double most = hitchMs.load();
+	if ( enabled && most > 0.0 && from && ( t - from ) / 1e6 > most ) ::hitched( from, t );
 }
 
 void limen::profile::spans( uint64_t from, uint64_t to, const std::function<void( const limen::stl::string& thread, const Span& span )>& visit ) {
@@ -304,6 +318,21 @@ void limen::profile::nameThread( const limen::stl::string& name ) {
 	auto& b = local();
 	std::lock_guard<std::mutex> lock( buffersMutex );
 	b.name = name;
+}
+namespace {
+	void hitched( uint64_t from, uint64_t to ) {
+		struct Row { std::string thread; const char* name; uint64_t start, end; };
+		std::vector<Row> rows;
+		limen::profile::spans( from, to, [&]( const limen::stl::string& thread, const limen::profile::Span& span ) {
+			if ( span.end - span.start >= 500000 ) rows.push_back( { thread.c_str(), span.name, span.start, span.end } );
+		} );
+		std::sort( rows.begin(), rows.end(), []( const Row& a, const Row& b ) { return a.thread != b.thread ? a.thread < b.thread : a.start < b.start; } );
+		FILE* f = fopen( hitchPath.c_str(), "ab" );
+		if ( !f ) return;
+		fprintf( f, "hitch %zu: frame %zu took %.2f ms\n", ++hitchCount, (size_t) limen::time::frame, ( to - from ) / 1e6 );
+		for ( const auto& row : rows ) fprintf( f, "  %-16s at %8.2f ms for %7.2f ms  %s\n", row.thread.c_str(), ( (double) row.start - (double) from ) / 1e6, ( row.end - row.start ) / 1e6, row.name );
+		fclose( f );
+	}
 }
 bool limen::profile::lastFrame( uint64_t& start, uint64_t& end ) {
 	std::lock_guard<std::mutex> lock( frameMutex );
@@ -550,5 +579,17 @@ limen::stl::string limen::profile::command( const limen::stl::string& arguments 
 	if ( verb == "frames" ) return frames().c_str();
 	if ( verb == "dump" ) return dump( rest ).c_str();
 	if ( verb == "counter" ) return counter( rest ).c_str();
-	return "usage: profile start | stop | reset | summary | counters | allocations | behaviors | frames | dump [path] | counter [event | off]";
+	if ( verb == "hitch" ) {
+		std::string ms = rest.substr( 0, rest.find( ' ' ) ), path = rest.find( ' ' ) == std::string::npos ? "" : rest.substr( rest.find( ' ' ) + 1 );
+		if ( ms.empty() || ms == "off" ) { hitchMs = 0.0; return fmt::format( "hitch capture off ({} written to {})", hitchCount.load(), hitchPath ); }
+		const double most = std::atof( ms.c_str() );
+		if ( !( most > 0.0 ) ) return "usage: profile hitch <ms> [file] | profile hitch off";
+		if ( !path.empty() ) hitchPath = path;
+		if ( FILE* f = fopen( hitchPath.c_str(), "wb" ) ) { fprintf( f, "frames over %.1f ms, each thread's zones of half a millisecond or more through them (at: from the frame's start)\n", most ); fclose( f ); }
+		hitchCount = 0;
+		hitchMs = most;
+		if ( !enabled ) { reset(); enabled = true; }
+		return fmt::format( "profiling on; frames over {} ms written to {}", most, hitchPath );
+	}
+	return "usage: profile start | stop | reset | summary | counters | allocations | behaviors | frames | dump [path] | counter [event | off] | hitch <ms> [file] | hitch off";
 }

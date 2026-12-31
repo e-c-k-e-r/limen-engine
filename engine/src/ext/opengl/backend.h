@@ -59,6 +59,9 @@ namespace ext {
 		Graphics* LIMEN_API immediatesOf( limen::renderer::SceneId scene ); // the world text's and the debug's graphics of a scene (created on first ask), NULL: no scene
 		void LIMEN_API immediateGraphics( limen::stl::vector<ext::opengl::Graphic*>&, bool initialized = true ); // (what the render modes record, with the drawables)
 		void LIMEN_API tickImmediates( bool all = false ); // a set of a scene let go of is destroyed a few ticks on (all: every one, at the end)
+		// a graphic newly made ready to draw: its pipelines bound in each render mode, and the modes that draw it alone recorded again, not every
+		// mode rebuilt
+		void LIMEN_API adoptGraphic( ext::opengl::Graphic& );
 		uint32_t LIMEN_API sceneImagesVersion( limen::renderer::SceneId );
 	}
 }

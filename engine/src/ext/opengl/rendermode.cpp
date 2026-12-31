@@ -50,6 +50,7 @@ void ext::opengl::RenderMode::bindGraphicPushConstants( ext::opengl::Graphic* po
 
 void ext::opengl::RenderMode::createCommandBuffers() {
 	this->execute = true;
+	this->rerecord = false; // (asked of it once: recorded now, not again each frame after)
 
 	limen::stl::vector<ext::opengl::Graphic*> graphics;
 	ext::opengl::immediateGraphics( graphics ); // (the debug's, the backend's)

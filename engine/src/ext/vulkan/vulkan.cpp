@@ -544,6 +544,29 @@ void ext::vulkan::initialize( bool soft ) {
 	ext::vulkan::states::initialized = true;
 //	ext::vulkan::mutex.unlock();
 }
+void ext::vulkan::adoptGraphic( ext::vulkan::Graphic& graphic ) {
+	limen::stl::vector<ext::vulkan::Graphic*> one = { &graphic };
+	for ( auto* mode : ::fetchRenderModes() ) {
+		if ( !mode || !mode->device ) continue;
+		const size_t had = graphic.pipelines.size();
+		mode->bindPipelines( one );
+		if ( graphic.pipelines.size() != had ) mode->rerecord = true;
+	}
+}
+void ext::vulkan::rerecordGraphic( const ext::vulkan::Graphic& graphic ) {
+	for ( auto* mode : ::fetchRenderModes() ) {
+		if ( !mode || !mode->device || mode->rerecord ) continue;
+		for ( size_t pass = 0; pass < mode->renderTarget.passes.size() && !mode->rerecord; ++pass ) {
+			if ( !mode->renderTarget.passes[pass].autoBuildPipeline ) continue;
+			for ( const auto& pipeline : mode->metadata.pipelines ) {
+				auto descriptor = mode->bindGraphicDescriptor( graphic.descriptor, pass );
+				descriptor.pipeline = pipeline;
+				if ( pipeline == settings::pipelines::names::culling || pipeline == "skinning" || pipeline == "particles" ) descriptor.bind.point = VK_PIPELINE_BIND_POINT_COMPUTE;
+				if ( !descriptor.invalidated && graphic.hasPipeline( descriptor ) ) { mode->rerecord = true; break; }
+			}
+		}
+	}
+}
 void ext::vulkan::tick() {
 	if ( ext::vulkan::states::lost ) return; // (nothing goes to a lost device: the restart is the engine's, at the next frame)
 //	ext::vulkan::mutex.lock();
@@ -580,10 +603,12 @@ void ext::vulkan::tick() {
 		for ( auto* graphic : pending ) {
 			if ( !ext::vulkan::hasRenderMode( graphic->descriptor.renderMode, true ) ) continue;
 			graphic->update();
-			ext::vulkan::states::rebuild = true;
+			ext::vulkan::adoptGraphic( *graphic );
 		}
 	}
 
+	// (every mode asked to record again: each before it next draws, slot by slot where it can)
+	if ( ext::vulkan::states::rerecord ) { for ( auto& renderMode : renderModes ) if ( renderMode ) renderMode->rerecord = true; ext::vulkan::states::rerecord = false; }
 	auto tasks = limen::thread::schedule( settings::invariant::multithreadedRecording );
 	for ( auto& renderMode : renderModes ) { if ( !renderMode ) continue;
 		// one not drawn now (a shadow map nothing changed for) records again before it is next drawn: what its commands drew may be gone by then
@@ -600,6 +625,8 @@ void ext::vulkan::tick() {
 			renderMode->bindPipelines();
 			renderMode->createCommandBuffers();
 		});
+		// (one that records slot by slot: each slot as its turn comes, nothing waited for; else all of them after the GPU is done)
+		else if ( renderMode->rerecord && renderMode->recordsBySlot() ) { renderMode->stale = ( 1u << ext::vulkan::swapchain.buffers ) - 1; renderMode->rerecord = false; }
 		else if ( renderMode->rerecord ) tasks.queue([renderMode]{
 			renderMode->synchronize();
 			renderMode->cleanupAllCommands();

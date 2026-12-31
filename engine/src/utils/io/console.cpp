@@ -316,7 +316,7 @@ namespace {
 			return limen::string::join( names, "\n" );
 		});
 
-		limen::console::registerCommand( "profile", "In-engine profiler: profile start|stop|reset|summary|counters|allocations|behaviors|frames|dump [path]", [&]( const limen::stl::string& arguments ) -> limen::stl::string {
+		limen::console::registerCommand( "profile", "In-engine profiler: profile start|stop|reset|summary|counters|allocations|behaviors|frames|dump [path]|hitch <ms> [file]: frames over <ms> written with each thread's zones through them (hitch off)", [&]( const limen::stl::string& arguments ) -> limen::stl::string {
 			return limen::profile::command( arguments );
 		});
 

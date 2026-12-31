@@ -22,6 +22,29 @@ namespace {
 	limen::stl::vector<Retired> retired;
 	ext::opengl::Buffer none; // a missing scene's arrays; bound but never read
 
+	// what a draw's recording copies of its material (graphic.cpp's record): its textures, blend and detail; the rest is read as it is drawn (its
+	// colour, its object's colour and place, its vertices)
+	bool recordedDiffers( const pod::Material& a, const pod::Material& b ) {
+		return a.indexAlbedo != b.indexAlbedo || a.modeAlpha != b.modeAlpha || a.factorAlphaCutoff != b.factorAlphaCutoff
+			|| a.flags != b.flags || a.modeDetail != b.modeDetail || a.indexDetail != b.indexDetail || a.factorDetail != b.factorDetail || a.indexBlendAlbedo != b.indexBlendAlbedo;
+	}
+	// an upload of the materials, textures or instances that changes what the draws were recorded with (an animated texture's frame), not what
+	// they read as they are drawn (a pulsing colour: Portal's chambers' were every frame's, each recording every mode again)
+	template<typename T, typename Differs>
+	bool rerecords( const ext::opengl::Buffer& buffer, const void* data, size_t bytes, const limen::stl::vector<limen::renderer::ByteRange>& changed, Differs differs ) {
+		const T* old = NULL; // (what it holds now: only fixed function's arrays are the CPU's, as its recording reads them)
+	#if LIMEN_USE_OPENGL_FIXED_FUNCTION
+		if ( buffer.device && buffer.buffer ) old = (const T*) buffer.device->getBuffer( buffer.buffer );
+	#endif
+		if ( !old || bytes > (size_t) buffer.allocationInfo.size ) return true;
+		const auto* fresh = (const T*) data;
+		const size_t count = bytes / sizeof( T );
+		const auto any = [&]( size_t from, size_t to ) { for ( size_t i = from; i < to && i < count; ++i ) if ( differs( old[i], fresh[i] ) ) return true; return false; };
+		if ( changed.empty() ) return any( 0, count );
+		for ( const auto& range : changed ) if ( any( range.offset / sizeof( T ), ( range.offset + range.length + sizeof( T ) - 1 ) / sizeof( T ) ) ) return true;
+		return false;
+	}
+
 	// an id is a slot and its generation, bumped on release, so a released id never names a new scene
 	constexpr uint32_t SLOT_BITS = 20, SLOT_MASK = ( 1u << SLOT_BITS ) - 1;
 	limen::stl::vector<uint32_t> generations( 1, 1 );
@@ -87,8 +110,11 @@ bool ext::opengl::uploadArray( limen::renderer::SceneId id, limen::renderer::Sce
 	auto* scene = ::sceneOf( id );
 	if ( !scene || (size_t) array >= ARRAYS ) return false;
 	auto& buffer = scene->arrays[(size_t) array];
-	// draws are recorded with their material's colour and texture: recorded again for a change of them (an animated texture's frame)
-	if ( array == limen::renderer::SceneArray::MATERIALS || array == limen::renderer::SceneArray::TEXTURES ) ext::opengl::states::rebuild = true;
+	// draws are recorded with their material's texture and blend: recorded again for a change of them (an animated texture's frame)
+	if ( array == limen::renderer::SceneArray::MATERIALS && ::rerecords<pod::Material>( buffer, data, bytes, changed, ::recordedDiffers ) ) ext::opengl::states::rerecord = true;
+	// (and with its instance's material, lightmap, object and skin)
+	if ( array == limen::renderer::SceneArray::INSTANCES && ::rerecords<pod::Instance>( buffer, data, bytes, changed, []( const pod::Instance& a, const pod::Instance& b ) { return a.materialID != b.materialID || a.lightmapID != b.lightmapID || a.objectID != b.objectID || a.jointID != b.jointID; } ) ) ext::opengl::states::rerecord = true;
+	if ( array == limen::renderer::SceneArray::TEXTURES && ::rerecords<pod::Texture>( buffer, data, bytes, changed, []( const pod::Texture& a, const pod::Texture& b ) { return a.index != b.index; } ) ) ext::opengl::states::rerecord = true;
 	if ( changed.empty() ) return buffer.update( data, bytes );
 	static thread_local limen::stl::vector<std::pair<size_t, size_t>> ranges;
 	ranges.clear();
