@@ -82,10 +82,11 @@ bool ext::valve::portal::describeClass( limen::graph::ImportContext& import, con
 		b.behavior( "PortalBehavior" );
 		return true;
 	}
-	// where no portal may be put while it is active (flag 1: inactive at first); its box a body that meets nothing. A bumper's too: the gun's fit
-	// moves a portal out of it as out of an edge it overhangs (Portal moves one out of a bumper; it refuses one in a no-portal volume)
+	// where no portal may be put while it is active (flag 1: inactive at first); its box a body that meets nothing. A bumper's moves a portal off
+	// it once and refuses none
 	if ( classname == "func_noportal_volume" || classname == "func_portal_bumper" ) {
 		b.set( "noPortal.active", ( flags & 1 ) == 0 );
+		if ( classname == "func_portal_bumper" ) b.set( "noPortal.bumps", true );
 		if ( !keys.bodied ) {
 			keys.bodied = true;
 			if ( bounds ) ext::valve::boxed( b, *bounds );

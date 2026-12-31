@@ -47,16 +47,14 @@ local function pieces( held )
 		end
 	end
 end
--- a portal gun's pieces shown as its portals may be put where it aims, looked at ten times a second, one portal's in turn (a fit that finds
--- nothing tries a thousand places: both in one tick were a 30 ms frame)
+-- a portal gun's pieces shown as its portals may be put where it aims, looked at ten times a second
 local function aimed()
 	local held = reticle.held
 	if not held or #reticle.pieces == 0 or time.current() < reticle.next then return end
-	reticle.next = time.current() + 0.05
-	reticle.turn = 3 - ( reticle.turn or 2 )
+	reticle.next = time.current() + 0.1
 	local may, fires = {}, { weapon.portal( held, 1 ), weapon.portal( held, 2 ) }
 	for _, piece in ipairs( reticle.pieces ) do
-		if piece.portal == reticle.turn then
+		if piece.portal > 0 then
 			-- (one of a portal it does not fire, or one shown alone while it fires both: hidden)
 			local shown = fires[piece.portal] and not ( piece.alone and fires[3 - piece.portal] )
 			if shown and piece.when > 0 then

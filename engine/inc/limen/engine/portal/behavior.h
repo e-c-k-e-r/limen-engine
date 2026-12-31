@@ -105,13 +105,15 @@ namespace limen {
 		void LIMEN_API entered( limen::Object&, size_t uid );
 	}
 
-	// where no portal may be put while it is active (its body's box: Portal's func_noportal_volume); Activate, Deactivate, Toggle
+	// where no portal may be put while it is active (its body's box: Portal's func_noportal_volume), a fit moving one off it; a bumper's moves one off
+	// once and refuses none (func_portal_bumper); Activate, Deactivate, Toggle
 	namespace NoPortalBehavior {
 		LIMEN_BEHAVIOR_DEFINE_TYPE();
 		EXT_BEHAVIOR_DEFINE_TRAITS();
 		EXT_BEHAVIOR_DEFINE_FUNCTIONS();
 		LIMEN_BEHAVIOR_DEFINE_STATE(
 			bool active = true;
+			bool bumps = false; // a bumper's
 
 			static const limen::property::Table& properties();
 			void pack( limen::Object&, limen::record::Writer& );
@@ -142,11 +144,6 @@ namespace limen {
 			size_t from = 0, to = 0;
 			static const limen::property::Table& properties();
 		};
-		// a point no portal may cover (in an active NoPortal volume, a bumper's too)
-		bool LIMEN_API refused( const pod::Vector3f& point );
-		// a way across a portal, from its middle to its edge, that goes into an active NoPortal volume (one it starts in is not in its way: Portal's
-		// TraceBumpingEntities, a func_portal_bumper's and a func_noportal_volume's): a fit moves it off
-		bool LIMEN_API refused( const pod::Vector3f& from, const pod::Vector3f& to );
 		// whether a portal's shot from `from` to `to` meets an enabled cleanser's bounds on the way, where first (Portal's TraceFirePortal: an
 		// emancipation grill stops the shot, PORTAL_FIZZLE_CLEANSER)
 		bool LIMEN_API cleansed( const pod::Vector3f& from, const pod::Vector3f& to, pod::Vector3f* at = nullptr );
@@ -158,11 +155,12 @@ namespace limen {
 		bool LIMEN_API takes( const pod::PhysicsBody&, uint32_t feature );
 		// a portal's turn on a surface: +z out along `normal`, +y as near `up` as it can be on it
 		pod::Quaternion<> LIMEN_API frame( const pod::Vector3f& normal, const pod::Vector3f& up );
-		// a portal's place fitted on the surface it is on as Portal's VerifyPortalPlacement fits a fired or a fixed one: `at` (on it, `normal` out of
-		// it, `up` its up) moved off what reaches into it across the surface (a floor its foot is in: FitPortalOnSurface's bumps), then out in
-		// rings for an edge it overhangs, `clear` saying whether a middle will do (the other portal not overlapped); upright on a wall, its foot
-		// within a unit and a half of the floor stood on it. False: it fits nowhere within its size
-		bool LIMEN_API fit( pod::Vector3f& at, const pod::Vector3f& normal, const pod::Vector3f& up, const std::function<bool( const pod::Vector3f& )>& clear = {} );
+		// a portal's place fitted on the surface it is on as Portal's VerifyPortalPlacement fits one: `at` (on it, `normal` out of it, `up` its up)
+		// bumped off the edges it overhangs and what reaches into it across the surface (FitPortalOnSurface), not too far from where it was; upright
+		// on a wall, its foot within a unit and a half of the floor stood on it; in no active no-portal volume, its middle and corners on what takes
+		// one. A player's (`player`) is first moved off the open portals on that surface, is bumped by them, and may overlap none; `placing` the
+		// portal it is for (none of those). False: it fits nowhere near
+		bool LIMEN_API fit( pod::Vector3f& at, const pod::Vector3f& normal, const pod::Vector3f& up, const limen::Object* placing = nullptr, bool player = false );
 		// how far a portal has opened out (0 to 1: its frame's and the view through it, as Portal's m_fOpenAmount), 0 closed
 		float LIMEN_API openness( const limen::Object& portal );
 	}

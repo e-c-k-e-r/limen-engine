@@ -191,8 +191,7 @@ namespace {
 		return true;
 	}
 	// a portal where its aim meets what takes one (limen::portal::takes), through portals: on that surface, its up the world's (on a floor or ceiling the way
-	// the aim went), moved in from an edge it overhangs and off its group's other portal (Portal's FitPortalOnSurface: searched outwards). `fitted`: there
-	// and so turned; else where the aim met what it met (none: nothing near)
+	// the aim went), fitted there as a player's (limen::portal::fit). `fitted`: there and so turned; else where the aim met what it met (none: nothing near)
 	struct Aim { bool fitted = false, hit = false; pod::Vector3f at = {}, normal = {}; pod::Quaternion<> orientation = { 0, 0, 0, 1 }; };
 	Aim aim( limen::Object& holder, const pod::Transform<>& eye, const Fire& fire, uint32_t which ) {
 		Aim out;
@@ -215,26 +214,8 @@ namespace {
 		up = up - normal * limen::vector::dot( up, normal );
 		if ( limen::vector::norm( up ) < 1.0e-3f ) up = pod::Vector3f{ 0, 0, 1 } - normal * normal.z;
 		up = limen::vector::normalize( up );
-		const auto right = limen::vector::cross( up, normal );
-		const auto half = limen::PortalBehavior::State{}.size * 0.5f;
-		// the other of its group, open on this surface: none may overlap it (Portal's FitPortalAroundOtherPortals, a player's alone)
-		const auto* other = limen::PortalBehavior::find( fire.group, which == 0 );
-		const bool against = other && other->getComponent<limen::PortalBehavior::State>().open;
-		const auto otherAt = against ? limen::transform::flatten( other->getComponent<pod::Transform<>>() ) : pod::Transform<>{};
-		const bool sameSurface = against && limen::vector::dot( limen::quaternion::rotate( otherAt.orientation, pod::Vector3f{ 0, 0, 1 } ), normal ) > 0.99f
-			&& std::fabs( limen::vector::dot( otherAt.position - query.contact.point, normal ) ) < 0.05f;
-		const auto clear = [&]( const pod::Vector3f& centre ) {
-			if ( !sameSurface ) return true;
-			const auto apart = centre - otherAt.position;
-			const auto otherRight = limen::quaternion::rotate( otherAt.orientation, pod::Vector3f{ 1, 0, 0 } ), otherUp = limen::quaternion::rotate( otherAt.orientation, pod::Vector3f{ 0, 1, 0 } );
-			// (each a box: apart along either's axes less than the two halves across them)
-			const float x = std::fabs( limen::vector::dot( apart, otherRight ) ), y = std::fabs( limen::vector::dot( apart, otherUp ) );
-			const float reachX = half.x * std::fabs( limen::vector::dot( right, otherRight ) ) + half.y * std::fabs( limen::vector::dot( up, otherRight ) ) + half.x;
-			const float reachY = half.x * std::fabs( limen::vector::dot( right, otherUp ) ) + half.y * std::fabs( limen::vector::dot( up, otherUp ) ) + half.y;
-			return !( x < reachX && y < reachY );
-		};
 		pod::Vector3f at = query.contact.point;
-		const bool found = limen::portal::fit( at, normal, up, clear );
+		const bool found = limen::portal::fit( at, normal, up, limen::PortalBehavior::find( fire.group, which != 0 ), true );
 		if ( !found ) return out;
 		out.orientation = limen::portal::frame( normal, up );
 		out.at = at;

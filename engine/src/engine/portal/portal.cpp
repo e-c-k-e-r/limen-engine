@@ -6,6 +6,8 @@
 #include <limen/engine/property/entity.h>
 #include <limen/utils/math/transform.h>
 #include <limen/utils/math/physics.h>
+#include <limen/utils/math/physics/common.h>
+#include <limen/utils/mesh/bvh.h>
 #include <limen/utils/time/time.h>
 #include <limen/utils/init/init.h>
 #include <limen/utils/string/ext.h>
@@ -19,6 +21,7 @@
 #include <limen/engine/settings/settings.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 
 LIMEN_BEHAVIOR_REGISTER_CPP(limen::PortalBehavior)
@@ -382,8 +385,8 @@ void limen::PortalBehavior::place( limen::Object& self, const pod::Vector3f& at,
 }
 bool limen::portal::takes( const pod::PhysicsBody& body, uint32_t feature ) {
 	if ( body.inverseMass != 0.0f || body.activity.kinematic ) return false;
-	// (by its draw's material, the same for each of that draw's triangles: kept by body and draw while the world's bodies are the same, as a fit
-	// asks of thousands of points, and finding a triangle's material looks through every mesh of the scene: the gun's crosshair took 30 ms)
+	// (by its draw's material, the same for each of that draw's triangles: kept by body and draw while the world's bodies are the same, as the
+	// crosshair asks each look, and finding a triangle's material looks through every mesh of the scene)
 	struct Kept { const void* world = nullptr; uint64_t revision = 0; limen::stl::unordered_map<uint64_t, bool> takes; };
 	static thread_local Kept kept;
 	if ( kept.world != body.world || ( body.world && kept.revision != body.world->bodiesRevision ) ) {
@@ -426,64 +429,420 @@ pod::Quaternion<> limen::portal::frame( const pod::Vector3f& normal, const pod::
 	const float roll = std::atan2( limen::vector::dot( limen::vector::cross( turnedUp, wanted ), normal ), limen::vector::dot( turnedUp, wanted ) );
 	return limen::quaternion::multiply( limen::quaternion::axisAngle( normal, roll ), onto );
 }
-bool limen::portal::fit( pod::Vector3f& at, const pod::Vector3f& normal, const pod::Vector3f& up, const std::function<bool( const pod::Vector3f& )>& clear ) {
-	auto& world = limen::physics::getWorld();
-	const auto right = limen::vector::cross( up, normal );
-	const auto half = limen::PortalBehavior::State{}.size * 0.5f;
+namespace {
+	// Portal's portal_placement.cpp in metres: a unit, PORTAL_BUMP_FORGIVENESS
 	constexpr float UNIT = 0.0254f;
-	// the world's surfaces alone, not the models standing on them (Portal's MASK_SOLID_BRUSHONLY: an autoportal frame round a wall bumps none)
-	const auto brushes = []( const pod::PhysicsBody& body ) { return body.collider.type == pod::ShapeType::MESH; };
-	// what is in its way across the surface from its middle out to `to`, a hair off it: a floor or a wall it would reach into, or a grate over a
-	// gap in the floor before it (Portal's TracePortalCorner, from the middle, through what is solid to bodies); how far out, else -1
-	const auto across = [&]( const pod::Vector3f& centre, const pod::Vector3f& to ) {
-		pod::Ray ray; ray.origin = centre + normal * 0.02f;
-		const auto end = to + normal * 0.02f;
-		const float reach = limen::vector::norm( end - ray.origin );
-		if ( reach < 1.0e-4f ) return -1.0f;
-		ray.direction = ( end - ray.origin ) / reach;
-		const auto hit = limen::physics::rayCast( ray, world, NULL, reach, (uint32_t) pod::Collider::MASK_PORTAL | (uint32_t) pod::Collider::CATEGORY_GRATE, +brushes );
-		return hit.hit && hit.contact.penetration < reach ? hit.contact.penetration : -1.0f;
-	};
-	// fits: its middle, corners and edges' middles, each a little in from its edge (Portal's forgiveness, two units and a tenth), meet that surface
-	// within a unit of it (IsPortalOnValidSurface: a wall's foot set a unit back is still its surface), nothing in its way out to them
 	constexpr float FORGIVEN = 2.0f * UNIT;
-	const pod::Vector2f inset = { half.x - FORGIVEN * 1.1f, half.y - FORGIVEN * 1.1f };
-	const auto fits = [&]( const pod::Vector3f& centre ) {
-		if ( clear && !clear( centre ) ) return false;
-		for ( const float x : { -1.0f, 0.0f, 1.0f } ) for ( const float y : { -1.0f, 0.0f, 1.0f } ) {
-			const auto to = centre + right * ( x * inset.x ) + up * ( y * inset.y );
-			pod::Ray probe; probe.origin = to + normal * 0.05f; probe.direction = -normal;
-			if ( limen::portal::refused( probe.origin ) ) return false;
-			const auto hit = limen::physics::rayCast( probe, world, NULL, 0.05f + UNIT * 1.05f, pod::Collider::MASK_PORTAL, +brushes );
-			if ( !hit.hit || !hit.body || std::fabs( hit.contact.penetration - 0.05f ) > UNIT * 1.05f || !limen::portal::takes( *hit.body, hit.contact.featureA ) ) return false;
-			if ( x == 0.0f && y == 0.0f ) continue;
-			if ( across( centre, to ) >= 0.0f || limen::portal::refused( centre + normal * 0.02f, to + normal * 0.02f ) ) return false;
+	// the world's surfaces alone, not the models standing on them (Portal's MASK_SOLID_BRUSHONLY: an autoportal frame round a wall bumps none)
+	bool brushes( const pod::PhysicsBody& body ) { return body.collider.type == pod::ShapeType::MESH; }
+	// a segment's way into a box: where it goes in (0 to 1) and that face's normal out of the box; one it starts in or misses, false
+	bool enters( const pod::Vector3f& from, const pod::Vector3f& to, const pod::Vector3f& min, const pod::Vector3f& max, float& fraction, pod::Vector3f& normal ) {
+		const auto way = to - from;
+		float enter = 0.0f, leave = 1.0f, side = 0.0f;
+		int axis = -1;
+		for ( int a = 0; a < 3; ++a ) {
+			if ( std::fabs( way[a] ) < 1.0e-8f ) { if ( from[a] < min[a] || from[a] > max[a] ) return false; continue; }
+			float t0 = ( min[a] - from[a] ) / way[a], t1 = ( max[a] - from[a] ) / way[a], s = -1.0f;
+			if ( t0 > t1 ) { std::swap( t0, t1 ); s = 1.0f; }
+			if ( t0 > enter ) { enter = t0; axis = a; side = s; }
+			leave = std::min( leave, t1 );
+			if ( enter > leave ) return false;
 		}
+		if ( axis < 0 ) return false;
+		fraction = enter;
+		normal = {};
+		normal[axis] = side;
 		return true;
+	}
+	// how far a point is from a line through `on` along `along` (Source's CalcDistanceToLine)
+	float toLine( const pod::Vector3f& point, const pod::Vector3f& on, const pod::Vector3f& along ) {
+		const auto off = point - on;
+		const float length = limen::vector::dot( along, along );
+		if ( length < 1.0e-12f ) return limen::vector::norm( off );
+		return limen::vector::norm( off - along * ( limen::vector::dot( off, along ) / length ) );
+	}
+	// two boxes, each a middle, its axes and its half sizes along them, overlap (separated along none of their axes nor those across them, by more
+	// than `touching`: what only touches does not)
+	bool overlap( const pod::Vector3f& c1, const pod::Vector3f ( &a1 )[3], const pod::Vector3f& e1, const pod::Vector3f& c2, const pod::Vector3f ( &a2 )[3], const pod::Vector3f& e2, float touching = 0.0f ) {
+		const auto apart = c2 - c1;
+		const auto separates = [&]( const pod::Vector3f& axis ) {
+			if ( limen::vector::dot( axis, axis ) < 1.0e-10f ) return false;
+			float r1 = 0.0f, r2 = 0.0f;
+			for ( int i = 0; i < 3; ++i ) { r1 += std::fabs( limen::vector::dot( a1[i], axis ) ) * e1[i]; r2 += std::fabs( limen::vector::dot( a2[i], axis ) ) * e2[i]; }
+			return std::fabs( limen::vector::dot( apart, axis ) ) > r1 + r2 - touching * std::sqrt( limen::vector::dot( axis, axis ) );
+		};
+		for ( int i = 0; i < 3; ++i ) if ( separates( a1[i] ) || separates( a2[i] ) ) return false;
+		for ( int i = 0; i < 3; ++i ) for ( int j = 0; j < 3; ++j ) if ( separates( limen::vector::cross( a1[i], a2[j] ) ) ) return false;
+		return true;
+	}
+	// what a trace from a portal's middle out to a corner met (Portal's CPortalCornerFitData): how far toward the corner, its plane's normal (toward
+	// the middle), where on the way, the line it makes across the surface and the way off it; a soft bumper's (it moves a portal off once)
+	struct Corner {
+		bool hit = false, soft = false;
+		float fraction = 1.0f;
+		pod::Vector3f normal = {}, point = {}, along = {}, bump = {};
+		const limen::Object* bumper = nullptr;
 	};
-	// off what reaches into it across the surface first, each way by as much as it reaches in (Portal's FitPortalOnSurface bumps: a wall's portal
-	// with its foot in the floor is stood on it)
-	for ( int pass = 0; pass < 2; ++pass ) for ( const auto& [ way, extent ] : { std::pair{ up, half.y }, std::pair{ -up, half.y }, std::pair{ right, half.x }, std::pair{ -right, half.x } } ) {
-		const float met = across( at, at + way * extent );
-		if ( met >= 0.0f ) at = at - way * ( extent - met + 0.005f );
-	}
-	bool found = fits( at );
-	// out from there in rings, the nearest first (an edge it overhangs, the other portal), as far as it is across
-	const auto from = at;
-	const float far = std::max( half.x, half.y ) * 2.0f;
-	for ( float reach = 0.05f; !found && reach <= far + 1.0e-3f; reach += 0.05f ) {
-		for ( int k = 0; k < 24 && !found; ++k ) {
-			const float turn = k * 6.28318530718f / 24.0f;
-			const auto tried = from + right * ( std::cos( turn ) * reach ) + up * ( std::sin( turn ) * reach );
-			if ( fits( tried ) ) { at = tried; found = true; }
+	// a portal fitted on a surface as Portal's FitPortalOnSurface does it
+	struct Fitter {
+		const limen::physics::World& world;
+		pod::Vector3f forward = {}, right = {}, up = {};
+		pod::Vector2f half = {};
+		pod::Vector3f top = {}, bottom = {}, rightEdge = {}, leftEdge = {};
+		limen::stl::vector<pod::Transform<>> others; // the open portals facing as it does (a player's)
+		limen::stl::vector<const limen::Object*> bumped; // soft bumpers it was moved off (g_FuncBumpingEntityList)
+
+		// where the surface under a way across it from `origin` toward `to` ends, within `within` of the way (Source traces a unit behind the
+		// surface, through what it is of; here the world is its faces alone, a slab's hidden sides none): from triangle to triangle of what is
+		// under it within a unit of it, the first one's side with nothing past it, its fraction of the way and its line's normal toward the middle
+		bool ends( const pod::Vector3f& origin, const pod::Vector3f& to, float within, float& fraction, pod::Vector3f& normal ) const {
+			const auto way = to - origin;
+			const float length = limen::vector::norm( way );
+			if ( length < 1.0e-5f ) return false;
+			const auto direction = way / length;
+			const pod::Vector2f d = { limen::vector::dot( direction, right ), limen::vector::dot( direction, up ) };
+			const auto under = [&]( const pod::Vector3f& point, pod::RayQuery& hit ) {
+				pod::Ray probe; probe.origin = point + forward * UNIT; probe.direction = -forward;
+				hit = limen::physics::rayCast( probe, world, NULL, 2.0f * UNIT, pod::Collider::MASK_PORTAL, &::brushes );
+				return hit.hit && hit.body && hit.body->collider.type == pod::ShapeType::MESH && hit.body->collider.mesh.mesh;
+			};
+			float t = 0.0f;
+			pod::RayQuery hit;
+			if ( !under( origin, hit ) ) return false;
+			for ( int step = 0; step < 32; ++step ) {
+				// (its triangle flat on the surface, about where the way is: the way out of it, by the side it crosses first)
+				const auto [ view, triangle ] = pod::BVH::unpackID( hit.contact.featureA );
+				const auto tri = limen::mesh::fetchTriangle( *hit.body->collider.mesh.mesh, view, triangle );
+				const auto placed = impl::getTransform( *hit.body );
+				const auto here = origin + direction * t;
+				pod::Vector2f v[3];
+				for ( int i = 0; i < 3; ++i ) { const auto w = impl::apply( placed, tri.points[i] ) - here; v[i] = { limen::vector::dot( w, right ), limen::vector::dot( w, up ) }; }
+				const float area = ( v[1].x - v[0].x ) * ( v[2].y - v[0].y ) - ( v[1].y - v[0].y ) * ( v[2].x - v[0].x );
+				float out = 0.01f;
+				pod::Vector2f side = d; // (a sliver of a triangle: its side across the way)
+				if ( std::fabs( area ) > 1.0e-8f ) {
+					out = FLT_MAX;
+					for ( int i = 0; i < 3; ++i ) {
+						const auto& p0 = v[i];
+						const auto& p1 = v[( i + 1 ) % 3];
+						// (its side's normal out of it, away from the third corner)
+						pod::Vector2f n = { p1.y - p0.y, p0.x - p1.x };
+						if ( n.x * ( v[( i + 2 ) % 3].x - p0.x ) + n.y * ( v[( i + 2 ) % 3].y - p0.y ) > 0.0f ) n = { -n.x, -n.y };
+						const float toward = n.x * d.x + n.y * d.y;
+						if ( toward <= 1.0e-8f ) continue;
+						const float s = std::max( 0.0f, ( n.x * p0.x + n.y * p0.y ) / toward );
+						if ( s < out ) { out = s; side = n; }
+					}
+					if ( out == FLT_MAX ) return false;
+				}
+				const float left = t + out;
+				if ( left >= length * within ) return false;
+				t = left + 0.001f;
+				if ( under( origin + direction * t, hit ) ) continue;
+				fraction = left / length;
+				const float l = std::sqrt( side.x * side.x + side.y * side.y );
+				normal = -( right * ( side.x / l ) + up * ( side.y / l ) );
+				return true;
+			}
+			return false;
 		}
+		// from its middle out to `to` across the surface (TracePortalCorner): the nearest of where the surface ends under it (ends), a wall in its
+		// way (a unit off it), an open portal's box on that surface (64 units out), a bumper, cleanser or active no-portal volume (2 units short of
+		// one). False: none
+		bool corner( const pod::Vector3f& origin, const pod::Vector3f& to, Corner& out ) const {
+			out = {};
+			const auto way = to - origin;
+			const float length = limen::vector::norm( way );
+			if ( length < 1.0e-5f ) return false;
+			const auto direction = way / length;
+			// (each plane's normal turned toward the middle: what a surface is of is not told by its triangles' winding, a model's or a flipped face's)
+			const auto toward = [&]( const pod::Vector3f& normal ) { const auto n = limen::vector::normalize( normal ); return limen::vector::dot( n, direction ) > 0.0f ? -n : n; };
+			float wall = 1.0f;
+			pod::Vector3f wallNormal = {};
+			{
+				pod::Ray ray; ray.origin = origin + forward * UNIT; ray.direction = direction;
+				const auto met = limen::physics::rayCast( ray, world, NULL, length, (uint32_t) pod::Collider::MASK_PORTAL | (uint32_t) pod::Collider::CATEGORY_GRATE, &::brushes );
+				if ( met.hit ) { wall = met.contact.penetration / length; wallNormal = toward( met.contact.normal ); }
+			}
+			{
+				float f; pod::Vector3f n;
+				if ( ends( origin, to, std::min( wall, 1.0f ), f, n ) ) { wall = f; wallNormal = n; }
+			}
+			const auto start = origin + forward * UNIT, end = to + forward * UNIT;
+			float portal = 1.0f;
+			pod::Vector3f portalNormal = {};
+			for ( const auto& other : others ) {
+				const auto inverse = limen::quaternion::inverse( other.orientation );
+				float f; pod::Vector3f n;
+				if ( !::enters( limen::quaternion::rotate( inverse, start - other.position ), limen::quaternion::rotate( inverse, end - other.position ), { -half.x, -half.y, 0.0f }, { half.x, half.y, 64.0f * UNIT }, f, n ) || f >= portal ) continue;
+				portal = f;
+				portalNormal = limen::quaternion::rotate( other.orientation, n );
+			}
+			float bumping = 1.0f;
+			pod::Vector3f bumpingNormal = {};
+			bool soft = false;
+			const limen::Object* bumper = nullptr;
+			for ( auto* volume : ::noPortals ) {
+				const auto& v = volume->getComponent<limen::NoPortalBehavior::State>();
+				if ( !v.active || !volume->hasComponent<pod::PhysicsBody>() ) continue;
+				if ( v.bumps && std::find( bumped.begin(), bumped.end(), volume ) != bumped.end() ) continue;
+				const auto& b = volume->getComponent<pod::PhysicsBody>().bounds;
+				float f; pod::Vector3f n;
+				if ( !::enters( start, end, b.min, b.max, f, n ) ) continue;
+				if ( !v.bumps ) f = std::max( 0.0f, f - 2.0f * UNIT / length ); // (moved 2 units short of it, so as not to touch it)
+				if ( f >= bumping ) continue;
+				bumping = f; bumpingNormal = n; soft = v.bumps; bumper = volume;
+			}
+			for ( auto* cleanser : ::cleansers ) {
+				if ( !cleanser->getComponent<limen::CleanserBehavior::State>().enabled || !cleanser->hasComponent<pod::PhysicsBody>() ) continue;
+				const auto& b = cleanser->getComponent<pod::PhysicsBody>().bounds;
+				float f; pod::Vector3f n;
+				if ( !::enters( start, end, b.min, b.max, f, n ) || f >= bumping ) continue;
+				bumping = f; bumpingNormal = n; soft = false; bumper = nullptr;
+			}
+			if ( wall >= 1.0f && portal >= 1.0f && bumping >= 1.0f ) return false;
+			if ( wall <= portal && wall <= bumping ) { out.fraction = wall; out.normal = wallNormal; }
+			else if ( portal <= bumping ) { out.fraction = portal; out.normal = portalNormal; }
+			else { out.fraction = bumping; out.normal = bumpingNormal; out.soft = soft; out.bumper = bumper; }
+			return true;
+		}
+		// the way a portal moves to fit two corners against lines meeting at an angle (FindBumpVectorInCorner): the triangle the corners' points and
+		// where those lines meet make, grown until its base is as long as the portal's edge between them
+		pod::Vector3f inCorner( const pod::Vector3f& corner1, const pod::Vector3f& corner2, const Corner& one, const Corner& two ) const {
+			// (where the lines come nearest each other: Source's CalcLineToLineIntersectionSegment)
+			const auto across = one.point - two.point;
+			const float d1 = limen::vector::dot( across, two.along ), d2 = limen::vector::dot( two.along, one.along ), d3 = limen::vector::dot( across, one.along );
+			const float aa = limen::vector::dot( one.along, one.along ), bb = limen::vector::dot( two.along, two.along ), denominator = aa * bb - d2 * d2;
+			if ( std::fabs( denominator ) < 1.0e-10f || bb < 1.0e-10f ) return {};
+			const float s = ( d1 * d2 - d3 * bb ) / denominator, t = ( d1 + d2 * s ) / bb;
+			const auto meet = ( one.point + one.along * s + two.point + two.along * t ) * 0.5f;
+			auto leg = one.point - meet, leg2 = two.point - meet;
+			const float legLength = limen::vector::norm( leg ), leg2Length = limen::vector::norm( leg2 );
+			if ( legLength == 0.0f || leg2Length == 0.0f ) return {};
+			leg = leg / legLength;
+			leg2 = leg2 / leg2Length;
+			const auto edge = limen::vector::normalize( corner2 - corner1 );
+			const float edgeLeg = limen::vector::dot( edge, leg ), edgeLeg2 = limen::vector::dot( edge, leg2 );
+			// (a corner along one of the lines: each corner moved off its own line)
+			if ( edgeLeg < -0.9999f || edgeLeg > 0.9999f || edgeLeg2 < -0.9999f || edgeLeg2 > 0.9999f )
+				return one.bump * ( ::toLine( corner1, one.point, one.along ) + FORGIVEN ) + two.bump * ( ::toLine( corner2, two.point, two.along ) + FORGIVEN );
+			const float longBase = limen::vector::norm( corner1 - corner2 );
+			const float leg2Angle = std::acos( std::clamp( limen::vector::dot( edge, -leg ), -1.0f, 1.0f ) );
+			const float baseAngle = std::acos( std::clamp( limen::vector::dot( leg, leg2 ), -1.0f, 1.0f ) );
+			const float legAngle = 3.14159265f - baseAngle - leg2Angle;
+			if ( std::sin( legAngle ) == 0.0f ) return pod::Vector3f{ 1000.0f, 1000.0f, 1000.0f } * UNIT;
+			const float shortBase = std::sin( baseAngle ) * ( legLength / std::sin( legAngle ) );
+			if ( shortBase == 0.0f ) return {};
+			return meet + leg * ( longBase * ( legLength / shortBase ) ) - corner1;
+		}
+		// walls on either side of it along `along`, as two parallel lines meet it: moved half its width away from the one there is (a soft one's
+		// side when both are, the way along `along` otherwise). False: hard walls both ways
+		bool scoot( pod::Vector3f& origin, const pod::Vector3f& along ) const {
+			Corner one, two;
+			bool first = corner( origin, origin + along * half.x * 2.0f, one );
+			const bool second = corner( origin, origin - along * half.x * 2.0f, two );
+			if ( first && second ) {
+				if ( one.soft ) first = false;
+				else if ( two.soft ) first = true;
+				else return false;
+			}
+			if ( !first && !second ) first = true;
+			origin = origin + along * ( first ? -half.x : half.x );
+			return true;
+		}
+		// its corners traced from its middle, moved off what they meet, again with what they met kept, at most six times (FitPortalOnSurface)
+		bool surface( pod::Vector3f& origin, int recursions, std::array<Corner, 4> data, std::array<int, 4> index, int count ) {
+			if ( recursions >= 6 ) return false;
+			const pod::Vector3f corners[4] = { origin + top + leftEdge, origin + top + rightEdge, origin + bottom + leftEdge, origin + bottom + rightEdge };
+			const int had = count;
+			for ( int i = 0; i < 4 && count < 4; ++i ) {
+				if ( data[i].hit ) { data[i].fraction = 1.0f; continue; }
+				data[i].hit = corner( origin, corners[i], data[i] ) && limen::vector::norm( data[i].normal ) > 1.0e-6f;
+				if ( !data[i].hit ) continue;
+				data[i].point = origin + ( corners[i] - origin ) * data[i].fraction;
+				data[i].normal = limen::vector::normalize( data[i].normal );
+				data[i].along = limen::vector::normalize( limen::vector::cross( data[i].normal, forward ) );
+				data[i].bump = limen::vector::normalize( limen::vector::cross( forward, data[i].along ) );
+				index[count++] = i;
+			}
+			for ( const auto& d : data ) if ( d.soft && d.bumper ) bumped.emplace_back( d.bumper );
+			if ( had == count || count == 0 ) return true;
+			const auto again = [&]() { return surface( origin, recursions + 1, data, index, count ); };
+			const auto same = []( float a, float b ) { return std::fabs( a - b ) < 1.0e-5f; };
+			if ( count == 1 ) {
+				const auto& d = data[index[0]];
+				origin = origin + d.bump * ( ::toLine( corners[index[0]], d.point, d.along ) + FORGIVEN );
+				return again();
+			}
+			if ( count == 2 ) {
+				auto& a = data[index[0]];
+				auto& b = data[index[1]];
+				if ( limen::vector::norm( a.point - b.point ) < 1.0e-6f ) return false;
+				const float dot = limen::vector::dot( a.bump, b.bump );
+				// (parallel, facing: off a wall near either side)
+				if ( dot < -0.9f ) {
+					if ( !scoot( origin, a.along ) ) return false;
+					count = 0; a.hit = b.hit = false;
+					return again();
+				}
+				// (the same way: moved off the nearer line as far as the corner furthest past it)
+				if ( dot > 0.9f ) {
+					const int closest = limen::vector::norm( origin - a.point ) < limen::vector::norm( origin - b.point ) ? 0 : 1;
+					const Corner c = data[index[closest]];
+					const float by[2] = { ::toLine( corners[index[0]], c.point, c.along ) + FORGIVEN, ::toLine( corners[index[1]], c.point, c.along ) + FORGIVEN };
+					const int largest = by[0] > by[1] ? 0 : 1;
+					origin = origin + c.bump * by[largest];
+					if ( same( by[0], by[1] ) ) { a.hit = b.hit = false; count = 0; return again(); }
+					data[index[largest]] = c;
+					data[index[largest == 0 ? 1 : 0]].hit = false;
+					index[0] = index[largest];
+					count = 1;
+					return again();
+				}
+				origin = origin + inCorner( corners[index[0]], corners[index[1]], a, b );
+				return again();
+			}
+			if ( count == 3 ) {
+				const float dots[3] = { limen::vector::dot( data[index[0]].bump, data[index[1]].bump ), limen::vector::dot( data[index[1]].bump, data[index[2]].bump ), limen::vector::dot( data[index[2]].bump, data[index[0]].bump ) };
+				int similar = 0;
+				for ( int k = 0; k < 3; ++k ) {
+					if ( dots[k] < -0.99f ) {
+						if ( !scoot( origin, data[index[k]].along ) ) return false;
+						count = 0; data[index[0]].hit = data[index[1]].hit = data[index[2]].hit = false;
+						return again();
+					}
+					if ( dots[k] > 0.99f ) ++similar;
+				}
+				// (in a triangle: it cannot fit, unless one is a soft bumper's)
+				if ( similar == 0 ) {
+					float total = 0.0f;
+					for ( const float d : dots ) total += std::acos( std::clamp( d, -1.0f, 1.0f ) );
+					if ( std::fabs( total - 3.14159265f ) < 0.01f ) {
+						if ( !data[index[0]].soft && !data[index[1]].soft && !data[index[2]].soft ) return false;
+						count = 0; data[index[0]].hit = data[index[1]].hit = data[index[2]].hit = false;
+						return again();
+					}
+				}
+				if ( similar == 3 ) {
+					int closest = 0;
+					float nearest = limen::vector::norm( origin - data[index[0]].point );
+					for ( int k = 1; k < 3; ++k ) { const float d = limen::vector::norm( origin - data[index[k]].point ); if ( nearest > d ) { closest = k; nearest = d; } }
+					const Corner c = data[index[closest]];
+					float by[3];
+					for ( int k = 0; k < 3; ++k ) by[k] = ::toLine( corners[index[k]], c.point, c.along ) + FORGIVEN;
+					int largest = by[0] > by[1] ? 0 : 1;
+					largest = by[largest] > by[2] ? largest : 2;
+					origin = origin + c.bump * by[largest];
+					int still = 0;
+					for ( int k = 0; k < 3; ++k ) {
+						if ( !same( by[k], by[largest] ) ) { data[index[k]].hit = false; --count; }
+						else { data[index[k]] = c; index[still++] = index[k]; }
+					}
+					return again();
+				}
+				// (the two furthest apart are across from each other; at a right angle, square to it: each moved off its own line)
+				float longest = 0.0f;
+				int at = 0;
+				for ( int k = 0; k < 3; ++k ) { const float d = limen::vector::norm( corners[index[k]] - corners[index[( k + 1 ) % 3]] ); if ( longest < d ) { longest = d; at = k; } }
+				const int i1 = index[at], i2 = index[( at + 1 ) % 3], i3 = index[( at + 2 ) % 3];
+				const float square = limen::vector::dot( data[i1].along, data[i2].along );
+				if ( std::fabs( square ) < 1.0e-4f ) {
+					const float facing = limen::vector::dot( data[i1].along, right );
+					if ( std::fabs( facing ) < 1.0e-4f || std::fabs( facing ) > 0.9999f ) {
+						origin = origin + data[i1].bump * ( ::toLine( corners[i1], data[i1].point, data[i1].along ) + FORGIVEN ) + data[i2].bump * ( ::toLine( corners[i2], data[i2].point, data[i2].along ) + FORGIVEN );
+						count = 0; data[i1].hit = data[i2].hit = data[i3].hit = false;
+						return again();
+					}
+				}
+				origin = origin + inCorner( corners[i1], corners[i2], data[i1], data[i2] );
+				count = 0; data[i3].hit = false;
+				return again();
+			}
+			// (all four: it cannot fit, unless one is a soft bumper's)
+			bool soft = false;
+			for ( int k = 0; k < 4; ++k ) soft = soft || data[index[k]].soft;
+			if ( !soft ) return false;
+			count = 0;
+			for ( auto& d : data ) d.hit = false;
+			return again();
+		}
+	};
+}
+bool limen::portal::fit( pod::Vector3f& at, const pod::Vector3f& normal, const pod::Vector3f& up, const limen::Object* placing, bool player ) {
+	::Fitter fitter{ limen::physics::getWorld() };
+	fitter.forward = normal;
+	fitter.up = up;
+	fitter.right = limen::vector::cross( up, normal );
+	const auto& right = fitter.right;
+	const auto half = fitter.half = limen::PortalBehavior::State{}.size * 0.5f;
+	const auto& world = fitter.world;
+	if ( player ) for ( auto* portal : ::portals ) {
+		if ( portal == placing || !portal->getComponent<State>().open ) continue;
+		const auto there = limen::transform::flatten( portal->getComponent<pod::Transform<>>() );
+		if ( limen::vector::dot( limen::quaternion::rotate( there.orientation, pod::Vector3f{ 0, 0, 1 } ), normal ) < 0.95f ) continue;
+		fitter.others.emplace_back( there );
 	}
-	if ( !found ) return false;
+	const auto aimed = at;
+	// off the open portals on that surface (FitPortalAroundOtherPortals: sideways, while within half of one's size of it)
+	for ( const auto& other : fitter.others ) {
+		const auto apart = at - other.position;
+		const float x = limen::vector::dot( apart, right ), y = limen::vector::dot( apart, up );
+		const auto side = std::fabs( x ) < UNIT || x > 0.0f ? right : -right;
+		if ( std::fabs( y ) < half.y && std::fabs( x ) < half.x ) at = at + side * ( half.x - std::fabs( x ) + UNIT );
+	}
+	fitter.top = up * ( half.y - FORGIVEN );
+	fitter.bottom = -fitter.top;
+	fitter.rightEdge = right * ( half.x - FORGIVEN );
+	fitter.leftEdge = -fitter.rightEdge;
+	if ( !fitter.surface( at, 0, {}, {}, 0 ) ) return false;
+	// not moved further than half its size's square (MAXIMUM_BUMP_DISTANCE)
+	const auto moved = at - aimed;
+	if ( limen::vector::dot( moved, moved ) > ( 4.0f * half.x * half.x + 4.0f * half.y * half.y ) * 0.5f ) return false;
 	// upright on a wall with its foot within a unit and a half of the floor: stood on it (VerifyPortalPlacement's "help game movement code")
 	if ( up.y > 0.7f ) {
 		pod::Ray down; down.origin = at + normal * ( 0.05f * UNIT ); down.direction = -up;
-		const auto floor = limen::physics::rayCast( down, world, NULL, half.y + 1.5f * UNIT, pod::Collider::CATEGORY_STATIC, +brushes );
+		const auto floor = limen::physics::rayCast( down, world, NULL, half.y + 1.5f * UNIT, pod::Collider::CATEGORY_STATIC, &::brushes );
 		if ( floor.hit && floor.contact.penetration > half.y - 0.1f * UNIT ) at = down.origin - up * floor.contact.penetration + up * half.y - normal * ( 0.05f * UNIT );
+	}
+	// in no active no-portal volume (IsPortalIntersectingNoPortalVolume: its box less the forgiveness across the surface, against its opening; one
+	// behind the surface only touches it, as Source's portal stands a hair off it)
+	const pod::Vector3f frame[3] = { right, up, normal };
+	for ( auto* volume : ::noPortals ) {
+		const auto& v = volume->getComponent<limen::NoPortalBehavior::State>();
+		if ( !v.active || v.bumps || !volume->hasComponent<pod::PhysicsBody>() ) continue;
+		const auto& b = volume->getComponent<pod::PhysicsBody>().bounds;
+		pod::Vector3f extent = ( b.max - b.min ) * 0.5f;
+		for ( int a = 0; a < 3; ++a ) if ( std::fabs( normal[a] ) <= 0.5f ) extent[a] = std::max( 0.0f, extent[a] - FORGIVEN );
+		static const pod::Vector3f world3[3] = { { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } };
+		if ( ::overlap( ( b.min + b.max ) * 0.5f, world3, extent, at, frame, { half.x, half.y, 0.0f }, 0.001f ) ) return false;
+	}
+	// a player's overlapping no open portal on that surface (IsPortalOverlappingOtherPortals: each a box a unit in from its opening, 63 units out)
+	const pod::Vector3f inset = { half.x - UNIT, half.y - UNIT, 31.0f * UNIT };
+	for ( const auto& other : fitter.others ) {
+		const pod::Vector3f theirs[3] = { limen::quaternion::rotate( other.orientation, pod::Vector3f{ 1, 0, 0 } ), limen::quaternion::rotate( other.orientation, pod::Vector3f{ 0, 1, 0 } ), limen::quaternion::rotate( other.orientation, pod::Vector3f{ 0, 0, 1 } ) };
+		if ( ::overlap( at + normal * ( 32.0f * UNIT ), frame, inset, other.position + theirs[2] * ( 32.0f * UNIT ), theirs, inset ) ) return false;
+	}
+	// its middle and corners (in by the forgiveness and a tenth) on what takes one, within a unit of it (IsPortalOnValidSurface)
+	const pod::Vector2f in = { half.x - FORGIVEN * 1.1f, half.y - FORGIVEN * 1.1f };
+	for ( const auto& [ x, y ] : { std::pair{ 0.0f, 0.0f }, std::pair{ -1.0f, 1.0f }, std::pair{ 1.0f, 1.0f }, std::pair{ -1.0f, -1.0f }, std::pair{ 1.0f, -1.0f } } ) {
+		const auto point = at + right * ( x * in.x ) + up * ( y * in.y );
+		pod::Ray probe; probe.origin = point + normal * UNIT; probe.direction = -normal;
+		const auto hit = limen::physics::rayCast( probe, world, NULL, 2.1f * UNIT, (uint32_t) pod::Collider::MASK_PORTAL | (uint32_t) pod::Collider::CATEGORY_GRATE, &::brushes );
+		if ( !hit.hit || !hit.body ) {
+			// (a bumper's box is a surface for it)
+			bool bumper = false;
+			for ( auto* volume : ::noPortals ) {
+				const auto& v = volume->getComponent<limen::NoPortalBehavior::State>();
+				if ( !v.active || !v.bumps || !volume->hasComponent<pod::PhysicsBody>() ) continue;
+				const auto& b = volume->getComponent<pod::PhysicsBody>().bounds;
+				float f; pod::Vector3f n;
+				if ( ::enters( probe.origin, probe.origin - normal * ( 2.0f * UNIT ), b.min, b.max, f, n ) ) { bumper = true; break; }
+			}
+			if ( bumper ) continue;
+			return false;
+		}
+		if ( hit.body->collider.category & pod::Collider::CATEGORY_GRATE ) return false; // (what a shot passes)
+		if ( !limen::portal::takes( *hit.body, hit.contact.featureA ) ) return false;
 	}
 	return true;
 }
@@ -761,35 +1120,6 @@ bool limen::portal::cleansed( const pod::Vector3f& from, const pod::Vector3f& to
 	if ( at ) *at = from + way * nearest;
 	return true;
 }
-bool limen::portal::refused( const pod::Vector3f& from, const pod::Vector3f& to ) {
-	const pod::Vector3f way = to - from;
-	for ( auto* volume : ::noPortals ) {
-		if ( !volume->getComponent<limen::NoPortalBehavior::State>().active || !volume->hasComponent<pod::PhysicsBody>() ) continue;
-		const auto& b = volume->getComponent<pod::PhysicsBody>().bounds;
-		if ( from.x >= b.min.x && from.x <= b.max.x && from.y >= b.min.y && from.y <= b.max.y && from.z >= b.min.z && from.z <= b.max.z ) continue;
-		float enter = 0.0f, leave = 1.0f;
-		bool crosses = true;
-		for ( int axis = 0; axis < 3 && crosses; ++axis ) {
-			if ( std::fabs( way[axis] ) < 1.0e-8f ) { crosses = from[axis] >= b.min[axis] && from[axis] <= b.max[axis]; continue; }
-			float t0 = ( b.min[axis] - from[axis] ) / way[axis], t1 = ( b.max[axis] - from[axis] ) / way[axis];
-			if ( t0 > t1 ) std::swap( t0, t1 );
-			enter = std::max( enter, t0 );
-			leave = std::min( leave, t1 );
-			crosses = enter <= leave;
-		}
-		if ( crosses ) return true;
-	}
-	return false;
-}
-bool limen::portal::refused( const pod::Vector3f& point ) {
-	for ( auto* volume : ::noPortals ) {
-		if ( !volume->getComponent<limen::NoPortalBehavior::State>().active || !volume->hasComponent<pod::PhysicsBody>() ) continue;
-		const auto& b = volume->getComponent<pod::PhysicsBody>().bounds;
-		if ( point.x >= b.min.x && point.x <= b.max.x && point.y >= b.min.y && point.y <= b.max.y && point.z >= b.min.z && point.z <= b.max.z ) return true;
-	}
-	return false;
-}
-
 #define this (&self)
 void limen::PortalDetectorBehavior::initialize( limen::Object& self ) {
 	auto& m = this->getComponent<State>();
@@ -846,6 +1176,7 @@ const limen::property::Table& limen::NoPortalBehavior::State::properties() {
 	using Self = limen::NoPortalBehavior::State;
 	static const auto table = limen::property::table<Self>( "noPortal", {
 		LIMEN_PROPERTY( active, "noPortal.active", "no portal may be put in it" ),
+		LIMEN_PROPERTY( bumps, "noPortal.bumps", "a bumper's: a portal is moved off it once, never refused" ),
 	} );
 	return table;
 }
