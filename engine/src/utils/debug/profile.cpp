@@ -241,6 +241,14 @@ void limen::profile::behavior( const void* function, uint64_t ns ) {
 		row.ns.fetch_add( ns, std::memory_order_relaxed );
 		break;
 	}
+	// (a long one in the rings as well, by its name: what a hitch's "scene serial behaviors" was)
+	if ( ns >= 500000 ) {
+		const char* name = "behavior";
+		{ std::lock_guard<std::mutex> lock( behaviorNamesMutex ); if ( auto it = behaviorNames.find( function ); it != behaviorNames.end() ) name = it->second.c_str(); }
+		const uint64_t end = now();
+		std::lock_guard<std::mutex> lock( b.mutex );
+		b.events[b.head++ % Buffer::capacity] = { end - ns, end, name };
+	}
 }
 
 void limen::profile::gpu( const char* name, double ms ) {

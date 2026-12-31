@@ -47,6 +47,9 @@ namespace limen {
 			// (m) opened by SetActivatedState, it is put on the surface behind it within this, facing out of it (Portal's fixed portals, set into
 			// their walls by prop_portal.cpp's InputSetActivatedState: 8 units); none there, on the one nearest its middle; 0: opened where it is
 			float settle = 0.0f;
+			// on what may move or go (anything but the world), Portal's way: it stays where it was put, and closes (fizzles) once a corner of it has
+			// nothing behind it; riding, it goes with what it is on, and closes the same once it no longer fits on it
+			bool rides = false;
 			struct { limen::stl::string open, close, enter, exit, fizzle; } sounds; // as it opens; as it closes or leaves for another place (where it was); as the player goes in by it, comes out of it; as a cleanser closes it (none: `close`)
 			struct { limen::stl::string open, close; } effects; // (limen::particles) likewise, where it is, where it was
 
@@ -64,6 +67,8 @@ namespace limen {
 				double opened = -1.0; // since when it opens out; and since when it closes up where it was (`left`)
 				double closed = -1.0; pod::Transform<> left;
 				struct { bool due = false; double when = 0.0; pod::Vector3f at = {}; pod::Quaternion<> orientation = { 0, 0, 0, 1 }; size_t by = 0; } pending; // a place after a shot's flight (by: the gun's uid)
+				// what it rests on that may move or go (an entity's uid; 0: the world alone, nothing to watch), where it is on it, when it was last looked behind
+				struct { size_t uid = 0; pod::Transform<> on; double tested = 0.0; } surface;
 			} run;
 
 			static const limen::property::Table& properties();
@@ -83,14 +88,14 @@ namespace limen {
 
 	// a field what carries a portal gun passes without its portals (they close), and nothing loose passes whole (it is taken out): Portal's emancipation grid
 	// (trigger_portal_cleanser). Its trigger tells it who comes in. OnFizzle: portals were closed; OnDissolve: something was taken out; OnDissolveBox: and it
-	// was of `box`'s class
+	// was named `box`
 	namespace CleanserBehavior {
 		LIMEN_BEHAVIOR_DEFINE_TYPE();
 		EXT_BEHAVIOR_DEFINE_TRAITS();
 		EXT_BEHAVIOR_DEFINE_FUNCTIONS();
 		LIMEN_BEHAVIOR_DEFINE_STATE(
 			bool enabled = true;
-			limen::stl::string box; // a class whose taking out is also told as OnDissolveBox (Portal's prop_weighted_cube)
+			limen::stl::string box; // a name whose taking out is also told as OnDissolveBox (Portal's cubes are each named "box")
 			limen::stl::vector<limen::stl::string> spares; // classes it lets through (Portal's g_pszPortalNonCleansable: its energy balls, doors, trains)
 
 			static const limen::property::Table& properties();

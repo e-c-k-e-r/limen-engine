@@ -114,7 +114,7 @@ bool ext::valve::portal::describeClass( limen::graph::ImportContext& import, con
 	// its emancipation grid: a gun's portals close as its carrier passes, what is loose is taken out (its cubes told apart)
 	if ( classname == "trigger_portal_cleanser" ) {
 		ext::valve::triggered( b, keys, flags, bounds, ext::valve::triggeredBy( flags, PLAYERS ) );
-		b.set( "cleanser.box", limen::stl::string( "prop_weighted_cube" ) );
+		b.set( "cleanser.box", limen::stl::string( "box" ) ); // (trigger_portal_cleanser.cpp: a cube is told apart by its name)
 		// (what it lets through: g_pszPortalNonCleansable, its energy balls among them)
 		b.set( "cleanser.spares", limen::stl::vector<limen::stl::string>{ "func_door", "func_door_rotating", "prop_door_rotating", "func_tracktrain", "prop_energy_ball" } );
 		b.behavior( "CleanserBehavior" );

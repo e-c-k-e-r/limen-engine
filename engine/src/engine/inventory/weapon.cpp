@@ -185,7 +185,9 @@ namespace {
 		// an emancipation grill on its last stretch stops it there, facing back along it
 		if ( pod::Vector3f stopped; limen::portal::cleansed( last.origin, query.contact.point, &stopped ) ) { out.at = stopped; out.normal = -last.direction; return out; }
 		if ( !limen::portal::takes( *query.body, query.contact.featureA ) ) return out;
-		pod::Vector3f up = std::fabs( normal.y ) < 0.7f ? pod::Vector3f{ 0, 1, 0 } : last.direction;
+		// (up the surface, as the world's up runs along it, unless it is level: a floor or a ceiling takes the shot's way, as Portal's FirePortal;
+		// a 45 degree panel's portal stands up its slope whichever way it was shot from)
+		pod::Vector3f up = std::fabs( normal.x ) < 1.0e-3f && std::fabs( normal.z ) < 1.0e-3f ? last.direction : pod::Vector3f{ 0, 1, 0 };
 		up = up - normal * limen::vector::dot( up, normal );
 		if ( limen::vector::norm( up ) < 1.0e-3f ) up = pod::Vector3f{ 0, 0, 1 } - normal * normal.z;
 		up = limen::vector::normalize( up );
@@ -542,7 +544,18 @@ bool limen::weapon::placeable( limen::Object& weapon, uint32_t which ) {
 	if ( !limen::weapon::portal( weapon, which ) ) return false;
 	auto* holder = ::holderOf( weapon );
 	if ( !holder ) return false;
-	return ::aim( *holder, ::eyeOf( *holder ), ::fireOf( weapon.getComponent<State>(), which ? 1 : 0 ), which ? 1 : 0 ).fitted;
+	// (as it was while the eye and the portals are where they were: a fit that finds nothing tries a thousand places, a crosshair asks ten times a
+	// second of each portal)
+	struct Asked { size_t weapon = 0; uint32_t which = 0; pod::Transform<> eye; limen::stl::vector<pod::Vector3f> portals; bool fitted = false; };
+	static thread_local Asked asked[2];
+	const auto eye = ::eyeOf( *holder );
+	limen::stl::vector<pod::Vector3f> portals;
+	for ( const uint32_t second : { 0u, 1u } ) if ( const auto* p = limen::PortalBehavior::find( ::fireOf( weapon.getComponent<State>(), which ? 1 : 0 ).group, second != 0 ); p && p->getComponent<limen::PortalBehavior::State>().open ) portals.emplace_back( limen::transform::flatten( p->getComponent<pod::Transform<>>() ).position );
+	auto& last = asked[which ? 1 : 0];
+	if ( last.weapon == weapon.uid() && last.which == which && limen::vector::distanceSquared( last.eye.position, eye.position ) < 1.0e-6f
+		&& limen::vector::dot( last.eye.orientation, eye.orientation ) > 0.9999999f && last.portals == portals ) return last.fitted;
+	last = { weapon.uid(), which, eye, portals, ::aim( *holder, eye, ::fireOf( weapon.getComponent<State>(), which ? 1 : 0 ), which ? 1 : 0 ).fitted };
+	return last.fitted;
 }
 float limen::weapon::charged( limen::Object& weapon ) {
 	if ( !weapon.hasComponent<State>() ) return -1.0f;
