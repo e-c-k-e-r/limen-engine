@@ -91,7 +91,7 @@ namespace {
 		{ "trapteleport", TELEPORT | TAKES_USE },
 		{ "trapqbset", QUEST | RELAY }, { "trapquestbitsimple", QUEST },
 		{ "relaytrap", RELAY }, { "traprouter", RELAY }, { "elevatorbutton", RELAY }, { "rerouteelevatorbutton", RELAY }, { "trapsignal", RELAY },
-		{ "trapemail", RELAY }, // its email is the game's, not shown; the traps it leads to go on
+		{ "trapemail", RELAY }, // its e-mail a LogBehavior (its log); the traps it leads to go on
 		{ "oncerouter", RELAY | ONCE }, { "trapdelay", RELAY | DELAY }, { "trapinverter", RELAY | INVERT }, { "requirealltrap", RELAY | REQUIRE_ALL },
 		{ "trapqbfilter", RELAY | REQUIRE_QUEST }, { "trapqbnegfilter", RELAY | REQUIRE_NOT_QUEST },
 		{ "baselight", LIGHT | TAKES_USE }, { "lightsoundon", LIGHT | HUM | TAKES_USE },
@@ -103,6 +103,10 @@ namespace {
 		// an egg opens (its model tweq) as it is turned on, its tripwire's: what it lets out, its own (LauncherBehavior)
 		{ "grubegg", TWEQ_TRAP }, { "swarmeregg", TWEQ_TRAP }, { "gooegg", TWEQ_TRAP },
 	};
+	// a log's (System Shock 2's e-mail or audio log) settings
+	void logOf( limen::description::Builder& builder, const ext::lgs::DarkObject::Log& log ) {
+		builder.set( "log.id", log.id ).set( "log.group", log.group ).set( "log.title", log.title ).set( "log.text", log.text ).set( "log.sound", log.sound ).set( "log.seconds", log.seconds );
+	}
 	uint32_t rolesOf( const limen::stl::vector<limen::stl::string>& scripts ) {
 		uint32_t roles = 0;
 		for ( const auto& script : scripts ) {
@@ -115,7 +119,16 @@ namespace {
 
 bool ext::lgs::describeClass( limen::graph::ImportContext& import, const pod::Node& node, const DarkObject& dark ) {
 
-	if ( dark.id < 0 || dark.room ) return false; // a room's box belongs to its room object
+	if ( dark.id < 0 ) return false;
+	// a room's box belongs to its room object, but for an EmailRoom's e-mail, given as one comes into it
+	if ( dark.room ) {
+		if ( !dark.log ) return false;
+		auto& builder = limen::graph::builderOf( import, node );
+		::logOf( builder, *dark.log );
+		builder.set( "log.enter", true );
+		builder.behavior( "LogBehavior" );
+		return true;
+	}
 	return ext::lgs::describeClass( limen::graph::builderOf( import, node ), dark );
 }
 // (the object's description itself: a mission's node's, or an archetype's alone, an item given from the spawn menu: limen::inventory::offer)
@@ -518,6 +531,14 @@ bool ext::lgs::describeClass( limen::description::Builder& builder, const DarkOb
 			builder.set( "gravity.scale", dark.roomGrav ? (float) *dark.roomGrav / 100.0f : 0.0f );
 			builder.behavior( "GravityBehavior" );
 		}
+		wrote = true;
+	}
+	// its log (System Shock 2's): a TrapEmail's e-mail played by its signal (the traps it leads to go on), a log disc's log by a use, the disc gone
+	if ( dark.log && !::isSet( builder, "log.id" ) ) {
+		::logOf( builder, *dark.log );
+		const bool disc = std::any_of( dark.scripts.begin(), dark.scripts.end(), []( const limen::stl::string& s ) { return limen::string::lowercase( s ) == "logdiscscript"; } );
+		if ( disc ) builder.set( "log.use", true ).set( "log.take", true );
+		builder.behavior( "LogBehavior" );
 		wrote = true;
 	}
 	// TrapDestroyer, TrapTerminator: removes what it links to; DestroyAllByName: all named as its first link's target

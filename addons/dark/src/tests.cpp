@@ -1144,6 +1144,31 @@ TEST(DarkClass_TweqModelsAreFlipbooksTrapTweqDrivesThemAndTrapEmailPassesOn, {
 	EXPECT_EQ( egg.key( "flipbook.signals" ).as<limen::stl::string>( "" ), limen::stl::string( "forward" ) );
 	EXPECT_FALSE( egg.has( "button" ) );
 })
+// a log (System Shock 2's e-mail or audio log, bindLog's): a TrapEmail's is a Log played by its signal, still passing them on; a log disc's
+// played by a use and gone after; an EmailRoom's room box played as the player comes in; none with no log
+TEST(DarkClass_ALogIsPlayedByATrapsSignalALogDiscsUseAndARoomsEntering, {
+	const auto logged = []( const char* json, const char* id ) {
+		auto dark = ::darkOf( json );
+		ext::lgs::DarkObject::Log log; log.id = id; log.title = "POLITO 12.JUL.14\nre: Keycodes"; log.sound = "SND://vemails/english/em0202.wav"; log.seconds = 15.4f;
+		dark.log = log;
+		return Object( dark );
+	};
+	auto trap = logged( R"({ "id": 1276, "scripts": [ "TrapEmail" ] })", "Em0201" );
+	EXPECT_TRUE( ::describeClass( trap ) );
+	EXPECT_TRUE( lists( trap, "LogBehavior" ) && lists( trap, "RelayBehavior" ) );
+	EXPECT_EQ( trap.key( "log.id" ).as<limen::stl::string>( "" ), limen::stl::string( "Em0201" ) );
+	EXPECT_NEAR( trap.key( "log.seconds" ).as<float>( 0.0f ), 15.4f, 1.0e-4f );
+	EXPECT_FALSE( trap.key( "log.use" ).as<bool>( false ) );
+	auto disc = logged( R"({ "id": 526, "scripts": [ "LogDiscScript" ] })", "Log0223" );
+	EXPECT_TRUE( ::describeClass( disc ) );
+	EXPECT_TRUE( disc.key( "log.use" ).as<bool>( false ) && disc.key( "log.take" ).as<bool>( false ) );
+	auto room = logged( R"({ "id": 713, "is_room": true, "scripts": [ "EmailRoom" ] })", "Em0206" );
+	EXPECT_TRUE( ::describeClass( room ) );
+	EXPECT_TRUE( lists( room, "LogBehavior" ) );
+	EXPECT_TRUE( room.key( "log.enter" ).as<bool>( false ) );
+	auto bare = Object( ::darkOf( R"({ "id": 714, "is_room": true })" ) );
+	EXPECT_FALSE( ::describeClass( bare ) );
+})
 // a tripwire (an edge trigger's body) is a Trigger of its TripFlags; destroying and teleporting traps take out or move what their links point at (`test DarkClass`)
 TEST(DarkClass_TripwiresAreTriggersAndTrapsRemoveOrTeleportWhatTheyLinkTo, {
 	const auto tripwire = []( int flags, const char* scripts = "[ \"TrapNewTripwire\" ]" ) {

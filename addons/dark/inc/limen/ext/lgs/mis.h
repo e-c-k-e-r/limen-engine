@@ -59,6 +59,10 @@ namespace ext {
 			std::optional<bool> movingTerrain; // MovingTerrain: active
 			limen::stl::string ai; // ai behaviour set, empty: not an ai
 			int32_t frob = 0; // FrobInfo world action, 2: its scripts
+			// a recorded message it gives (System Shock 2's e-mails and audio logs: its LogsN property, an EmailRoom's, a TrapEmail's, a log disc's): its id
+			// (Em0201: deck 2's e-mail 1; Log0201), title and text (levelNN.str), the wave heard and how long it runs; none: no id
+			struct Log { limen::stl::string id, group, title, text, sound; float seconds = 0; }; // (group: its deck, Deck 2)
+			std::optional<Log> log;
 			// TweqModels: its models' meshes in turn, each `rate` seconds; Dark's animation flags (4 wrap, 8 one bounce), halt (2 stop, 3 go on), misc flags
 			// (4 random, 128 negative logic); and its state: on, going back, at which
 			struct Models { limen::stl::vector<limen::stl::string> meshes; float rate = 0; int32_t animation = 0, halt = 2, misc = 0; bool on = false, reverse = false; int32_t frame = 0; };

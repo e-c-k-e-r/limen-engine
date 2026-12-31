@@ -5,7 +5,8 @@
 		"AudioEmitterBehavior",
 		"HealthBehavior",
 		"InventoryBehavior",
-		"ActorBehavior"
+		"ActorBehavior",
+		"LogBookBehavior"
 	],
 	"assets":  [
 		{ "filename": "./playerModel.json", "delay": 1 },
@@ -14,6 +15,7 @@
 		"./gui/hud/hud.json",
 		"./gui/spawn/main.json", // (held open with Q)
 		"./gui/inventory/main.json", // (opened by Tab)
+		"./gui/logs/main.json", // (opened by L: the log book)
 		"lua://player.lua"
 	],
 	"system": {

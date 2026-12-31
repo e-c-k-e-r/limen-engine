@@ -1,0 +1,22 @@
+// the log book, loaded with the player and opened by +logs (L; scripts/logs.lua): the logs played to the player (System Shock 2's e-mails and audio
+// logs), newest first by what they are kept under (a deck); one chosen shows its words, Play plays it again
+{
+	"name": "Gui: Logs",
+	"type": "Panel",
+	"metadata": {
+		"modal": true,
+		"layer": 1,
+		"panel": { "name": "logs", "visible": false, "size": "100%", "ground": [ 0, 0, 0, 0.45 ], "children": [
+			{ "kind": "window", "name": "window", "title": "Logs", "size": [ 760, 560 ], "align": "center", "padding": 8, "children": [
+				{ "kind": "panel", "name": "footer", "dock": "bottom", "height": 34, "margin": [ 0, 8, 0, 0 ], "children": [
+					{ "kind": "button", "name": "close", "text": "Close", "dock": "right", "width": 96 },
+					{ "kind": "button", "name": "play", "text": "Play", "dock": "right", "width": 96, "margin": [ 0, 0, 8, 0 ], "enabled": false },
+					{ "kind": "label", "name": "note", "text": "", "dock": "fill", "textColor": [ 0.62, 0.64, 0.7, 1 ] }
+				] },
+				{ "kind": "label", "name": "words", "text": "", "dock": "bottom", "height": 200, "margin": [ 0, 8, 0, 0 ], "wrap": true },
+				{ "kind": "list", "name": "list", "dock": "fill", "columns": [ "Log", { "title": "Kept under", "width": "25%" } ] }
+			] }
+		] }
+	},
+	"assets": [ "./scripts/logs.lua" ]
+}

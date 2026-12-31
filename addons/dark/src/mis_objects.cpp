@@ -1,5 +1,6 @@
 #if LIMEN_USE_LGS
 #include "mis_internal.h"
+#include <cstring>
 #include <limen/ext/lgs/import.h>
 #include <limen/engine/graph/importer.h>
 #include <limen/engine/light/behavior.h>
@@ -220,6 +221,7 @@ namespace impl {
 
 			// bind scripts: own, then the donors'
 			object.scripts = ctx.scriptsOf( objectID );
+			impl::bindLog( ctx, objectID, object );
 
 			// bind UseMsg: the game's string for its name, else its inline text
 			limen::stl::string useMsg;
@@ -653,6 +655,61 @@ namespace impl {
 			model.nodes[nodeID].parent = parentID;
 			limen::graph::builderOf( import, nodeID ).position( relative.position ).orientation( relative.orientation ).scale( relative.scale );
 		}
+	}
+}
+
+
+namespace {
+	// a wave's length from its header (its fmt's bytes a second, its data's size): 0 not one
+	float waveSeconds( const limen::stl::string& path ) {
+		limen::stl::vector<uint8_t> head;
+		if ( path.empty() || !limen::io::readAsBuffer( head, path, 0, 512 ) || head.size() < 12 || std::memcmp( head.data(), "RIFF", 4 ) != 0 ) return 0.0f;
+		uint32_t rate = 0, bytes = 0;
+		for ( size_t at = 12; at + 8 <= head.size(); ) {
+			uint32_t size = 0; std::memcpy( &size, head.data() + at + 4, 4 );
+			if ( std::memcmp( head.data() + at, "fmt ", 4 ) == 0 && at + 20 <= head.size() ) std::memcpy( &rate, head.data() + at + 16, 4 );
+			if ( std::memcmp( head.data() + at, "data", 4 ) == 0 ) { bytes = size; break; }
+			at += 8 + size + ( size & 1 );
+		}
+		return rate ? (float) bytes / (float) rate : 0.0f;
+	}
+}
+// ShockFindLogData's: the first deck whose LogsN it has (its own, else an archetype's), the first log of the kind its script gives (e-mails 0,
+// logs 1); its e-mail or log Em0201 / Log0201 as shkemail.cpp names its schema (the wave vEmails/english/EM0201.WAV), its strings EmailName1,
+// EmailText1 of level02.str
+void impl::bindLog( impl::DarkContext& ctx, int32_t objectID, ext::lgs::DarkObject& object ) {
+	int32_t kind = -1;
+	for ( const auto& script : object.scripts ) {
+		const auto lower = limen::string::lowercase( script );
+		if ( lower == "emailroom" || lower == "trapemail" ) kind = 0;
+		else if ( lower == "logdiscscript" ) kind = 1;
+	}
+	if ( kind < 0 ) return;
+	for ( int32_t deck = 0; deck < 9; ++deck ) {
+		limen::stl::vector<uint8_t> data;
+		if ( !ctx.findInheritedProperty( objectID, ctx.logs[deck], data ) || data.size() < 16 ) continue;
+		int32_t bits = 0;
+		std::memcpy( &bits, data.data() + kind * 4, 4 );
+		if ( !bits ) return;
+		int32_t which = 0;
+		while ( which < 32 && !( bits & ( 1 << which ) ) ) ++which;
+		ext::lgs::DarkObject::Log log;
+		log.id = FMT_FORMAT( "{}{:02d}{:02d}", kind == 0 ? "Em" : "Log", deck + 1, which + 1 );
+		log.group = FMT_FORMAT( "Deck {}", deck + 1 ); // (its property's: Logs2 is Deck 2's)
+		const char* root = kind == 0 ? "email" : "log";
+		// (the strings' `\n` escapes their line breaks)
+		const auto unescaped = []( limen::stl::string text ) { return limen::string::replace( text, "\\n", "\n" ); };
+		if ( deck < (int32_t) ctx.levelStrings.size() ) {
+			const auto& strings = ctx.levelStrings[deck];
+			if ( const auto name = strings.find( FMT_FORMAT( "{}name{}", root, which + 1 ) ); name != strings.end() ) log.title = unescaped( name->second );
+			if ( const auto text = strings.find( FMT_FORMAT( "{}text{}", root, which + 1 ) ); text != strings.end() ) log.text = unescaped( text->second );
+		}
+		if ( const auto wave = ctx.fileDatabase.find( limen::string::lowercase( log.id ) + ".wav" ); wave != ctx.fileDatabase.end() ) {
+			log.sound = wave->second;
+			log.seconds = ::waveSeconds( log.sound );
+		}
+		object.log = std::move( log );
+		return;
 	}
 }
 

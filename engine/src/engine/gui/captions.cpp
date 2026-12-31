@@ -1,5 +1,6 @@
 // over the scene: captions and hints, words in the lower middle each for a while (limen::gui::caption, hint), and fades (limen::gui::fade)
 #include <limen/engine/gui/gui.h>
+#include <limen/engine/gui/panel.h>
 #include <limen/utils/time/time.h>
 #include <limen/utils/string/ext.h>
 #include <limen/utils/init/init.h>
@@ -111,8 +112,9 @@ namespace {
 		const auto screen = limen::gui::screen();
 		const limen::gui::Style style = { .size = 22.0f, .outline = 0.6f };
 		const float pad = 12.0f, line = limen::gui::lineHeight( style ), widest = std::max( 300.0f, screen.x * 0.6f );
-		// the captions: one box over all of them, the newest at its bottom
-		if ( !shown.empty() ) {
+		// the captions: one box over all of them, the newest at its bottom; none over a menu (a modal Gui owns the screen: the log book, the pause
+		// menu, a dialogue's own box), their time running on beneath it
+		if ( !shown.empty() && !limen::gui::modal() ) {
 			limen::stl::vector<limen::stl::vector<Word>> lines;
 			for ( const auto& caption : shown ) for ( auto& each : ::layout( caption.runs, widest, style ) ) if ( !each.empty() ) lines.emplace_back( std::move( each ) );
 			if ( lines.size() > 6 ) lines.erase( lines.begin(), lines.end() - 6 );

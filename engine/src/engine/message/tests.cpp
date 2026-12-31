@@ -3,6 +3,7 @@
 #include <limen/engine/description/description.h>
 #include "../logic/behavior.h"
 #include <limen/engine/io/io.h>
+#include <limen/engine/record/record.h>
 #include <limen/engine/object/object.h>
 #include <limen/engine/instantiator/instantiator.h>
 #include <limen/ext/json/json.h>
@@ -42,6 +43,7 @@ namespace {
 			for ( const char* behavior : behaviors ) limen::instantiator::attach( behavior, e );
 			static const std::pair<const char*, void (*)( limen::Object& )> classes[] = {
 				{ "TextMessageBehavior", &limen::TextMessageBehavior::initialize }, { "RelayBehavior", &limen::RelayBehavior::initialize },
+				{ "LogBehavior", &limen::LogBehavior::initialize },
 			};
 			for ( const char* behavior : behaviors ) for ( const auto& [ named, initialize ] : classes ) if ( limen::stl::string( behavior ) == named ) initialize( e );
 			return e;
@@ -93,4 +95,51 @@ TEST(TextMessage_StackedWithARelayBothTakeOneTurnOn, {
 	EXPECT_EQ( b.count( "both" ), (size_t) 1 ); // the message's
 	EXPECT_EQ( b.log.size(), (size_t) 2 );
 	if ( b.log.size() == 2 ) EXPECT_EQ( b.log[0], limen::stl::string( "TurnOn" ) ); // the relay declared first
+})
+
+// a log is played by Play once by its id (the scene's quest bit log:<id>, whichever entity holds it: two rooms of one e-mail); one with no id each
+// time; a Dark one by TurnOn; a use plays one with `use` (one it `take`s is gone after: a scene's entity, not these)
+TEST(Log_ItIsPlayedOnceByItsIdWhoeverHoldsIt, {
+	Bench b( 0x7E570009 );
+	const char* PLAYED = R"({ "relation": "OnPlay", "target": "sink", "data": { "input": "Hit", "parameter": "played" } })";
+	auto& a = b.make( "a", FMT_FORMAT( R"({{ "io": {{ "name": "a", "links": [ {} ] }}, "log": {{ "id": "Em0201", "title": "POLITO", "text": "Move it!" }} }})", PLAYED ), { "LogBehavior" } );
+	auto& twin = b.make( "twin", FMT_FORMAT( R"({{ "io": {{ "name": "twin", "signals": [ "SwitchLink" ], "links": [ {} ] }}, "log": {{ "id": "Em0201" }} }})", PLAYED ), { "LogBehavior" } );
+	auto& each = b.make( "each", FMT_FORMAT( R"({{ "io": {{ "name": "each", "links": [ {} ] }}, "log": {{ "text": "again" }} }})", PLAYED ), { "LogBehavior" } );
+	auto& disc = b.make( "disc", FMT_FORMAT( R"({{ "io": {{ "name": "disc", "links": [ {} ] }}, "log": {{ "id": "Log0201", "use": true }} }})", PLAYED ), { "LogBehavior" } );
+	EXPECT_EQ( a.getComponent<limen::LogBehavior::State>().title, limen::stl::string( "POLITO" ) );
+	b.send( a, "Play" );
+	EXPECT_EQ( b.count( "played" ), (size_t) 1 );
+	EXPECT_TRUE( limen::LogBehavior::played( a ) && limen::LogBehavior::played( twin ) );
+	b.send( a, "Play" ); b.send( twin, "TurnOn" );
+	EXPECT_EQ( b.count( "played" ), (size_t) 1 );
+	b.send( each, "Play" ); b.send( each, "Play" );
+	EXPECT_EQ( b.count( "played" ), (size_t) 3 );
+	EXPECT_FALSE( limen::io::takes( a, "Use" ) );
+	limen::io::use( disc, 77 );
+	limen::io::tick( *b.state );
+	EXPECT_EQ( b.count( "played" ), (size_t) 4 );
+})
+
+// the log book keeps a log once by its id, in the order they came, and its record carries them (a save, a level change)
+TEST(Log_TheLogBookKeepsEachOnceAndItsRecordCarriesThem, {
+	limen::Object self, again;
+	auto& book = self.getComponent<limen::LogBookBehavior::State>();
+	limen::LogBehavior::State e, l;
+	e.id = "Em0206"; e.group = "Deck 2"; e.title = "POLITO 12.JUL.14\nre: Access to Deck 1\n"; e.text = "Get going!"; e.sound = "SND://vemails/english/em0206.wav"; e.seconds = 13.6f;
+	l.id = "Log0202"; l.group = "Deck 2"; l.title = "DELACROIX 08.JUL.14\nre: Not ready\n";
+	EXPECT_TRUE( limen::LogBookBehavior::add( self, e ) );
+	EXPECT_TRUE( limen::LogBookBehavior::add( self, l ) );
+	EXPECT_FALSE( limen::LogBookBehavior::add( self, e ) );
+	EXPECT_EQ( book.entries.size(), (size_t) 2 );
+	limen::record::Writer writer;
+	book.pack( self, writer );
+	auto& other = again.getComponent<limen::LogBookBehavior::State>();
+	limen::record::Reader reader( writer.data() );
+	other.unpack( again, reader );
+	EXPECT_EQ( other.entries.size(), (size_t) 2 );
+	if ( other.entries.size() != 2 ) return;
+	EXPECT_TRUE( other.entries[0].id == "Em0206" && other.entries[0].group == "Deck 2" && other.entries[0].text == "Get going!" && other.entries[0].sound == e.sound );
+	EXPECT_NEAR( other.entries[0].seconds, 13.6f, 1.0e-5f );
+	EXPECT_TRUE( other.entries[1].id == "Log0202" && other.entries[1].title == l.title );
+	EXPECT_FALSE( limen::LogBookBehavior::replay( again, 2 ) );
 })

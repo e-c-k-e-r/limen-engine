@@ -141,6 +141,9 @@ namespace impl {
 			auto& object = ctx.nodeObjects[nodeID];
 			object.id = room.objId;
 			object.room = true;
+			// (its room object's scripts: an EmailRoom gives its e-mail as one comes in)
+			object.scripts = ctx.scriptsOf( room.objId );
+			impl::bindLog( ctx, room.objId, object );
 			if ( room.roomId >= 0 && room.roomId < (int32_t) ctx.roomEAX.size() ) object.eax = ctx.roomEAX[room.roomId];
 
 			// room as a region: its box and where a viewer goes from it into portal rooms

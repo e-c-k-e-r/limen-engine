@@ -770,6 +770,8 @@ namespace impl {
 
 		limen::stl::unordered_map<limen::stl::string, limen::stl::string> fileDatabase;
 		limen::stl::unordered_map<limen::stl::string, limen::stl::string> useMessages; // the game's strings a UseMsg names
+		limen::stl::vector<limen::stl::unordered_map<limen::stl::string, limen::stl::string>> levelStrings; // level01.str...: each deck's logs' names and texts
+		limen::stl::unordered_map<int32_t, limen::stl::vector<uint8_t>> logs[9]; // P$Logs1..9: a deck's logs an object gives (sLogData: e-mails, logs, notes, videos bits)
 		limen::stl::unordered_map<limen::stl::string, limen::stl::string> shortNames; // the game's names of its archetypes (DarkGame's)
 
 		limen::stl::unordered_map<int32_t, DarkSchema> schemas;
@@ -878,6 +880,7 @@ namespace impl {
 		Palettes palettes;
 		limen::stl::unordered_map<limen::stl::string, limen::stl::string> useMessages; // usemsg.str
 		limen::stl::unordered_map<limen::stl::string, limen::stl::string> shortNames; // objshort.str: an archetype's name as the game shows it (its name's spaces underscores, lower case)
+		limen::stl::vector<limen::stl::unordered_map<limen::stl::string, limen::stl::string>> levelStrings; // level01.str to level09.str (System Shock 2's decks' logs)
 		std::mutex mutex; // standalone texture reads share the palettes
 	};
 	std::shared_ptr<DarkGame> darkGame();
@@ -888,6 +891,8 @@ namespace impl {
 	void loadObjects( limen::graph::ImportContext& import, impl::DarkContext& ctx );
 	// a weapon's or ammo's (System Shock 2's guns, melee weapons and clips) into its object (mis_weapons.cpp)
 	void bindWeapon( impl::DarkContext& ctx, int32_t objectID, ext::lgs::DarkObject& object );
+	// its log (System Shock 2's: an EmailRoom's or a TrapEmail's e-mail, a log disc's log), by its scripts and its LogsN; none: left unset
+	void bindLog( impl::DarkContext& ctx, int32_t objectID, ext::lgs::DarkObject& object );
 	// a colour of the game's palette (SHOCKPAL, by index), white without it (mis_weapons.cpp)
 	pod::Vector4f paletteColor( uint8_t index, float alpha );
 	// a placed object the game draws as particles (fx_particle): its ParticleGroup and PGLaunchInfo as the engine's emitter (mis_weapons.cpp)

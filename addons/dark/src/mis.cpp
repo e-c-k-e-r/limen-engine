@@ -379,6 +379,7 @@ namespace impl {
 		impl::extractProperty( ctx, "QBName", 			ctx.properties.qbName, 4 );
 		impl::extractProperty( ctx, "QBVal", 			ctx.properties.qbVal );
 		impl::extractProperty( ctx, "RoomGrav", 		ctx.properties.roomGrav );
+		for ( int deck = 0; deck < 9; ++deck ) impl::extractProperty( ctx, FMT_FORMAT( "Logs{}", deck + 1 ), ctx.logs[deck], 0 );
 		impl::extractProperty( ctx, "MovingTerrain", 	ctx.properties.movingTerrain );
 		impl::extractProperty( ctx, "UseMsg", 			ctx.properties.useMsg, 4 );
 		impl::extractProperty( ctx, "AI", 				ctx.properties.ai, 0 );
@@ -617,6 +618,12 @@ std::shared_ptr<impl::DarkGame> impl::darkGame() {
 		limen::stl::vector<uint8_t> text;
 		if ( limen::io::exists( "STR://usemsg.str" ) && limen::io::readAsBuffer( text, "STR://usemsg.str" ) ) game->useMessages = impl::parseStrings( limen::stl::string( text.begin(), text.end() ) );
 		if ( limen::io::exists( "STR://objshort.str" ) && limen::io::readAsBuffer( text, "STR://objshort.str" ) ) game->shortNames = impl::parseStrings( limen::stl::string( text.begin(), text.end() ) );
+		// each deck's e-mails' and logs' names and texts (System Shock 2's; none in Thief's)
+		for ( int level = 1; level <= 9; ++level ) {
+			const auto name = FMT_FORMAT( "STR://level{:02d}.str", level );
+			auto& strings = game->levelStrings.emplace_back();
+			if ( limen::io::exists( name ) && limen::io::readAsBuffer( text, name ) ) strings = impl::parseStrings( limen::stl::string( text.begin(), text.end() ) );
+		}
 	}
 
 	auto sndMount = limen::vfs::mount(ext::zlib::createZipMount("SND://", "game://Data/res/SND.CRF", 1000)); // not temp
@@ -711,6 +718,7 @@ void ext::lgs::loadMis( limen::graph::ImportContext& import, const limen::stl::s
 	auto game = impl::darkGame();
 	ctx.fileDatabase = game->fileDatabase;
 	ctx.useMessages = game->useMessages;
+	ctx.levelStrings = game->levelStrings;
 	ctx.shortNames = game->shortNames;
 
 	// load initial data
