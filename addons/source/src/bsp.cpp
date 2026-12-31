@@ -2694,22 +2694,25 @@ namespace impl {
 		return origin;
 	}
 
-	// an energy ball launcher against the world's solid (Portal's testchmb_a_10: its point a quarter unit before a thin nodraw block, firing into it):
-	// Source's physics puts the ball it makes there out of what it overlaps the shortest way, back from the block, so it meets the block's face and
-	// bounces off into the room; the engine's world is faces, and the ball went out the block's far side, where a wall held it. Its point moved
-	// back along its forward (`way`, the map's axes) by as much as its ball would overlap the solid ahead of it (a unit's steps), in the map's units
+	// an energy ball launcher whose ball would overlap the world's solid: Source's physics puts the ball it makes there out of what it overlaps the
+	// shortest way, and the engine's world is faces (a ball in a block went out its far side). Portal's testchmb_a_10: its point a quarter unit
+	// before a thin nodraw block, firing into it: out back from it, it meets the block's face and bounces into the room. testchmb_a_03's ceiling
+	// launcher: its point on a one unit slab's underside, firing down away from it: out forward, under the slab, into the room (taken back, it
+	// started in its housing and bounced between it and the slab). Its point moved along its forward (`way`, the map's axes) to where the ball
+	// (`radius`) is clear of the solid its line crosses, whichever way is shorter, two units more, in the map's units
 	pod::Vector3f unstuckLauncher( const impl::BspContext& context, const pod::Vector3f& origin, const pod::Vector3f& way, float radius ) {
 		const auto solid = [&]( const pod::Vector3f& at ) {
 			const int32_t leaf = impl::findLeaf( context, at );
 			return 0 <= leaf && leaf < (int32_t) context.leafs.size() && ( context.leafs[leaf].contents & 0x1 ) != 0; // CONTENTS_SOLID
 		};
-		for ( float ahead = 0.0f; ahead <= radius; ahead += 0.25f ) {
-			if ( !solid( origin + way * ahead ) ) continue;
-			const float back = radius - ahead + 2.0f; // (clear of it: one that starts in what is still goes through it, a launcher's barrel)
-			LIMEN_MSG_DEBUG_IN( Asset, "point_energy_ball_launcher at {} {} {}: solid {} units ahead, its balls start {} units back", origin.x, origin.y, origin.z, ahead, back );
-			return origin - way * back;
-		}
-		return origin;
+		constexpr float STEP = 0.25f;
+		float first = FLT_MAX, last = -FLT_MAX;
+		for ( float t = -radius; t <= radius; t += STEP ) if ( solid( origin + way * t ) ) { first = std::min( first, t ); last = std::max( last, t ); }
+		if ( first > last ) return origin;
+		const float ahead = last + STEP + radius + 2.0f, back = first - STEP - radius - 2.0f;
+		const float by = std::fabs( ahead ) <= std::fabs( back ) ? ahead : back;
+		LIMEN_MSG_DEBUG_IN( Asset, "point_energy_ball_launcher at {} {} {}: solid {} to {} units along it, its balls start {} units {}", origin.x, origin.y, origin.z, first, last, std::fabs( by ), by > 0.0f ? "ahead" : "back" );
+		return origin + way * by;
 	}
 
 	// Half-Life 2's ladders: a line its climber's feet go up (func_useableladder's point0 and point1, or a pair of func_ladderendpoints made into one,

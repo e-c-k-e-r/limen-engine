@@ -311,6 +311,18 @@ namespace {
 		const pod::Vector3f degrees = { between( k.min.x, k.max.x ) + climb, between( k.min.y, k.max.y ) + either() * climb / 3.0f, between( k.min.z, k.max.z ) + either() * climb / 8.0f };
 		if ( degrees.x != 0.0f || degrees.y != 0.0f || degrees.z != 0.0f ) limen::PlayerCameraBehavior::kick( holder, degrees );
 	}
+	// its holder's eye carried ahead as it swings, short of what is before it (Dark's head is a body the world stops)
+	void lunge( limen::Object& holder, const Fire& fire ) {
+		if ( fire.lunge.by <= 0.0f ) return;
+		const auto eye = ::eyeOf( holder );
+		pod::Vector3f ahead = limen::transform::axes( eye ).forward; ahead.y = 0.0f;
+		const float level = limen::vector::norm( ahead );
+		if ( level < 1.0e-3f ) return;
+		constexpr float CLEAR = 0.15f; // (its lens's near plane and some)
+		const auto hit = limen::physics::rayCast( pod::Ray{ eye.position, ahead / level }, limen::physics::getWorld(), ::bodyOf( holder ), fire.lunge.by + CLEAR, pod::Collider::CATEGORY_STATIC | pod::Collider::CATEGORY_DYNAMIC | pod::Collider::CATEGORY_NPC );
+		const float by = hit.hit ? std::max( 0.0f, std::min( fire.lunge.by, hit.contact.penetration - CLEAR ) ) : fire.lunge.by;
+		if ( by > 0.0f ) limen::PlayerCameraBehavior::lunge( holder, by, fire.lunge.out, fire.lunge.back );
+	}
 	// where its shots leave it while nothing holds it: its barrel in the world, facing the way they go
 	pod::Transform<> barrelOf( limen::Object& self, const State& m ) {
 		const auto placed = limen::transform::flatten( self.getComponent<pod::Transform<>>() );
@@ -359,7 +371,8 @@ namespace {
 			case Kind::PORTAL: if ( !::place( self, holder, eye, fire, which, muzzle ) && !fire.hitWorld.empty() ) limen::inventory::sound( self, holder, fire.hitWorld ); break;
 			default: break;
 		}
-		limen::inventory::animate( self, fire.kind == Kind::MELEE ? ( struck ? "hit" : "miss" ) : !fire.animation.empty() ? fire.animation : which ? "fire2" : "fire" );
+		// (one wound up strikes some way into its swing, which plays on)
+		if ( !fire.windsUp ) limen::inventory::animate( self, fire.kind == Kind::MELEE ? ( struck ? "hit" : "miss" ) : !fire.animation.empty() ? fire.animation : which ? "fire2" : "fire" );
 		limen::io::fire( self, which ? "OnFire2" : "OnFire", {}, holder.uid() );
 	}
 	// its clip's rounds from its holder's ammo: all it can take, or one for one that loads a round at a time
@@ -604,6 +617,7 @@ void limen::WeaponBehavior::initialize( limen::Object& self ) {
 		m.run.charged = 0.0;
 		m.run.reloading = false;
 		m.run.down[0] = m.run.down[1] = false;
+		m.run.wound[0] = m.run.wound[1] = false;
 		if ( auto* holder = limen::Entity::find( hand.holder ) ) ::zoom( holder->as<limen::Object>(), m, 0.0f );
 	} );
 }
@@ -658,10 +672,16 @@ void limen::WeaponBehavior::tick( limen::Object& self ) {
 		if ( fire.kind == Kind::ZOOM ) { if ( pressed ) ::zoom( *holder, m, m.run.unzoomed > 0.0f ? 0.0f : fire.fov ); continue; }
 		// one that loads a round at a time stops loading for a pull
 		if ( pressed && m.single && m.run.loaded > 0.0 && ::loaded( *holder, m, which ) ) { m.run.loaded = 0.0; m.run.next = now; m.run.reloading = false; }
-		// a thrown one goes as its trigger is let go, others as it is pulled (or held, automatic)
-		const bool wants = fire.kind == Kind::THROWN ? released : ( pressed || ( down && fire.automatic ) );
+		// a thrown one goes as its trigger is let go, one that winds up as it is let go once wound, others as it is pulled (or held, automatic)
 		const double ready = pressed && fire.tap > 0.0f ? m.run.next - ( fire.rate - fire.tap ) : m.run.next;
-		if ( !wants || now < ready || m.run.loaded > 0.0 || m.run.charged > 0.0 ) continue;
+		const bool idle = now >= ready && m.run.loaded <= 0.0 && m.run.charged <= 0.0;
+		if ( fire.windsUp ) {
+			if ( pressed && idle && ::loaded( *holder, m, which ) ) { m.run.wound[which] = true; limen::inventory::animate( self, "windup", "", true ); }
+			if ( !released || !m.run.wound[which] ) continue;
+			m.run.wound[which] = false;
+		}
+		const bool wants = fire.windsUp || ( fire.kind == Kind::THROWN ? released : ( pressed || ( down && fire.automatic ) ) );
+		if ( !wants || !idle ) continue;
 		if ( !::loaded( *holder, m, which ) ) {
 			// nothing to fire: a click, and a reload where there is ammo to fill it with
 			if ( !m.run.dry[which] ) {
@@ -674,6 +694,7 @@ void limen::WeaponBehavior::tick( limen::Object& self ) {
 			continue;
 		}
 		// one that charges: its charge, its shot once that is done
+		::lunge( *holder, fire );
 		if ( fire.charge.delay > 0.0f ) {
 			m.run.charged = m.run.next = now + fire.charge.delay;
 			m.run.chargeOf = which;
@@ -758,6 +779,10 @@ const limen::property::Table& limen::WeaponBehavior::State::properties() {
 		LIMEN_PROPERTY( TRIGGER.charge.sound, "weapon." NAME ".charge.sound", "a sound as it charges" ).file(), \
 		LIMEN_PROPERTY( TRIGGER.charge.animation, "weapon." NAME ".charge.animation", "its view's animation as it charges" ), \
 		LIMEN_PROPERTY( TRIGGER.charge.effect, "weapon." NAME ".charge.effect", "an effect at its muzzle as it is told to charge (Charge)" ), \
+		LIMEN_PROPERTY( TRIGGER.windsUp, "weapon." NAME ".windsUp", "held, it winds up (its view's windup) and goes as it is let go" ), \
+		LIMEN_PROPERTY( TRIGGER.lunge.by, "weapon." NAME ".lunge.by", "its holder's eye carried this far ahead as it swings, metres; 0 none" ).min( 0 ), \
+		LIMEN_PROPERTY( TRIGGER.lunge.out, "weapon." NAME ".lunge.out", "seconds it is carried ahead over" ).min( 0 ), \
+		LIMEN_PROPERTY( TRIGGER.lunge.back, "weapon." NAME ".lunge.back", "seconds it comes back over" ).min( 0 ), \
 		LIMEN_PROPERTY( TRIGGER.decals, "weapon." NAME ".decals", "a hit's mark on what does not move, pictures by surface (`default` any other's)" ).file(), \
 		LIMEN_PROPERTY( TRIGGER.decal, "weapon." NAME ".decal", "a mark's size, metres across" ).min( 0 ), \
 		LIMEN_PROPERTY( TRIGGER.tracer, "weapon." NAME ".tracer", "a bullet's streak from the muzzle, a picture (a portal's shot: what flies); none: none" ).file(), \

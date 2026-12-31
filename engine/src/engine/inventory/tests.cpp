@@ -267,6 +267,32 @@ TEST(Inventory_AChargedTriggerFiresAsItsChargeIsDone, {
 	EXPECT_EQ( limen::weapon::clip( gun, 1 ), 1 );
 })
 
+// one that winds up (System Shock 2's wrench) is wound by the pull and held so, swinging as it is let go: its charge, its strike once that is done;
+// pulled before it is ready, it is not wound and its letting go does nothing
+TEST(Inventory_OneThatWindsUpSwingsAsItIsLetGo, {
+	Bench b( 0x1A70000D );
+	auto& player = b.holder( "player", R"("takes": true)" );
+	auto& wrench = b.make( "wrench", R"("item": { "slot": 1 }, "weapon": { "primary": { "kind": "melee", "range": 2, "rate": 1, "windsUp": true, "charge": { "delay": 0.5 } }, "deploy": 0 })", { "ItemBehavior", "WeaponBehavior" } );
+	limen::inventory::give( player, wrench );
+	auto& m = wrench.getComponent<limen::WeaponBehavior::State>();
+	m.run.next = 0.0;
+	limen::weapon::trigger( wrench, 0, true ); limen::WeaponBehavior::tick( wrench );
+	EXPECT_TRUE( m.run.wound[0] );
+	limen::WeaponBehavior::tick( wrench ); // (held)
+	EXPECT_FALSE( m.run.charged > 0.0 );
+	limen::weapon::trigger( wrench, 0, false ); limen::WeaponBehavior::tick( wrench );
+	EXPECT_FALSE( m.run.wound[0] );
+	EXPECT_TRUE( m.run.charged > 0.0 );
+	// not ready
+	m.run.charged = 0.0;
+	m.run.next = limen::time::current + 10.0;
+	limen::weapon::trigger( wrench, 0, true ); limen::WeaponBehavior::tick( wrench );
+	EXPECT_FALSE( m.run.wound[0] );
+	m.run.next = 0.0;
+	limen::weapon::trigger( wrench, 0, false ); limen::WeaponBehavior::tick( wrench );
+	EXPECT_FALSE( m.run.charged > 0.0 );
+})
+
 // a used item does what it does and is one less: health (none used at full health), all of it, the emptiest charged weapon's charge (none used
 // with none to fill); a charger of weapons fills them all
 TEST(Inventory_AUseHealsOrChargesAndIsOneLess, {

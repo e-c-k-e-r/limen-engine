@@ -99,6 +99,13 @@ bool limen::PlayerCameraBehavior::shake( limen::Object& self, float amplitude, f
 	shaking.start = now; shaking.next = now;
 	return true;
 }
+bool limen::PlayerCameraBehavior::lunge( limen::Object& self, float by, float out, float back ) {
+	if ( !this->hasComponent<limen::PlayerCameraBehavior::State>() ) return false;
+	auto& lunging = this->getComponent<limen::PlayerCameraBehavior::State>().lunging;
+	lunging.by = by; lunging.out = std::max( 0.0f, out ); lunging.back = std::max( 0.0f, back );
+	lunging.start = limen::time::current;
+	return true;
+}
 void limen::PlayerCameraBehavior::initialize( limen::Object& self ) {
 	auto& transform = this->getComponent<pod::Transform<>>();
 	auto& metadata = this->getComponent<limen::PlayerCameraBehavior::State>();
@@ -302,6 +309,23 @@ void limen::PlayerCameraBehavior::tick( limen::Object& self ) {
 			shaking.roll = shaking.aimRoll * swing;
 			cameraTransform.position += shaking.applied;
 		} else shaking.start = -1.0;
+	}
+	// a lunge: ahead, level, then back, each frame the rest of the way by the share of its time gone (Dark's cPlayerMotion::Update at 60 a second:
+	// most of the way in half its time); what moved the camera last tick taken back first
+	{
+		auto& lunging = metadata.lunging;
+		if ( !metadata.fixed ) cameraTransform.position -= lunging.applied;
+		lunging.applied = {};
+		if ( lunging.start >= 0.0 ) {
+			const float t = (float) ( limen::time::current - lunging.start );
+			const auto eased = []( float t, float seconds ) { return 1.0f - std::exp( -30.0f * t * t / std::max( 1.0e-3f, seconds ) ); };
+			float share = 0.0f;
+			if ( t < lunging.out ) share = eased( t, lunging.out );
+			else if ( t < lunging.out + lunging.back ) share = eased( lunging.out, lunging.out ) * ( 1.0f - eased( t - lunging.out, lunging.back ) );
+			else lunging.start = -1.0;
+			lunging.applied = limen::quaternion::rotate( limen::quaternion::axisAngle( pod::Vector3f{ 0, 1, 0 }, yaw ), pod::Vector3f{ 0, 0, lunging.by * share } );
+			cameraTransform.position += lunging.applied;
+		}
 	}
 
 	// (the kick: up is against a turn about +x, right with one about +y)

@@ -33,8 +33,9 @@ namespace limen {
 			float afterPortal = 0.0f; // seconds of its fuse at least left as it comes out of a portal (Portal's energy ball's MinLifeAfterPortal); 0 none
 			bool straight = false; // in an open portal's opening it goes along the portal's axis, in or out (Portal's energy ball: no bouncing at odd angles there)
 			// until it goes off: `damage` to each thing with health it touches, once, `sound` there; `bounce` heard as it touches anything else (Source's
-			// prop_combine_ball), `mark` left where it touched what is still, `markSize` across, and `effect` played there; 0 none
-			struct { float damage = 0.0f; uint32_t kind = limen::damage::DISSOLVE; limen::stl::string sound, bounce, mark, effect; float markSize = 0.3f; } strike;
+			// prop_combine_ball), `mark` left where it touched what is still, `markSize` across, and `effect` played there; 0 none. `dissolves`: an NPC
+			// or a ragdoll it touches is taken out, its "dissolved" line heard where it was (the combine ball's DissolveEntity: Portal's turrets)
+			struct { float damage = 0.0f; uint32_t kind = limen::damage::DISSOLVE; limen::stl::string sound, bounce, mark, effect; float markSize = 0.3f; bool dissolves = false; } strike;
 
 			// runtime state, not properties
 			struct {

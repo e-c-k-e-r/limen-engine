@@ -346,7 +346,7 @@ bool limen::inventory::onView( limen::Object& item, const limen::stl::string& na
 void limen::inventory::flare( limen::Object& item ) {
 	if ( item.hasComponent<limen::ItemBehavior::State>() ) item.getComponent<limen::ItemBehavior::State>().run.flared = limen::time::current;
 }
-bool limen::inventory::animate( limen::Object& item, const limen::stl::string& what, const limen::stl::string& then ) {
+bool limen::inventory::animate( limen::Object& item, const limen::stl::string& what, const limen::stl::string& then, bool held ) {
 	if ( !item.hasComponent<limen::ItemBehavior::State>() ) return false;
 	auto& m = item.getComponent<limen::ItemBehavior::State>();
 	auto* view = m.run.view ? limen::Entity::find( m.run.view ) : nullptr;
@@ -365,7 +365,7 @@ bool limen::inventory::animate( limen::Object& item, const limen::stl::string& w
 	m.run.cues.clear();
 	if ( const auto cues = m.view.sounds.find( clip ); cues != m.view.sounds.end() ) for ( const auto& cue : cues->second ) m.run.cues.emplace_back( limen::time::current + cue.at, cue.sound );
 	// (from the pose it is in, not snapped to the clip's first: Source's sequence transitions, Dark's motion blends; an arm at rest into its swing)
-	return limen::animator::play( view->as<limen::Object>(), clip, clipOf( then ), 1.0f, true );
+	return limen::animator::play( view->as<limen::Object>(), clip, clipOf( then ), 1.0f, true, held );
 }
 const limen::property::Table& limen::ItemBehavior::Cue::properties() {
 	using Self = limen::ItemBehavior::Cue;

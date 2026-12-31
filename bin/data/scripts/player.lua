@@ -90,6 +90,7 @@ local function takeHold( prop )
 	local physics = prop:getComponent( "PhysicsBody" )
 	local transform = prop:getComponent( "Transform" ):flatten()
 	carry.uid = prop:uid()
+	ent:setProperty( "inventory.carrying", carry.uid ) -- (what is in hand holds its fire: +attack throws, +attack2 drops)
 	hands.mass = physics:getMass()
 	hands.turn = aligned( facingOf( eyeOf() ):inverse():multiply( transform.orientation ) )
 	hands.inside = transform.orientation:inverse():rotate( centreOf( physics ) - transform.position ) -- (its centre in its own axes, as it was taken)
@@ -102,7 +103,7 @@ end
 -- they carry nothing
 local function letGo( throw )
 	local prop = carry.uid ~= 0 and entities.get( carry.uid ) or nil
-	carry.uid = 0
+	carry.uid = 0 -- (what is in hand fires again once the triggers are let go: tickHands)
 	if not prop or not prop:hasComponent( "PhysicsBody" ) then return false end
 	local physics = prop:getComponent( "PhysicsBody" )
 	physics:stopDriving()
@@ -142,16 +143,20 @@ local function tickFlashlight( transform, axes, inputState )
 end
 
 -- what the hands carry, floated to where the hold puts it each physics step (no faster than 25.4 m/s nor 3600 degrees a second), turned as the
--- player faces; +attack throws it (unless what is in hand fires), +attack2 drops it; held back too long (filtered past 0.305 m, 12 u, after a
+-- player faces; +attack throws it, +attack2 drops it (what is in hand holds its fire meanwhile); held back too long (filtered past 0.305 m, 12 u, after a
 -- second), let go
 local function tickHands( transform, axes )
-	if carry.uid == 0 then return end
+	if carry.uid == 0 then
+		if ( ent:property( "inventory.carrying" ) or 0 ) ~= 0 and not inputs.action( "attack" ) and not inputs.action( "attack2" ) then ent:setProperty( "inventory.carrying", 0 ) end
+		return
+	end
 	local prop = entities.get( carry.uid )
-	if not prop or not prop:hasComponent( "PhysicsBody" ) then carry.uid = 0 return end -- gone while held
+	if not prop or not prop:hasComponent( "PhysicsBody" ) then letGo( false ) return end -- gone while held
 	local physics = prop:getComponent( "PhysicsBody" )
 	if physics:frozen() then letGo( false ) return end
-	if inputs.action( "attack" ) and not inventory.held( ent ) and timers.throw:elapsed() > 0.5 then timers.throw:reset() letGo( true ) return end
-	if inputs.action( "attack2" ) and not inventory.held( ent ) then letGo( false ) return end
+	-- (whatever is in hand: it holds its fire while the hands carry, as Source's player runs no weapon while it uses its pickup)
+	if inputs.action( "attack" ) and timers.throw:elapsed() > 0.5 then timers.throw:reset() letGo( true ) return end
+	if inputs.action( "attack2" ) then letGo( false ) return end
 	local eye = eyeOf()
 	local target = holdPoint( eye, physics )
 	local want = facingOf( eye ):multiply( hands.turn )

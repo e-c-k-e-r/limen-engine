@@ -1,17 +1,18 @@
 {
 	"name": "prop_energy_ball",
-	// Portal's energy ball (prop_energy_ball.cpp), sent off by a point_energy_ball_launcher: Half-Life 2's combine ball without gravity, its speed held as
-	// it bounces (its launcher's maxspeed), 1 kg; the player it touches dies (1500 dissolve); it goes off at the end of its life (its launcher's
-	// BallLifetime), at least MinLifeAfterPortal of it left as it comes out of a portal; its body as Portal's client draws it, effects/eball_finite_life
-	// its radius across both ways (its launcher's ballradius); EnergyBall.Impact as it bounces, its scorch (decals/smscorch1model) where it bounced off
-	// what is still, EnergyBall.Explosion as it goes; in an open portal it goes straight in or out (no bouncing at odd angles there); the combine
-	// ball's trail and shock rings, as Portal's client draws it as one (C_PropEnergyBall is a C_PropCombineBall)
+	// Portal's energy ball (prop_energy_ball.cpp), sent off by a point_energy_ball_launcher: Half-Life 2's combine ball without gravity, its speed held
+	// as it bounces (its launcher's maxspeed), 1 kg; the player it touches dies (1500 dissolve); it goes off at the end of its life (its launcher's
+	// BallLifetime), at least MinLifeAfterPortal of it left as it comes out of a portal; an NPC it touches (a turret) dissolves; its body as Portal's
+	// client draws it, effects/eball_finite_life its radius across both ways (its launcher's ballradius); EnergyBall.Impact as it bounces, its scorch
+	// (decals/smscorch1model) where it bounced off what is still, EnergyBall.Explosion as it goes; in an open portal it goes straight in or out (no
+	// bouncing at odd angles there); the combine ball's trail and shock rings, as Portal's client draws it as one (C_PropEnergyBall is a
+	// C_PropCombineBall)
 	"behaviors": [ "ExplosiveBehavior", "SpriteBehavior" ],
 	"metadata": {
 		"io": { "kind": "prop_energy_ball" },
 		"physics": { "type": "sphere", "radius": 0.3048, "mass": 1, "gravity": [ 0, 0, 0 ], "inertia": false, "restitution": 1, "restitutionCombine": "max", "friction": 0, "frictionCombine": "min" },
 		"explosive": { "damage": 0, "fuse": 12, "afterPortal": 5, "sound": "script:EnergyBall.Explosion", "straight": true,
-			"strike": { "damage": 1500, "bounce": "script:EnergyBall.Impact", "mark": "valve://materials/decals/smscorch1model.vmt", "markSize": 0.4 }, "speed": 5.08,
+			"strike": { "damage": 1500, "dissolves": true, "bounce": "script:EnergyBall.Impact", "mark": "valve://materials/decals/smscorch1model.vmt", "markSize": 0.4 }, "speed": 5.08,
 			"rings": [ { "image": "valve://materials/sprites/physring1.vmt", "size": 4, "seconds": 0.2, "alpha": 0.5 }, { "image": "valve://materials/sprites/physring1.vmt", "size": 4, "seconds": 0.5, "alpha": 1 } ] },
 		"sprite": { "image": "valve://materials/effects/eball_finite_life.vmt", "size": 0.6096, "trail": { "image": "valve://materials/sprites/combineball_trail_blue_1.vmt", "seconds": 0.1, "width": 0.3048 } }
 	}

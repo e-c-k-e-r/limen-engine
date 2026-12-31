@@ -17,12 +17,14 @@ end
 -- what is in hand shows its own crosshair in pieces (item.crosshair), else the HUD's: a portal gun's piece as its portal may or may not go where it aims
 local crosshair = ent:panel( "crosshair" )
 local root = ent:panel( "hud" )
-local reticle = { held = nil, pieces = {}, next = 0 }
+local reticle = { held = nil, uid = 0, pieces = {}, next = 0 }
 local function pieces( held )
-	if held == reticle.held then return end
+	local uid = held and held:uid() or 0
+	if uid == reticle.uid then return end
 	for _, piece in ipairs( reticle.pieces ) do piece.panel:remove() end
 	reticle.pieces = {}
 	reticle.held = held
+	reticle.uid = uid
 	-- (the HUD's own stays in the middle unless a piece takes its place: one tied to no portal)
 	local parts = held and held:property( "item.crosshair" ) or nil
 	local replaced = false
@@ -78,6 +80,9 @@ end
 player:addHook( "inventory:Changed.%UID%", function( payload ) show() end )
 show()
 ent:bind( "tick", function( self )
+	-- (what is in hand, as it changes however it does: a gun carried through a level change comes in with no change told)
+	local held = inventory.held( player )
+	if ( held and held:uid() or 0 ) ~= reticle.uid then show() end
 	aimed()
 	local h, a = player:property( "health.health" ), player:property( "health.armor" )
 	if h and h ~= shown.health then shown.health = h health:set( "text", "Health " .. math.ceil( h ) ) end

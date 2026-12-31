@@ -319,21 +319,29 @@ void limen::TemplateBehavior::State::unpack( limen::Object& self, limen::record:
 
 #define this (&self)
 namespace {
-	// one it sent off that goes off: another after `respawn` (one taken out otherwise is not made again)
+	// one it sent off went off, or was taken out by Kill (Source's combine ball's InputKill tells its spawner as its going off does): another after
+	// `respawn`, once (one taken out otherwise is not made again)
+	void lost( size_t launcher, size_t ball ) {
+		auto* e = limen::Entity::find( launcher );
+		if ( !e || !e->hasComponent<limen::LauncherBehavior::State>() ) return;
+		auto& m = e->getComponent<limen::LauncherBehavior::State>();
+		if ( std::find( m.run.heard.begin(), m.run.heard.end(), ball ) == m.run.heard.end() ) return;
+		m.run.out.erase( std::remove( m.run.out.begin(), m.run.out.end(), ball ), m.run.out.end() );
+		m.run.heard.erase( std::remove( m.run.heard.begin(), m.run.heard.end(), ball ), m.run.heard.end() );
+		if ( m.respawn < 0.0f ) return;
+		m.run.due.emplace_back( m.on ? limen::time::current + m.respawn : (double) m.respawn );
+		e->wake();
+	}
 	void hear( limen::Object& self, limen::Object& made ) {
 		auto& m = self.getComponent<limen::LauncherBehavior::State>();
 		if ( std::find( m.run.heard.begin(), m.run.heard.end(), made.uid() ) != m.run.heard.end() ) return;
 		m.run.heard.emplace_back( made.uid() );
-		made.addHook( "explosive:Exploded.%UID%", [launcher = self.uid(), ball = made.uid()]() {
-			auto* e = limen::Entity::find( launcher );
-			if ( !e || !e->hasComponent<limen::LauncherBehavior::State>() ) return;
-			auto& m = e->getComponent<limen::LauncherBehavior::State>();
-			m.run.out.erase( std::remove( m.run.out.begin(), m.run.out.end(), ball ), m.run.out.end() );
-			m.run.heard.erase( std::remove( m.run.heard.begin(), m.run.heard.end(), ball ), m.run.heard.end() );
-			if ( m.respawn < 0.0f ) return;
-			m.run.due.emplace_back( m.on ? limen::time::current + m.respawn : (double) m.respawn );
-			e->wake();
-		} );
+		made.addHook( "explosive:Exploded.%UID%", [launcher = self.uid(), ball = made.uid()]() { ::lost( launcher, ball ); } );
+		if ( !made.hasComponent<limen::io::Links>() ) return;
+		limen::io::declare( made, limen::io::Input{ "Kill", Kind::NONE, "taken out of the world, what sent it off told", [launcher = self.uid()]( limen::Entity& e, const limen::io::Message& ) {
+			::lost( launcher, e.uid() );
+			e.queueDeletion();
+		} } );
 	}
 }
 limen::Object* limen::LauncherBehavior::launch( limen::Object& self ) {

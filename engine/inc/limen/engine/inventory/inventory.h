@@ -65,9 +65,9 @@ namespace limen {
 		// `n` of a kind given: onto its stacks of it, up to the most its kind's items allow (`most` when it holds none), else as an item of its own out of the
 		// world, which has no model: how many it took
 		uint32_t LIMEN_API add( limen::Object& holder, const limen::stl::string& kind, uint32_t n, uint32_t most = 0 );
-		// its view model (in the player's hand) plays what it does (`fire`: one of its view's clips for it, else the clip of that name) and then its idle;
-		// false: no view, no such clip
-		bool LIMEN_API animate( limen::Object& item, const limen::stl::string& what, const limen::stl::string& then = "idle" );
+		// its view model (in the player's hand) plays what it does (`fire`: one of its view's clips for it, else the clip of that name) and then its idle
+		// (`then`; none and `held`: it stays at its end, a swing wound up); false: no view, no such clip
+		bool LIMEN_API animate( limen::Object& item, const limen::stl::string& what, const limen::stl::string& then = "idle", bool held = false );
 		// where its shots leave its view model (item.view.muzzle), in the world where the eye sees it (its view's narrower lens carried over), and
 		// `scale` how much larger than the world's that lens draws there; false: no view, no muzzle
 		bool LIMEN_API muzzle( limen::Object& item, pod::Vector3f& at, float* scale = NULL );

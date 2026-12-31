@@ -157,6 +157,12 @@ namespace limen {
 			// before its shot: `delay` seconds from the pull, and this sound and its view's animation then (the AR2's energy ball's charge); 0 none.
 			// And an effect (limen::particles) at its muzzle as it is told to charge (Charge: Portal's portal_1_charge, its gun on its pedestal)
 			struct { limen::stl::string animation, sound, effect; float delay = 0.0f; } charge;
+			// held, it winds up (its view's `windup`, kept at its end) and goes as it is let go, its charge then its swing (System Shock 2's melee:
+			// shkmelee.cpp, its windup at the press, its swing at the release, the weapon striking some way into it)
+			bool windsUp = false;
+			// its holder's eye carried `by` metres forward over `out` seconds as it swings (its charge's start, else its shot's), then back over `back`
+			// (System Shock 2's kMoWeaponSwing: the head 0.8 feet ahead over 0.6 s, back as its rest's 0.8 s); 0 none
+			struct { float by = 0.0f, out = 0.0f, back = 0.0f; } lunge;
 			// a bullet's or a strike's mark where it hits what does not move: one of its surface's pictures (`default`: any other's), `size` metres across
 			limen::stl::unordered_map<limen::stl::string, limen::stl::vector<limen::stl::string>> decals;
 			float decal = 0.12f;
@@ -194,6 +200,7 @@ namespace limen {
 				double since[2] = { 0.0, 0.0 }; // when each was pulled
 				double after = 0.0; uint32_t afterOf = 0; // when its last shot's after comes, of which trigger; 0 none
 				double charged = 0.0; uint32_t chargeOf = 0; // when a charged shot goes, of which trigger; 0 none
+				bool wound[2] = { false, false }; // one that winds up: wound up by its trigger's pull, to go as it is let go
 				uint32_t with[2] = { 0, 0 }; // which ammo each clip holds: 0 its own, then its alternates
 				float unzoomed = 0.0f; // its holder's eye's field of view before it zoomed; 0 not zoomed
 				bool reloading = false; // one that loads a round at a time is in its reload (its start played)
@@ -229,6 +236,9 @@ namespace limen {
 			// the node of its model what is in its hand is shown on (an NPC's: Source's ValveBiped.Bip01_R_Hand), the item's own node of that name laid
 			// on it (Source's bone merge), else its origin; none: what it holds is stowed (the player's is seen as its view)
 			limen::stl::string hand;
+			// what its hands carry (a prop the player's +use took up), 0 none: what is in its hand does not fire meanwhile, as Source's player with a
+			// use entity runs no weapon (its +attack throws what is carried)
+			size_t carrying = 0;
 
 			// runtime state, not properties
 			struct {
@@ -238,6 +248,7 @@ namespace limen {
 				bool started = false; // `items` taken in
 				double since = 0.0; // when it started looking for them
 				bool dropped = false; // its death's drop is done
+				size_t lowered = 0; // what is in its hand, put away while its hands carry (Source's player holsters it, and draws it again after)
 			} run;
 			static const limen::property::Table& properties();
 			void pack( limen::Object&, limen::record::Writer& );

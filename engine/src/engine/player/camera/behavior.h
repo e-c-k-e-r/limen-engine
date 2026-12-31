@@ -16,6 +16,9 @@ namespace limen {
 		// its view shaken: as much as `amplitude` metres (and a quarter of it in degrees rolled), anew `frequency` times a second, less and less
 		// over `seconds` (Source's env_shake, ScreenShake); a stronger one in its place; false: no such camera
 		bool shake( limen::Object&, float amplitude, float frequency, float seconds );
+		// its eye carried `by` metres ahead over `out` seconds, then back over `back` (Dark's player motions: a swing's lunge, kMoWeaponSwing); false:
+		// no such camera
+		bool lunge( limen::Object&, float by, float out, float back );
 		// property change flags
 		enum Changes : uint32_t { LENS = 1, EYE = 2 }; // its camera's projection, its camera's mount
 		LIMEN_BEHAVIOR_DEFINE_TYPE();
@@ -69,6 +72,8 @@ namespace limen {
 			struct { float roll = 0.0f, rate = 0.0f; } portal;
 			// a shake: how much, how often, for how long from when; where it aims now; what of it was put on the camera last tick
 			struct { float amplitude = 0.0f, frequency = 0.0f, seconds = 0.0f; double start = -1.0, next = 0.0; pod::Vector3f aim = {}; float aimRoll = 0.0f, roll = 0.0f; pod::Vector3f applied = {}; } shaking;
+			// a lunge: how far, out and back over how long, from when (-1 none); what of it was put on the camera last tick
+			struct { float by = 0.0f, out = 0.0f, back = 0.0f; double start = -1.0; pod::Vector3f applied = {}; } lunging;
 
 			// its look in a record (a save's player): its camera's turn about the body, and how far it is turned
 			void pack( limen::Object&, limen::record::Writer& );

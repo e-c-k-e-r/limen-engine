@@ -387,6 +387,7 @@ uint32_t limen::inventory::add( limen::Object& holder, const limen::stl::string&
 bool limen::inventory::controls( limen::Object& holder ) {
 	if ( limen::scene::scenes.empty() ) return false;
 	if ( &limen::scene::current().getPlayer() != &holder || !holder.hasComponent<limen::PlayerInputBehavior::State>() ) return false;
+	if ( const auto* m = ::inventoryOf( holder ); m && m->carrying ) return false; // (its hands busy: their +attack throws)
 	return holder.getComponent<limen::PlayerInputBehavior::State>().control;
 }
 bool limen::inventory::restock( limen::Object& holder ) {
@@ -491,6 +492,15 @@ void limen::InventoryBehavior::tick( limen::Object& self ) {
 		if ( m.run.held < 0 && m.held >= 0 ) limen::inventory::select( self, m.held );
 	}
 	m.run.started = true;
+	// its hands carrying: what is in its hand put away, drawn again as they let go (CPlayerPickupController's Holster and Deploy)
+	{
+		auto* inHand = limen::inventory::held( self );
+		if ( m.carrying && !m.run.lowered && inHand && inHand->getComponent<Item>().run.hand ) { ::hand( self, *inHand, false ); m.run.lowered = inHand->uid(); }
+		else if ( !m.carrying && m.run.lowered ) {
+			if ( inHand && inHand->uid() == m.run.lowered && !inHand->getComponent<Item>().run.hand ) ::hand( self, *inHand, true );
+			m.run.lowered = 0;
+		}
+	}
 	// its death: what it holds falls (HealthBehavior wakes it as it dies)
 	if ( m.drops && !m.run.dropped && this->hasComponent<limen::HealthBehavior::State>() && this->getComponent<limen::HealthBehavior::State>().run.dead ) {
 		m.run.dropped = true;
@@ -522,6 +532,7 @@ const limen::property::Table& limen::InventoryBehavior::State::properties() {
 		LIMEN_PROPERTY( drops, "inventory.drops", "where it dies, what it holds falls" ),
 		LIMEN_PROPERTY( held, "inventory.held", "which of what it starts with is in hand, by its place; -1 none" ).min( -1 ),
 		LIMEN_PROPERTY( hand, "inventory.hand", "the node of its model what is in its hand is shown on (an NPC's); none: stowed" ),
+		LIMEN_PROPERTY( carrying, "inventory.carrying", "what its hands carry (a +use's), 0 none: what is in its hand does not fire meanwhile" ),
 	} );
 	return table;
 }

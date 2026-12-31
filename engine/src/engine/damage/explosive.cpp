@@ -7,6 +7,7 @@
 #include <limen/engine/effect/effect.h>
 #include <limen/engine/particles/behavior.h>
 #include <limen/engine/portal/behavior.h>
+#include <limen/engine/npc/behavior.h>
 #include <limen/utils/renderer/backend.h>
 #include <algorithm>
 #include <limen/engine/record/record.h>
@@ -57,7 +58,12 @@ namespace {
 		return false;
 	}
 
-	// what it touches newly: struck once each if it has health, else a bounce heard
+	// an NPC (not the player) or a ragdoll
+	bool dissolves( limen::Object& other ) {
+		if ( other.hasComponent<limen::NpcBehavior::State>() ) return true;
+		return other.hasComponent<pod::PhysicsBody>() && ( other.getComponent<pod::PhysicsBody>().collider.category & pod::Collider::CATEGORY_RAGDOLL );
+	}
+	// what it touches newly: dissolved, struck once each if it has health, else a bounce heard
 	void strike( limen::Object& self, State& m ) {
 		if ( !self.hasComponent<pod::PhysicsBody>() ) return;
 		const auto& body = self.getComponent<pod::PhysicsBody>();
@@ -67,6 +73,14 @@ namespace {
 			if ( uid == m.run.attacker || uid == self.uid() || std::find( m.run.touching.begin(), m.run.touching.end(), uid ) != m.run.touching.end() ) continue;
 			auto* other = ::solid( uid );
 			if ( !other ) continue;
+			if ( m.strike.dissolves && ::dissolves( *other ) ) {
+				if ( const auto* npc = other->getComponentPointer<limen::NpcBehavior::State>() ) {
+					const auto found = npc->lines.find( "dissolved" );
+					if ( found != npc->lines.end() && !found->second.sounds.empty() ) limen::sound::playAt( ::middleOf( *other ), found->second.sounds[limen::random::sound.below( found->second.sounds.size() )] );
+				}
+				other->queueDeletion();
+				continue;
+			}
 			const bool hurtable = other && other->hasComponent<limen::HealthBehavior::State>() && !other->getComponent<limen::HealthBehavior::State>().run.dead;
 			if ( hurtable && std::find( m.run.struck.begin(), m.run.struck.end(), uid ) == m.run.struck.end() ) {
 				m.run.struck.emplace_back( uid );
@@ -206,6 +220,7 @@ const limen::property::Table& limen::ExplosiveBehavior::State::properties() {
 		LIMEN_PROPERTY( strike.bounce, "explosive.strike.bounce", "heard as it touches anything it does not strike" ).file(),
 		LIMEN_PROPERTY( strike.mark, "explosive.strike.mark", "left where it touches what is still, a picture (a decal)" ).file(),
 		LIMEN_PROPERTY( strike.markSize, "explosive.strike.markSize", "its mark's size, metres across" ).min( 0 ),
+		LIMEN_PROPERTY( strike.dissolves, "explosive.strike.dissolves", "an NPC or a ragdoll it touches is taken out, its \"dissolved\" line heard" ),
 		LIMEN_PROPERTY( strike.effect, "explosive.strike.effect", "a particle effect where it touches what it does not strike" ),
 	} );
 	return table;

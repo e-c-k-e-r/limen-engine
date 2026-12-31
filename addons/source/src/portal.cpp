@@ -197,6 +197,7 @@ bool ext::valve::portal::describeClass( limen::graph::ImportContext& import, con
 		const auto line = [&]( const char* event, const char* sound, float quiet ) { limen::NpcBehavior::Line said; said.sounds = { FMT_FORMAT( "script:NPC_FloorTurret.{}", sound ) }; said.quiet = quiet; lines[event] = said; };
 		line( "search", "TalkSearch", 1.75f ); line( "autosearch", "TalkAutosearch", 1.75f ); line( "deploy", "TalkDeploy", 1.75f ); line( "active", "TalkActive", 2.5f );
 		line( "retire", "TalkRetire", 3.5f ); line( "tipped", "TalkTipped", 1.15f ); line( "disabled", "TalkDisabled", 0.0f ); line( "pickup", "TalkPickup", 2.25f );
+		line( "dissolved", "TalkDissolved", 0.0f ); // (an energy ball's: heard as it goes)
 		b.set( "npc.lines", lines );
 		// its laser (c_npc_portal_turret_floor.cpp): from its `light` along its eyes' way, red, three quarters of a unit across
 		limen::NpcBehavior::Place light; light.node = "Base";
