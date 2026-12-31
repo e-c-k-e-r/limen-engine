@@ -197,11 +197,13 @@ namespace {
 	using ext::valve::boxed;
 	using ext::valve::triggered;
 	// a mover: massless, pushes what it meets, boxed by its brush model or else its mesh
-	void moving( Builder& b, Entity& keys, const pod::AABB* bounds ) {
+	// what moves: its brush model's solids (the map's PHYSCOLLIDE, a hull of each), else a box of it
+	void moving( Builder& b, Entity& keys, const pod::AABB* bounds, const limen::graph::ImportContext& import, const pod::Node& node ) {
 		if ( keys.bodied ) return;
 		keys.bodied = true;
-		b.set( "physics.type", "bounding box" );
 		b.set( "physics.mass", 0.0f );
+		if ( 0 <= node.mesh && node.mesh < (int32_t) import.model->meshes.size() && !limen::graph::colliderOf( *import.model, import.model->meshes[node.mesh] ).empty() ) { b.set( "physics.type", "hull" ); return; }
+		b.set( "physics.type", "bounding box" );
 		if ( bounds ) ::boxed( b, *bounds );
 	}
 	// a func_breakable's break sound by material, as source's Die
@@ -496,7 +498,7 @@ bool ext::valve::describeClass( limen::graph::ImportContext& import, const pod::
 		// flag 8 not solid (doors.cpp's SF_DOOR_PASSABLE, func_movelinear.cpp's SF_MOVELINEAR_NOTSOLID: nothing meets it, nor a shot or a portal's)
 		if ( classname == "func_water_analog" ) {} // (water is a volume)
 		else if ( flags & 8 ) { b.set( "physics.type", "none" ); keys.bodied = true; }
-		else ::moving( b, keys, bounds );
+		else ::moving( b, keys, bounds, import, node );
 	}
 	// turns about its origin between two facings
 	else if ( classname == "func_door_rotating" ) {
@@ -519,7 +521,7 @@ bool ext::valve::describeClass( limen::graph::ImportContext& import, const pod::
 		b.set( "mover.angle", angle );
 		b.behavior( "MoverBehavior" );
 		if ( flags & 8 ) { b.set( "physics.type", "none" ); keys.bodied = true; } // (passable, as func_door's)
-		else ::moving( b, keys, bounds );
+		else ::moving( b, keys, bounds, import, node );
 	}
 	// a model's door, hinged at its origin about its own up
 	else if ( classname == "prop_door_rotating" ) {
@@ -599,7 +601,7 @@ bool ext::valve::describeClass( limen::graph::ImportContext& import, const pod::
 			b.behavior( "MoverBehavior" );
 		}
 		b.behavior( "ButtonBehavior" );
-		::moving( b, keys, bounds );
+		::moving( b, keys, bounds, import, node );
 	}
 	// spins
 	else if ( classname == "func_rotating" ) {
@@ -1122,7 +1124,7 @@ bool ext::valve::describeClass( limen::graph::ImportContext& import, const pod::
 		voiced |= ::put( b, "follower.sounds.stop", ::sound( keys.text( "StopSound" ) ) );
 		b.behavior( "PathFollowerBehavior" );
 		if ( flags & 8 ) { b.set( "physics.type", "none" ); keys.bodied = true; }
-		else ::moving( b, keys, bounds );
+		else ::moving( b, keys, bounds, import, node );
 	}
 	// follows its corners at its speed, 0 is source's 100; starts by itself when unnamed, else when told
 	// its box's centre rides the corners, never turned; flag 8 not solid
@@ -1140,7 +1142,7 @@ bool ext::valve::describeClass( limen::graph::ImportContext& import, const pod::
 		voiced |= ::put( b, "follower.sounds.stop", ::sound( keys.text( "noise2" ) ) );
 		b.behavior( "PathFollowerBehavior" );
 		if ( flags & 8 ) { b.set( "physics.type", "none" ); keys.bodied = true; }
-		else ::moving( b, keys, bounds );
+		else ::moving( b, keys, bounds, import, node );
 	}
 	// a path node: `target` next and `altpath` alternate as links, and its speed
 	// a track's flags: 1 disabled, the end of the line, 4 alternate is the way back, 8 a passing train takes the track speeds, 16 teleport, 0x8000 alternate taken;
@@ -1296,7 +1298,10 @@ void ext::valve::describeEntity( limen::graph::ImportContext& import, int32_t in
 		const float mass = baseMass * massScale;
 		b.set( "physics.type", massScale ? "obb" : "mesh" );
 		b.set( "physics.mass", mass );
-		b.set( "physics.category", massScale ? "dynamic" : "static" );
+		// (a still one of a grate's model, its QC's $contents "grate" (CONTENTS_GRATE, not solid: escape_00's chain-link fences): solid to what is
+		// solid, shots, sight and a portal's shot through)
+		const bool grate = model.read && ( model.contents & 0x8 ) && !( model.contents & 0x1 );
+		b.set( "physics.category", massScale ? "dynamic" : grate ? "grate" : "static" );
 		if ( motionDisabled && mass > 0.0f ) b.set( "physics.still", true ); // until EnableMotion
 		// (its drag, per second, as vphysics': a swing's seat, rotdamping 3.5, comes to rest)
 		if ( mass > 0.0f && damping > 0.0f ) b.set( "physics.linearDamping", damping );

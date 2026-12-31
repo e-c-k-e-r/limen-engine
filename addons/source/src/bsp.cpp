@@ -382,7 +382,9 @@ namespace impl {
 		limen::stl::vector<impl::BspAmbientSample> ambientSamples;
 		limen::stl::vector<impl::BspAmbientCube> leafCubes; // version 19: the one of each leaf
 		// occlusion
-		// physics
+		// physics: PHYSCOLLIDE, each brush model's IVP solids (its bytes, in physCollide), by model
+		limen::stl::vector<uint8_t> physCollide;
+		limen::stl::unordered_map<int32_t, limen::stl::vector<std::pair<const uint8_t*, size_t>>> solids;
 		// worldlight
 		// other
 
@@ -885,6 +887,22 @@ namespace impl {
 		impl::extractLump<impl::BspCubemap>(buffer, header->lumps[impl::BspLump::LUMP_CUBEMAPS], context.cubemaps);
 		impl::extractLump<impl::BspOverlay>(buffer, header->lumps[impl::BspLump::LUMP_OVERLAYS], context.overlays);
 		impl::extractLump<uint8_t>(buffer, header->lumps[impl::BspLump::LUMP_LIGHTING], context.lighting);
+		impl::extractLump<uint8_t>(buffer, header->lumps[impl::BspLump::LUMP_PHYSCOLLIDE], context.physCollide);
+		// (dphysmodel_t: model, data size, key data size, solid count; then each solid's size and bytes, then its key data; model -1 ends it)
+		for ( size_t at = 0; at + 16 <= context.physCollide.size(); ) {
+			int32_t head[4];
+			std::memcpy( head, context.physCollide.data() + at, 16 );
+			if ( head[0] < 0 || head[1] < 0 || head[2] < 0 || head[3] < 0 ) break;
+			size_t solid = at + 16;
+			for ( int32_t k = 0; k < head[3] && solid + 4 <= context.physCollide.size(); ++k ) {
+				int32_t size = 0;
+				std::memcpy( &size, context.physCollide.data() + solid, 4 );
+				if ( size <= 0 || solid + 4 + (size_t) size > context.physCollide.size() ) break;
+				context.solids[head[0]].emplace_back( context.physCollide.data() + solid + 4, (size_t) size );
+				solid += 4 + (size_t) size;
+			}
+			at += 16 + (size_t) head[1] + (size_t) head[2];
+		}
 		context.modelToMesh.assign( context.models.size(), -1 );
 		context.texdataToMaterial.assign( context.texdatas.size(), -1 );
 	}
@@ -1281,9 +1299,42 @@ namespace impl {
 
 	// a brush model's faces by what draws them: the world, its 3d skybox, its water, and additive or translucent ones
 	// those get a node of their own drawn forward: the deferred world adds nothing to what is behind it, nor lets it through
-	void gatherModelFaces( limen::graph::ImportContext& import, impl::BspContext& context, int m, limen::stl::unordered_map<uint64_t, impl::Meshlet>& meshlets, limen::stl::unordered_map<uint64_t, impl::Meshlet>& skyboxMeshlets, limen::stl::unordered_map<int32_t, impl::Meshlet>& waterMeshlets, limen::stl::unordered_map<uint64_t, impl::Meshlet>& addedMeshlets, limen::stl::unordered_map<uint64_t, impl::Meshlet>* liquidMeshlets = NULL ) {
+	void gatherModelFaces( limen::graph::ImportContext& import, impl::BspContext& context, int m, limen::stl::unordered_map<uint64_t, impl::Meshlet>& meshlets, limen::stl::unordered_map<uint64_t, impl::Meshlet>& skyboxMeshlets, limen::stl::unordered_map<int32_t, impl::Meshlet>& waterMeshlets, limen::stl::unordered_map<uint64_t, impl::Meshlet>& addedMeshlets, limen::stl::unordered_map<uint64_t, impl::Meshlet>* liquidMeshlets = NULL, limen::stl::unordered_map<uint64_t, impl::Meshlet>* grateMeshlets = NULL ) {
 		const auto& model = context.models[m];
 		const auto& graphModel = *import.model;
+		// a grate brush's drawn faces (CONTENTS_GRATE, not solid: Test Chamber 16's grate before its turret): what is solid meets them, shots, sight
+		// and a portal's shot go through (Source's MASK_SHOT_PORTAL has no CONTENTS_GRATE). A face is one when its middle is on a grate brush's
+		// side and within all its sides
+		limen::stl::vector<int32_t> grates;
+		if ( grateMeshlets ) for ( size_t b = 0; b < context.brushes.size(); ++b ) {
+			const int32_t contents = context.brushes[b].contents;
+			if ( ( contents & 0x8 ) && !( contents & ( 0x1 | 0x2 | 0x4000 ) ) ) grates.emplace_back( (int32_t) b );
+		}
+		const auto grated = [&]( const impl::BspFace& face ) {
+			if ( grates.empty() ) return false;
+			pod::Vector3f middle = {};
+			for ( int16_t e = 0; e < face.numedges; ++e ) {
+				const int32_t edge = context.surfedges[face.firstedge + e];
+				middle += context.vertices[edge >= 0 ? context.edges[edge].x : context.edges[-edge].y];
+			}
+			middle = middle / (float) face.numedges;
+			for ( const int32_t b : grates ) {
+				const auto& brush = context.brushes[b];
+				if ( brush.firstside < 0 || brush.firstside + brush.numsides > (int32_t) context.brushsides.size() ) continue;
+				// (on a side of it the face was made of: its texture's; an invisible grate flush against a wall's face is not that face)
+				bool within = true, on = false;
+				for ( int32_t k = 0; k < brush.numsides && within; ++k ) {
+					const auto& side = context.brushsides[brush.firstside + k];
+					if ( side.planenum >= context.planes.size() ) { within = false; break; }
+					const auto& plane = context.planes[side.planenum];
+					const float d = limen::vector::dot( plane.normal, middle ) - plane.dist;
+					if ( d > 0.1f ) within = false;
+					else if ( d > -0.1f && side.texinfo == face.texinfo ) on = true;
+				}
+				if ( within && on ) return true;
+			}
+			return false;
+		};
 		limen::stl::vector<int8_t> forward( m == 0 ? graphModel.materials.size() : 0, -1 ); // per material, read once; -1 not yet
 		const auto added = [&]( size_t materialID ) {
 			if ( materialID >= forward.size() ) return false;
@@ -1347,11 +1398,12 @@ namespace impl {
 
 			const bool isWater = !isSkybox && m == 0 && face.dispinfo == -1 && ( context.texinfos[face.texinfo].flags & 0x8 ) != 0;
 			const bool isLiquid = !isSkybox && !isWater && liquidMeshlets && slime( materialID );
-			const bool isAdded = !isSkybox && !isWater && !isLiquid && added( materialID );
+			const bool isGrate = !isSkybox && !isWater && !isLiquid && grateMeshlets && grated( face );
+			const bool isAdded = !isSkybox && !isWater && !isLiquid && !isGrate && added( materialID );
 
 			// read brush
 			uint64_t mletKey = ((uint64_t)faceID << 32) | (uint32_t)materialID;
-			auto& meshlet = (isSkybox ? skyboxMeshlets[mletKey] : ( isWater ? waterMeshlets[materialID] : isLiquid ? (*liquidMeshlets)[mletKey] : isAdded ? addedMeshlets[mletKey] : meshlets[mletKey] )); // skybox faces keyed by face too: lit by their lightmaps
+			auto& meshlet = (isSkybox ? skyboxMeshlets[mletKey] : ( isWater ? waterMeshlets[materialID] : isLiquid ? (*liquidMeshlets)[mletKey] : isGrate ? (*grateMeshlets)[mletKey] : isAdded ? addedMeshlets[mletKey] : meshlets[mletKey] )); // skybox faces keyed by face too: lit by their lightmaps
 			meshlet.primitive.instance.materialID = materialID;
 			meshlet.primitive.instance.lightmapID = faceID; // preserve face index for atlasing
 
@@ -1892,7 +1944,8 @@ namespace impl {
 	}
 
 	// the world's additive and translucent faces (`added`), lit by an atlas of their lightmaps like a brush model, as solid as the rest of the world;
-	// or its slimes' surfaces (`liquid`), lit alike, a liquid's (compileWaterVolumes) top, not solid
+	// its grates' (`grate`), alike, a grate to what meets them (pod::Collider::CATEGORY_GRATE); or its slimes' surfaces (`liquid`), lit alike, a
+	// liquid's (compileWaterVolumes) top, not solid
 	void compileAdded( limen::graph::ImportContext& import, limen::graph::Resources& resources, impl::BspContext& context, const impl::Lightmaps& faceLightmaps, limen::stl::unordered_map<uint64_t, impl::Meshlet>& addedMeshlets, const char* kind = "added" ) {
 		auto& model = limen::graph::ownModel( import );
 		const limen::stl::string meshName = FMT_FORMAT( "model_0_{}", kind );
@@ -1901,12 +1954,12 @@ namespace impl {
 		auto& mesh = resources.meshes[meshName];
 		auto& primitives = resources.primitives[meshName];
 		impl::compileBrushModel( import, resources, context, "lightmap." + meshName, faceLightmaps, addedMeshlets, mesh, primitives );
-		LIMEN_MSG_DEBUG_IN( Asset, "{} draws of the world are {}", primitives.size(), solid ? "additive or translucent, drawn forward" : "a slime's surface, not solid" );
+		LIMEN_MSG_DEBUG_IN( Asset, "{} draws of the world are {}", primitives.size(), !solid ? "a slime's surface, not solid" : limen::stl::string( kind ) == "grate" ? "a grate's" : "additive or translucent, drawn forward" );
 		const auto nodeID = model.nodes.size();
 		auto& node = model.nodes.emplace_back();
 		node.mesh = (int32_t) ( model.meshes.size() - 1 );
 		auto& builder = limen::graph::builderOf( import, node ).name( FMT_FORMAT( "worldspawn_{}", kind ) );
-		if ( solid ) builder.set( "physics.type", "mesh" ).set( "physics.category", "static" );
+		if ( solid ) builder.set( "physics.type", "mesh" ).set( "physics.category", limen::stl::string( kind ) == "grate" ? "grate" : "static" );
 		model.root.children.emplace_back( nodeID );
 	}
 
@@ -2154,13 +2207,21 @@ namespace impl {
 	void readModels( limen::graph::ImportContext& import, limen::graph::Resources& resources, impl::BspContext& context, const impl::Lightmaps& faceLightmaps ) {
 		impl::readLightLevels( import, limen::graph::ofHolder<pod::LightLayers>( import ), context );
 		auto& model = limen::graph::ownModel( import );
+		// the brush models of what moves (its body its solids; a still brush entity's is its faces, whose materials say what takes a portal)
+		limen::stl::unordered_set<int32_t> moving;
+		for ( const auto& entity : context.nodeEntities ) {
+			static const limen::stl::unordered_set<limen::stl::string> movers = { "func_door", "func_movelinear", "func_door_rotating", "func_button", "func_rot_button", "func_tracktrain", "func_train" };
+			const auto brush = entity.text( "model" );
+			if ( brush.size() > 1 && brush[0] == '*' && movers.count( entity.text( "classname" ) ) ) moving.emplace( std::atoi( brush.c_str() + 1 ) );
+		}
 		for ( auto m = 0; m < context.models.size(); ++m ) {
 			limen::stl::unordered_map<uint64_t, impl::Meshlet> meshlets;
 			limen::stl::unordered_map<uint64_t, impl::Meshlet> skyboxMeshlets; // segregate skybox geometry
 			limen::stl::unordered_map<int32_t, impl::Meshlet> waterMeshlets; // and the world's water
 			limen::stl::unordered_map<uint64_t, impl::Meshlet> addedMeshlets; // and what is added to the world
 			limen::stl::unordered_map<uint64_t, impl::Meshlet> liquidMeshlets; // and its slimes' surfaces
-			impl::gatherModelFaces( import, context, m, meshlets, skyboxMeshlets, waterMeshlets, addedMeshlets, m == 0 ? &liquidMeshlets : NULL );
+			limen::stl::unordered_map<uint64_t, impl::Meshlet> grateMeshlets; // and its grates'
+			impl::gatherModelFaces( import, context, m, meshlets, skyboxMeshlets, waterMeshlets, addedMeshlets, m == 0 ? &liquidMeshlets : NULL, m == 0 ? &grateMeshlets : NULL );
 
 			if ( !meshlets.empty() ) {
 				auto meshName = FMT_FORMAT("model_{}", m);
@@ -2175,12 +2236,22 @@ namespace impl {
 				if ( m == 0 ) impl::compileWorldModel( import, resources, context, faceLightmaps, meshlets, mesh, primitives );
 				else impl::compileBrushModel( import, resources, context, FMT_FORMAT( "lightmap.model_{}", m ), faceLightmaps, meshlets, mesh, primitives );
 				context.compiling = -1;
+				// a brush entity's collider: its solids as Source's physics has them (a func_door of steps is steps, not their box), where it is drawn
+				if ( moving.count( m ) ) if ( const auto found = context.solids.find( m ); found != context.solids.end() ) {
+					limen::Mesh collider;
+					if ( ext::valve::colliderMesh( found->second, impl::sourceToMeters, false, collider ) ) {
+						const auto name = limen::graph::colliderNameOf( meshName );
+						resources.meshes[name] = std::move( collider );
+						if ( std::find( model.colliders.begin(), model.colliders.end(), name ) == model.colliders.end() ) model.colliders.emplace_back( name );
+					}
+				}
 			}
 
 			if ( !skyboxMeshlets.empty() ) impl::compileSkybox( import, resources, context, m, faceLightmaps, skyboxMeshlets );
 			if ( !waterMeshlets.empty() ) impl::compileWater( import, resources, m, waterMeshlets );
 			if ( !addedMeshlets.empty() ) impl::compileAdded( import, resources, context, faceLightmaps, addedMeshlets );
 			if ( !liquidMeshlets.empty() ) impl::compileAdded( import, resources, context, faceLightmaps, liquidMeshlets, "liquid" );
+			if ( !grateMeshlets.empty() ) impl::compileAdded( import, resources, context, faceLightmaps, grateMeshlets, "grate" );
 			if ( m == 0 ) impl::compileInvisible( import, resources, context, faceLightmaps );
 		}
 	}

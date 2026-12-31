@@ -357,6 +357,7 @@ namespace impl {
 	if ( modelBody ) {
 		modelBody->read = true;
 		modelBody->mass = mdlHdr->mass;
+		modelBody->contents = mdlHdr->contents;
 		if ( 0 < mdlHdr->surfacepropindex && (size_t) mdlHdr->surfacepropindex < mdlBuffer.size() ) {
 			const char* at = (const char*) mdlBuffer.data() + mdlHdr->surfacepropindex;
 			const limen::stl::string surface( at, strnlen( at, mdlBuffer.size() - mdlHdr->surfacepropindex ) );
@@ -788,7 +789,45 @@ namespace impl {
 		if ( pieces ) for ( auto& p : *pieces ) outward( p );
 		return true;
 	}
-
+}
+// IVP solids' convex pieces as one collider mesh, a draw each (a hull body makes each draw a hull of its own): `centered`, about the first's mass
+// centre (`center`), else where they are
+bool ext::valve::colliderMesh( const limen::stl::vector<std::pair<const uint8_t*, size_t>>& solids, float scale, bool centered, limen::Mesh& mesh, pod::Vector3f* center ) {
+	limen::stl::vector<impl::PhyHull> pieces;
+	pod::Vector3f middle = {};
+	bool any = false;
+	for ( const auto& [ data, size ] : solids ) {
+		impl::PhyHull hull;
+		const size_t had = pieces.size();
+		if ( !impl::readHull( data, size, scale, hull, &pieces ) ) continue;
+		if ( pieces.size() == had ) pieces.emplace_back( hull );
+		if ( !any ) middle = hull.center;
+		any = true;
+	}
+	if ( !any ) return false;
+	if ( !centered ) middle = {};
+	mesh.bindIndirect<pod::DrawCommand>();
+	mesh.bind<pod::Vertex_3F, uint32_t>();
+	limen::stl::vector<pod::Vertex_3F> vertices;
+	limen::stl::vector<uint32_t> indices;
+	for ( const auto& piece : pieces ) {
+		pod::DrawCommand draw;
+		draw.indexID = (uint32_t) indices.size();
+		draw.vertexID = (uint32_t) vertices.size();
+		draw.indices = (uint32_t) piece.indices.size();
+		draw.vertices = (uint32_t) piece.points.size();
+		draw.instances = 1;
+		for ( const auto& p : piece.points ) vertices.emplace_back( pod::Vertex_3F{ p - middle } );
+		indices.insert( indices.end(), piece.indices.begin(), piece.indices.end() ); // relative to the draw's first vertex
+		mesh.insertIndirect( draw );
+	}
+	mesh.insertVertices<pod::Vertex_3F>( vertices );
+	mesh.insertIndices<uint32_t>( indices );
+	mesh.updateDescriptor();
+	if ( center ) *center = middle;
+	return true;
+}
+namespace impl {
 	// a .phy as the rigger's `graph.ragdoll`: solids by bone, joint limits in degrees, min and max per axis, and the pairs that collide
 	// layout: a header, each solid's convex mesh, then key-value text blocks
 	bool readPhy( const limen::stl::string& filename, float scale, pod::rig::Ragdoll& ragdoll ) {
@@ -919,34 +958,10 @@ namespace impl {
 				break;
 			}
 		}
-		impl::PhyHull hull;
-		limen::stl::vector<impl::PhyHull> pieces;
-		if ( !impl::readHull( buffer.data() + headerSize + 4, length, scale, hull, &pieces ) ) return false;
-
-		// one draw per convex piece: a hull body makes each draw a hull of its own
-		if ( pieces.empty() ) pieces.emplace_back( hull );
-		pod::Vector3f low = { FLT_MAX, FLT_MAX, FLT_MAX }, high = { -FLT_MAX, -FLT_MAX, -FLT_MAX };
-		for ( const auto& piece : pieces ) for ( const auto& p : piece.points ) { low = limen::vector::min( low, p ); high = limen::vector::max( high, p ); }
-		LIMEN_MSG_DEBUG_IN( Asset, "{}: its collider is {} convex pieces, ({:.2f} {:.2f} {:.2f})-({:.2f} {:.2f} {:.2f}) about its centre ({:.2f} {:.2f} {:.2f})", filename, pieces.size(), low.x, low.y, low.z, high.x, high.y, high.z, hull.center.x, hull.center.y, hull.center.z );
 		limen::Mesh mesh;
-		mesh.bindIndirect<pod::DrawCommand>();
-		mesh.bind<pod::Vertex_3F, uint32_t>();
-		limen::stl::vector<pod::Vertex_3F> vertices;
-		limen::stl::vector<uint32_t> indices;
-		for ( const auto& piece : pieces ) {
-			pod::DrawCommand draw;
-			draw.indexID = (uint32_t) indices.size();
-			draw.vertexID = (uint32_t) vertices.size();
-			draw.indices = (uint32_t) piece.indices.size();
-			draw.vertices = (uint32_t) piece.points.size();
-			draw.instances = 1;
-			for ( const auto& p : piece.points ) vertices.emplace_back( pod::Vertex_3F{ p - hull.center } );
-			indices.insert( indices.end(), piece.indices.begin(), piece.indices.end() ); // relative to the draw's first vertex
-			mesh.insertIndirect( draw );
-		}
-		mesh.insertVertices<pod::Vertex_3F>( vertices );
-		mesh.insertIndices<uint32_t>( indices );
-		mesh.updateDescriptor();
+		pod::Vector3f center = {};
+		if ( !ext::valve::colliderMesh( { { buffer.data() + headerSize + 4, length } }, scale, true, mesh, &center ) ) return false;
+		LIMEN_MSG_DEBUG_IN( Asset, "{}: its collider is {} convex pieces about its centre ({:.2f} {:.2f} {:.2f})", filename, mesh.indirect.count, center.x, center.y, center.z );
 
 		const auto name = limen::graph::colliderNameOf( meshName );
 		limen::graph::ofHolder<limen::graph::Resources>( import ).meshes[name] = std::move( mesh );
@@ -954,7 +969,7 @@ namespace impl {
 		if ( std::find( colliders.begin(), colliders.end(), name ) == colliders.end() ) colliders.emplace_back( name );
 		if ( modelBody ) {
 			modelBody->centered = true;
-			modelBody->center = hull.center;
+			modelBody->center = center;
 		}
 		return true;
 	}
