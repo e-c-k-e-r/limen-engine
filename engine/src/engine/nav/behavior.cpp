@@ -11,6 +11,7 @@
 #include <limen/utils/time/time.h>
 #include <limen/utils/math/physics.h>
 #include <limen/utils/math/physics/narrowphase/ray.h>
+#include <limen/utils/math/physics/narrowphase/sweep.h>
 #include <limen/engine/nav/nav.h>
 #include <limen/utils/string/base64.h>
 #include <limen/utils/init/init.h>
@@ -20,6 +21,7 @@
 #include "../mover/behavior.h"
 
 #include <algorithm>
+#include <mutex>
 #include <sstream>
 
 LIMEN_BEHAVIOR_REGISTER_CPP(limen::NavBehavior)
@@ -27,6 +29,7 @@ LIMEN_BEHAVIOR_TRAITS_CPP(limen::NavBehavior, ticks = true, renders = false, thr
 #define this (&self)
 
 namespace {
+	std::mutex blocking; // (walkers on their threads: its blocked links)
 	limen::stl::vector<limen::Object*>& instances() {
 		static auto* list = new limen::stl::vector<limen::Object*>;
 		return *list;
@@ -81,10 +84,24 @@ namespace {
 		LIMEN_MSG_INFO( "Nav: {}: {} areas, {} links, {} places", metadata.loaded, metadata.mesh.areas.size(), metadata.mesh.links(), metadata.mesh.places.size() );
 		return true;
 	}
-	bool inWorld( const limen::NavBehavior::State& metadata, const pod::Vector3f& from, const pod::Vector3f& to, limen::nav::Path& path, float radius = 0.0f ) {
+	bool blockedBetween( const limen::NavBehavior::State& metadata, const pod::Vector3f& a, const pod::Vector3f& b, bool high = false );
+	bool isDoor( const pod::PhysicsBody* body );
+	bool passes( const pod::PhysicsBody& body ) { return !isDoor( &body ); }
+	bool inWorld( const limen::NavBehavior::State& metadata, const pod::Vector3f& from, const pod::Vector3f& to, limen::nav::Path& path, float radius = 0.0f, const pod::PhysicsBody* body = nullptr ) {
 		if ( metadata.mesh.areas.empty() ) return false;
 		const pod::Vector3f origin = originOf( metadata );
 		limen::nav::Query query; query.radius = radius > 0.0f ? radius : metadata.settings.radius; query.snap = metadata.settings.snap;
+		// (an end off the mesh, a node graph's between its nodes: onto the nearest it walks to straight: its body swept there a little over the
+		// floor, else rays over a step and at a body's half)
+		query.reaches = [&]( const pod::Vector3f& a, const pod::Vector3f& b ) {
+			if ( !body || !body->world ) return !blockedBetween( metadata, a + origin, b + origin, true );
+			constexpr float LIFT = 0.25f; // (over a curb, under a lintel)
+			const auto met = limen::physics::sweep( *body, a + origin - from + pod::Vector3f{ 0, LIFT, 0 }, b - a, *body->world, pod::Collider::CATEGORY_STATIC, 0.01f, &::passes );
+			return !met.hit;
+		};
+		std::lock_guard<std::mutex> lock( ::blocking );
+		const double now = limen::time::simulation::current;
+		if ( !metadata.blocked.empty() ) query.skips = [&]( uint32_t a, uint32_t b ) { const auto found = metadata.blocked.find( ( (uint64_t) a << 32 ) | b ); return found != metadata.blocked.end() && now < found->second; };
 		path = limen::nav::find( metadata.mesh, from - origin, to - origin, query );
 		for ( auto& step : path.steps ) step.at = step.at + origin;
 		return !path.steps.empty();
@@ -145,11 +162,15 @@ namespace {
 			if ( !wall ) floors.push_back( floor );
 		}
 	}
-	bool blockedBetween( const limen::NavBehavior::State& metadata, const pod::Vector3f& a, const pod::Vector3f& b ) {
-		const float lift = metadata.build.step + 0.1f;
-		const pod::Vector3f from = { a.x, a.y + lift, a.z }, to = { b.x, b.y + lift, b.z }, d = to - from;
-		const float length = std::sqrt( d.x * d.x + d.y * d.y + d.z * d.z );
-		return length > 1.0e-4f && rayHits( from, d * ( 1.0f / length ), length );
+	// what is between two places on the floor: over a step (a rail's post), and as high as half a body (its bar) where `high`
+	bool blockedBetween( const limen::NavBehavior::State& metadata, const pod::Vector3f& a, const pod::Vector3f& b, bool high ) {
+		for ( const float lift : { metadata.build.step + 0.1f, metadata.build.height * 0.5f } ) {
+			const pod::Vector3f from = { a.x, a.y + lift, a.z }, to = { b.x, b.y + lift, b.z }, d = to - from;
+			const float length = std::sqrt( d.x * d.x + d.y * d.y + d.z * d.z );
+			if ( length > 1.0e-4f && rayHits( from, d * ( 1.0f / length ), length ) ) return true;
+			if ( !high ) break;
+		}
+		return false;
 	}
 	bool worldBox( limen::NavBehavior::State& metadata, pod::Vector3f& lo, pod::Vector3f& hi ) {
 		auto* host = limen::Entity::find( metadata.host );
@@ -266,7 +287,7 @@ namespace {
 		}
 		if ( sub == "path" && arguments.size() >= 7 ) {
 			limen::nav::Path path;
-			if ( !inWorld( metadata, { number( arguments[1] ), number( arguments[2] ), number( arguments[3] ) }, { number( arguments[4] ), number( arguments[5] ), number( arguments[6] ) }, path ) ) return "no way: an end is not on the mesh";
+			if ( !inWorld( metadata, { number( arguments[1] ), number( arguments[2] ), number( arguments[3] ) }, { number( arguments[4] ), number( arguments[5] ), number( arguments[6] ) }, path ) ) return FMT_FORMAT( "no way: {}", path.from < 0 ? "its start is not on the mesh" : path.to < 0 ? "its end is not on the mesh" : "none between them" );
 			return say( path );
 		}
 		if ( sub == "goto" && arguments.size() >= 2 ) {
@@ -380,9 +401,17 @@ bool limen::NavBehavior::available() {
 	auto* metadata = first();
 	return metadata && !metadata->mesh.areas.empty();
 }
-bool limen::NavBehavior::route( const pod::Vector3f& from, const pod::Vector3f& to, limen::nav::Path& path, float radius ) {
+bool limen::NavBehavior::route( const pod::Vector3f& from, const pod::Vector3f& to, limen::nav::Path& path, float radius, const pod::PhysicsBody* body ) {
 	auto* metadata = first();
-	return metadata && inWorld( *metadata, from, to, path, radius );
+	return metadata && inWorld( *metadata, from, to, path, radius, body );
+}
+void limen::NavBehavior::block( int32_t from, int32_t to, float seconds ) {
+	auto* metadata = first();
+	if ( !metadata || from < 0 || to < 0 || from == to ) return;
+	std::lock_guard<std::mutex> lock( ::blocking );
+	const double now = limen::time::simulation::current;
+	std::erase_if( metadata->blocked, [&]( const auto& link ) { return link.second <= now; } );
+	metadata->blocked[( (uint64_t) from << 32 ) | (uint32_t) to] = now + seconds;
 }
 limen::stl::string limen::NavBehavior::placeAt( const pod::Vector3f& at ) {
 	auto* metadata = first();

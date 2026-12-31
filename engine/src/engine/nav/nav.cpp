@@ -232,8 +232,10 @@ int32_t limen::nav::Mesh::locate( const pod::Vector3f& at, float above, float be
 	if ( it != grid.end() ) for ( uint32_t i : it->second ) look( i );
 	return best;
 }
-int32_t limen::nav::Mesh::nearest( const pod::Vector3f& at, float distance, pod::Vector3f* where ) const {
+int32_t limen::nav::Mesh::nearest( const pod::Vector3f& at, float distance, pod::Vector3f* where, const std::function<bool( const pod::Vector3f& )>& reaches ) const {
 	int32_t best = -1; float bestDistance = distance;
+	// (with `reaches`: each within it, nearest first, until one is reached)
+	limen::stl::vector<std::pair<float, std::pair<int32_t, pod::Vector3f>>> candidates;
 	auto look = [&]( uint32_t i ) {
 		const auto& a = areas[i];
 		float x = std::clamp( at.x, a.x0, a.x1 ), z = std::clamp( at.z, a.z0, a.z1 );
@@ -250,15 +252,27 @@ int32_t limen::nav::Mesh::nearest( const pod::Vector3f& at, float distance, pod:
 		} else if ( a.corners.size() >= 3 ) { x = at.x; z = at.z; }
 		const pod::Vector3f p = { x, a.height( x, z ), z };
 		const float d = lengthOf( p, at );
-		if ( d < bestDistance ) { bestDistance = d; best = (int32_t) i; if ( where ) *where = p; }
+		if ( reaches && d < distance ) candidates.push_back( { d, { (int32_t) i, p } } );
+		else if ( !reaches && d < bestDistance ) { bestDistance = d; best = (int32_t) i; if ( where ) *where = p; }
 	};
-	if ( !finished ) { for ( uint32_t i = 0; i < areas.size(); ++i ) look( i ); return best; }
+	const auto reached = [&]() -> int32_t {
+		if ( !reaches ) return best;
+		// (one in several cells of the grid is looked at once)
+		std::sort( candidates.begin(), candidates.end(), []( const auto& l, const auto& r ) { return l.first != r.first ? l.first < r.first : l.second.first < r.second.first; } );
+		candidates.erase( std::unique( candidates.begin(), candidates.end(), []( const auto& l, const auto& r ) { return l.second.first == r.second.first; } ), candidates.end() );
+		for ( const auto& [ d, found ] : candidates ) if ( reaches( found.second ) ) { if ( where ) *where = found.second; return found.first; }
+		// (none reached: the nearest, as with none asked)
+		if ( candidates.empty() ) return -1;
+		if ( where ) *where = candidates.front().second.second;
+		return candidates.front().second.first;
+	};
+	if ( !finished ) { for ( uint32_t i = 0; i < areas.size(); ++i ) look( i ); return reached(); }
 	const int32_t cx0 = (int32_t) std::floor( ( at.x - distance ) / cell ), cx1 = (int32_t) std::floor( ( at.x + distance ) / cell ), cz0 = (int32_t) std::floor( ( at.z - distance ) / cell ), cz1 = (int32_t) std::floor( ( at.z + distance ) / cell );
 	for ( int32_t x = cx0; x <= cx1; ++x ) for ( int32_t z = cz0; z <= cz1; ++z ) {
 		auto it = grid.find( cellKey( x, z ) );
 		if ( it != grid.end() ) for ( uint32_t i : it->second ) look( i );
 	}
-	return best;
+	return reached();
 }
 
 limen::nav::Path limen::nav::find( const Mesh& mesh, const pod::Vector3f& fromIn, const pod::Vector3f& toIn, const Query& query ) {
@@ -266,7 +280,15 @@ limen::nav::Path limen::nav::find( const Mesh& mesh, const pod::Vector3f& fromIn
 	pod::Vector3f from = fromIn, to = toIn;
 	auto place = [&]( pod::Vector3f& at ) -> int32_t {
 		int32_t area = mesh.locate( at, query.above, query.below );
-		if ( area < 0 ) { pod::Vector3f where; area = mesh.nearest( at, query.snap, &where ); if ( 0 <= area ) at = where; }
+		if ( area < 0 ) {
+			pod::Vector3f where;
+			const pod::Vector3f off = at;
+			const auto reaches = [&]( const pod::Vector3f& on ) { return query.reaches( off, on ); };
+			area = query.reaches ? mesh.nearest( at, query.snap, &where, reaches ) : mesh.nearest( at, query.snap, &where );
+			// (none so near, a node graph's nodes far apart and it between two: one it reaches within four times as far, Source's NearestNodeToPoint)
+			if ( area < 0 && query.reaches ) { area = mesh.nearest( at, query.snap * 4.0f, &where, reaches ); if ( 0 <= area && !reaches( where ) ) area = -1; }
+			if ( 0 <= area ) at = where;
+		}
 		return area;
 	};
 	const int32_t start = place( from ), goal = place( to );
@@ -304,7 +326,7 @@ limen::nav::Path limen::nav::find( const Mesh& mesh, const pod::Vector3f& fromIn
 		const auto& area = mesh.areas[u];
 		for ( size_t i = 0; i < area.links.size(); ++i ) {
 			const auto& link = area.links[i];
-			if ( nodes[link.to].closed ) continue;
+			if ( nodes[link.to].closed || ( query.skips && query.skips( (uint32_t) u, link.to ) ) ) continue;
 			const pod::Vector3f at = ( link.a + link.b ) * 0.5f;
 			const pod::Vector3f entry = link.kind == LADDER ? link.exit : at;
 			const float g = nodes[u].g + lengthOf( nodes[u].entry, at ) + ( link.kind == LADDER ? lengthOf( at, link.exit ) : 0.0f );

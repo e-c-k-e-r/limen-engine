@@ -45,14 +45,19 @@ namespace limen {
 			limen::nav::World world; // the host root's nav keys, read once it has nodes
 			bool worldRead = false;
 			limen::nav::Path shown;
+			// links walkers found they could not get along (a rail the game's node graph links across), by their areas, until when
+			limen::stl::unordered_map<uint64_t, double> blocked;
 
 			static const limen::property::Table& properties();
 		);
 
 		// the scene has a mesh; the first one loaded wins
 		bool LIMEN_API available();
-		// false without a mesh or an area at either end; the way kept `radius` m off the ends of the edges it crosses (a body's: 0, the mesh's own)
-		bool LIMEN_API route( const pod::Vector3f& from, const pod::Vector3f& to, limen::nav::Path& path, float radius = 0.0f );
+		// false without a mesh or an area at either end; the way kept `radius` m off the ends of the edges it crosses (a body's: 0, the mesh's own).
+		// `body`: the walker's, at `from` (its feet), swept to see which area an end off the mesh reaches (a rail's bars stop it, not a ray)
+		bool LIMEN_API route( const pod::Vector3f& from, const pod::Vector3f& to, limen::nav::Path& path, float radius = 0.0f, const pod::PhysicsBody* body = nullptr );
+		// a link from one area to another a walker could not get along, not taken by a way for `seconds` (Source's MarkCurWaypointFailedLink: 4 s)
+		void LIMEN_API block( int32_t from, int32_t to, float seconds );
 		// room name of the area under a point, "" for none
 		limen::stl::string LIMEN_API placeAt( const pod::Vector3f& at );
 		// a house's bed or chair, and the yaw to face

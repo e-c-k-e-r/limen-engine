@@ -67,6 +67,42 @@ TEST(Nav_TheShorterOfTwoWaysIsTaken, {
 	EXPECT_GT( around.length, 40.0f );
 })
 
+// a link a walker found it could not get along is skipped: the way goes the long way round
+TEST(Nav_ALinkSkippedIsGoneRound, {
+	limen::nav::Mesh mesh;
+	mesh.add( rect( 1, 0, 0, 4, 4 ) ); mesh.add( rect( 2, 4, 0, 12, 4 ) ); mesh.add( rect( 3, 12, 0, 16, 4 ) );
+	mesh.add( rect( 4, 0, 4, 4, 24 ) ); mesh.add( rect( 5, 4, 20, 12, 24 ) ); mesh.add( rect( 6, 12, 4, 16, 24 ) );
+	mesh.link( 0, 1 ); mesh.link( 1, 2 ); mesh.link( 0, 3 ); mesh.link( 3, 4 ); mesh.link( 4, 5 ); mesh.link( 5, 2 );
+	mesh.finish();
+	limen::nav::Query query;
+	query.skips = []( uint32_t from, uint32_t to ) { return from == 0 && to == 1; };
+	auto path = limen::nav::find( mesh, { 2, 0, 2 }, { 14, 0, 2 }, query );
+	EXPECT_TRUE( path.complete );
+	EXPECT_GT( path.length, 40.0f );
+})
+
+// an end off the mesh is put on the nearest area it reaches, not a nearer one behind a rail; none reached, the nearest; between two of a node graph's
+// far apart, one it reaches further off
+TEST(Nav_AnEndOffTheMeshGoesOnTheNearestAreaItReaches, {
+	limen::nav::Mesh mesh;
+	mesh.add( rect( 1, 0, 0, 1, 1 ) ); mesh.add( rect( 2, 0, 3, 1, 4 ) ); mesh.add( rect( 3, 20, 0, 21, 1 ) );
+	mesh.link( 0, 1 ); mesh.link( 1, 2 );
+	mesh.finish();
+	// (a rail along z = 1.5 between the first two)
+	const auto rail = []( const pod::Vector3f& a, const pod::Vector3f& b ) { return ( a.z < 1.5f ) == ( b.z < 1.5f ); };
+	limen::nav::Query query;
+	query.reaches = rail;
+	auto path = limen::nav::find( mesh, { 0.5f, 0, 1.8f }, { 20.5f, 0, 0.5f }, query );
+	EXPECT_EQ( path.from, 1 );
+	EXPECT_EQ( limen::nav::find( mesh, { 0.5f, 0, 1.8f }, { 20.5f, 0, 0.5f } ).from, 0 ); // (unasked: the nearer)
+	query.reaches = []( const pod::Vector3f&, const pod::Vector3f& ) { return false; };
+	EXPECT_EQ( limen::nav::find( mesh, { 0.5f, 0, 1.8f }, { 20.5f, 0, 0.5f }, query ).from, 0 );
+	// (8.5 m from the nearest: none within its snap of 3 m, one it reaches within four times that)
+	query.reaches = []( const pod::Vector3f&, const pod::Vector3f& ) { return true; };
+	EXPECT_EQ( limen::nav::find( mesh, { 9.5f, 0, 0.5f }, { 20.5f, 0, 0.5f }, query ).from, 0 );
+	EXPECT_EQ( limen::nav::find( mesh, { 9.5f, 0, 0.5f }, { 20.5f, 0, 0.5f } ).from, -1 );
+})
+
 TEST(Nav_AGoalThatCannotBeGotToHasTheWayToTheNearestThatCan, {
 	limen::nav::Mesh mesh;
 	mesh.add( rect( 1, 0, 0, 4, 4 ) ); mesh.add( rect( 2, 4, 0, 8, 4 ) );

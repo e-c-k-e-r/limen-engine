@@ -57,7 +57,8 @@ namespace limen {
 			void finish();
 
 			int32_t locate( const pod::Vector3f& at, float above = 0.6f, float below = 3.0f ) const;
-			int32_t nearest( const pod::Vector3f& at, float distance, pod::Vector3f* where = NULL ) const;
+			// the nearest area within `distance` (its nearest point `where`); with `reaches`, the nearest whose point it says is reached (none: the nearest)
+			int32_t nearest( const pod::Vector3f& at, float distance, pod::Vector3f* where = NULL, const std::function<bool( const pod::Vector3f& )>& reaches = {} ) const;
 			// the index of the area that has this key, or -1
 			int32_t index( uint32_t key ) const;
 			// how many links there are
@@ -97,6 +98,11 @@ namespace limen {
 			size_t expand = 200000; // at most this many areas are looked at
 			float above = 0.6f, below = 3.0f; // for `locate` of the two ends
 			float snap = 3.0f;
+			// whether one place reaches another straight (the mesh's space): an end off the mesh is put on the nearest area it reaches, not one
+			// behind a rail (Source's NearestNodeToPoint, its visibility checked), else the nearest; none: the nearest
+			std::function<bool( const pod::Vector3f& from, const pod::Vector3f& to )> reaches;
+			// a link not taken now, by its areas (one a walker found it could not get along: Source's stale links); none: all are
+			std::function<bool( uint32_t from, uint32_t to )> skips;
 		};
 		Path LIMEN_API find( const Mesh& mesh, const pod::Vector3f& from, const pod::Vector3f& to, const Query& query = Query{} );
 		// the doors its walkers open (Movers with mover.npcs) within `range` m of `at` across (3 up or down) told to Open by `opener`, each no sooner

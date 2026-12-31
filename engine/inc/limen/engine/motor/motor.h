@@ -20,6 +20,7 @@ namespace limen {
 			float step = 0.45f; // how high a step it goes up or down (m)
 			float ground = 0.7f; // how far up a surface's normal is to stand on it
 			uint32_t mask = 0; // what it walks on and into
+			float fall = 0.0f; // how far it falls this tick (m; none: it does not land by its foot's square, the player's alone)
 		};
 		// up, from the ground: held back on its way by what it can't stand on (a riser, not a ramp nor a lip it rides), going further from as high
 		// as a step over it, onto ground no higher than the step: it is put up there. Down: stood last tick, not now, not rising faster than a walk
