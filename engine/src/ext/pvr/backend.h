@@ -23,8 +23,10 @@ namespace ext {
 			struct Slot { T value{}; uint32_t generation = 1; bool live = false; };
 			limen::stl::vector<Slot> slots = limen::stl::vector<Slot>( 1 ); // [0]: none
 			limen::stl::vector<uint32_t> unused;
+			uint32_t changed = 1; // one more each time one is added or let go (a pointer to one is of the pool as it was; and what holds one may count its own changes)
 
 			uint32_t add( const T& value ) {
+				++changed;
 				uint32_t slot;
 				if ( !unused.empty() ) { slot = unused.back(); unused.pop_back(); }
 				else { slot = (uint32_t) slots.size(); slots.emplace_back(); }
@@ -40,6 +42,7 @@ namespace ext {
 			}
 			bool remove( uint32_t id ) {
 				if ( !get( id ) ) return false;
+				++changed;
 				auto& s = slots[id & SLOT_MASK];
 				s.value = T{};
 				s.live = false;
@@ -50,7 +53,7 @@ namespace ext {
 			}
 			template<typename F> void each( F&& f ) { for ( uint32_t i = 1; i < slots.size(); ++i ) if ( slots[i].live ) f( ( slots[i].generation << SLOT_BITS ) | i, slots[i].value ); }
 			size_t size() const { size_t n = 0; for ( auto& s : slots ) n += s.live; return n; }
-			void clear() { slots.clear(); slots.resize( 1 ); unused.clear(); }
+			void clear() { slots.clear(); slots.resize( 1 ); unused.clear(); ++changed; }
 		};
 
 		struct Texture {
@@ -69,6 +72,9 @@ namespace ext {
 			int32_t sky = -1; // the map's sky among cubes, -1: the view's own
 			// the boxes its world is cut into (setSeen's, kept while its version is the same)
 			struct { uint64_t version = 0; limen::stl::vector<pod::Vector3f> lo, hi; } boxes;
+			// one more each time what its draws are recorded with changes (Drawable::Item): a material's textures, blend, detail or flags (not its colour, read
+			// as it is drawn), a texture's image place, its images; and each time its lights do (its draws' lights chosen again)
+			uint32_t recorded = 1, lit = 1;
 		};
 		// a mesh attribute of a draw, from its first vertex: where it is, how it is stored
 		struct Attribute {
@@ -97,14 +103,68 @@ namespace ext {
 			limen::stl::vector<Silhouette> silhouettes;
 			uint32_t version = 1; // one more each time it is updated
 		};
+		constexpr uint32_t LIGHTS = 4; // a draw's strongest, lit on its vertices: its caps' `lights`, the encoder's own whatever backend is current
 		struct Drawable {
 			limen::renderer::SceneId scene = 0;
 			limen::renderer::MeshId mesh = 0;
 			limen::renderer::DrawState state;
 			limen::stl::vector<pod::DrawCommand> commands; // the renderer's (updateDraws), read instead of the mesh's; none yet: not drawn
+			// each draw's instances as last recorded (the camera's view's; a portal's decides as it goes): what it is drawn with (its textures, its tint by its
+			// detail, which list), where its bounds' middle is and how far they reach, whether it casts a shadow, and its passes (each one's header, list, cull,
+			// which UVs it reads, whether its vertices fog it); recorded again only when what decided them changed (`Stamp`; its passes when `Passed` did). As
+			// the OpenGL backend's command buffers are recorded once and drawn every frame, but each draw its own: one that changed is recorded again alone.
+			// What each frame decides: where it is on the screen, its colour, its pose, its light, its shadow
+			struct Item {
+				// (both zeroed before they are filled: two of the same are the same byte for byte)
+				struct Stamp {
+					pod::Matrix4f model; pod::Instance::Bounds bounds;
+					uint32_t material, object, mesh, recorded, textures; int32_t lightmap, joint;
+					uint8_t shadows; // (which kinds there are: volumes 1, blobs 2, projected 4, maps 8)
+				} stamp;
+				struct Passed { float fogScale; bool colored, lit, offsetLit, fogged, shadowing, mapping; } passed;
+				bool valid = false, passesValid = false;
+				const Texture* albedo = NULL, * lightmap = NULL, * blendAlbedo = NULL, * iris = NULL; // (of the textures' pool as it was: Pool::changed is stamped)
+				pod::Vector3f tint = { 1, 1, 1 }, center = {};
+				float radius = 0, reach = 0; // (reach: the sphere round its bounds, however its axes are scaled)
+				bool bounded = false, caster = false, additive = false, unlit = false;
+				List list = List::OP;
+				struct Pass { Header header; List list = List::OP; Cull cull = Cull::NONE; bool st = false, fogged = false; } passes[4];
+				uint32_t count = 0;
+				bool vertexFog = false;
+				int32_t strongest = -1; uint32_t strongestLit = 0; // (the light its shadow volume is cast from, as the scene's lights were: Scene::lit)
+				// its shadow volume in the world, made for where it is, its shape and its light (the way a sun's is, where another's is): its corners where they
+				// are and the way each is pushed from its light, those a hair past them (`near`), the triangles it is sent as (three corners each: under n near,
+				// n on pushed), and the rest that close it with the caster (its faces that look at the light). Each frame pushes it as far as it may go (to
+				// the near plane)
+				struct Cast {
+					bool valid = false;
+					int32_t type = 0; pod::Vector3f position = {}, direction = {};
+					limen::stl::vector<pod::Vector3f> corners, away, near;
+					limen::stl::vector<uint8_t> sent, closing;
+				} cast;
+			};
+			limen::stl::vector<Item> items;
+			// each draw's instances' lights as last chosen (limen::mesh::Lighting: choose, ambient, simplify, shadow), chosen again only when what chose them
+			// changed: where it is and how big, the lights it takes (what choose reads of them, and their places in LIGHTS), the light all around it, how
+			// they are read. Choosing was half of a small draw's own cost on the Dreamcast (its lights into its object's space: a matrix inverse each
+			// frame). `generation` one more each time they light it otherwise than before
+			struct Chosen {
+				// (zeroed before it is filled: two of the same are the same byte for byte)
+				struct Key {
+					pod::Matrix4f model; pod::Vector3f center; float radius;
+					uint32_t count; uint32_t sources[LIGHTS];
+					struct Seen { pod::Vector3f position, color, direction; float range, intensity, cosOuter, cosInner, exponent, attenuation[3]; int32_t type; } seen[LIGHTS];
+					alignas( 4 ) uint8_t ambient[sizeof( pod::Instance::Object::ambient )]; pod::Vector3f sceneAmbient;
+					int32_t shadow; uint8_t mode; bool moving;
+				} key;
+				limen::mesh::Lighting lighting;
+				uint32_t generation = 0, lit = 0; // (lit: the scene's lights' count of changes as they were chosen)
+				bool valid = false;
+			};
+			limen::stl::vector<Chosen> chosen;
 			// each draw's instances' vertices' light as last lit (limen::mesh::displayedRGB, its top byte set once lit), kept while what lights them is the same:
-			// its draw of its mesh as it was, its lights as they are read in its object's space (so its transform's too)
-			struct Lit { limen::mesh::Lighting by; uint32_t version = 0, draw = ~0u, pose = 0; limen::stl::vector<uint32_t> light; };
+			// its draw of its mesh as it was, its lights as chosen (Chosen::generation: as they are read in its object's space, so its transform's too)
+			struct Lit { uint32_t generation = 0, version = 0, draw = ~0u, pose = 0; limen::stl::vector<uint32_t> light; };
 			limen::stl::vector<Lit> lit;
 			// each draw's instances' places (and normals) as last skinned, of one skinned less often than each frame (settings::skinFarEvery): the frame it was
 			// skinned, of its draw of its mesh as it was, and how many times (its light is kept while they are the same: Lit::pose)
@@ -115,7 +175,6 @@ namespace ext {
 			struct Placed { uint64_t version = 0; uint32_t key = 0; limen::stl::vector<uint32_t> boxes; };
 			limen::stl::vector<Placed> placed;
 		};
-		constexpr uint32_t LIGHTS = 4; // a draw's strongest, lit on its vertices: its caps' `lights`, the encoder's own whatever backend is current
 		// engine.ext.pvr, read before initialize
 		namespace settings {
 			extern bool strips; // a draw's triangles sent as strips (meshopt's), else as a list

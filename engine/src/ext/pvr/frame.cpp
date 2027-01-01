@@ -82,6 +82,58 @@ namespace {
 		if ( !( codes & NEAR_PLANE ) ) ::project( m, cx, cy, cw, screen );
 	}
 	FORCE_INLINE pod::Vector4f clipOf( const pod::Matrix4f& m, const pod::Vector3f& p ) { return limen::matrix::multiply( m, pod::Vector4f{ p.x, p.y, p.z, 1.0f } ); }
+	// whether two of one struct (each zeroed before it was filled) hold the same, word by word: memcmp on the SH4 went a byte at a time, 2% of a busy frame
+	template<typename T> FORCE_INLINE bool sameWords( const T& a, const T& b ) {
+		static_assert( sizeof( T ) % 4 == 0 && alignof( T ) >= 4, "compared a word at a time" );
+		const uint32_t* x = (const uint32_t*) (const void*) &a; const uint32_t* y = (const uint32_t*) (const void*) &b;
+		for ( size_t i = 0; i < sizeof( T ) / 4; ++i ) if ( x[i] != y[i] ) return false;
+		return true;
+	}
+	// what a clip matrix sees, as planes of the world's places (a point's distance, facing in): past the left, right, bottom and top edges and the near
+	// plane (as ::inside reads it); none far. A sphere wholly inside all of them has every point of it on the screen's side of each, one wholly outside
+	// one none
+	struct Frustum {
+		pod::Vector4f planes[5];
+		explicit Frustum( const pod::Matrix4f& m ) {
+			for ( int c = 0; c < 4; ++c ) {
+				const float x = m( 0, c ), y = m( 1, c ), z = m( 2, c ), w = m( 3, c );
+				planes[0][c] = w + x; planes[1][c] = w - x; planes[2][c] = w + y; planes[3][c] = w - y; planes[4][c] = ::inside( z, w );
+			}
+			for ( auto& p : planes ) {
+				const float l = std::sqrt( p.x * p.x + p.y * p.y + p.z * p.z );
+				if ( l > 0.0f ) p = p * ( 1.0f / l );
+			}
+		}
+		// 1: wholly inside, 0: wholly outside one, -1: across one
+		int8_t holds( const pod::Vector3f& c, float r ) const {
+			int8_t out = 1;
+			for ( const auto& p : planes ) {
+				const float d = p.x * c.x + p.y * c.y + p.z * c.z + p.w;
+				if ( d < -r ) return 0;
+				if ( d < r ) out = -1;
+			}
+			return out;
+		}
+	};
+	// points through one matrix, loaded into the SH4's XMTRX once (clipOf loads it for each, after aligning a copy of it): nothing between two of them may
+	// load another
+	struct Through {
+		const pod::Matrix4f& m;
+		explicit Through( const pod::Matrix4f& m ) : m( m ) {
+		#if LIMEN_USE_SH4ZAM
+			shz_xmtrx_load_unaligned_4x4( &m[0] );
+		#endif
+		}
+		FORCE_INLINE pod::Vector4f operator()( const pod::Vector3f& p ) const {
+		#if LIMEN_USE_SH4ZAM
+			shz_vec4_t in; in.x = p.x; in.y = p.y; in.z = p.z; in.w = 1.0f;
+			const shz_vec4_t c = shz_xmtrx_transform_vec4( in );
+			return { c.x, c.y, c.z, c.w };
+		#else
+			return ::clipOf( m, p );
+		#endif
+		}
+	};
 
 	// a mesh attribute of a draw (ext::pvr::Attribute), read as the floats it stands for as limen::mesh::read does: a quantized one's integers through its
 	// scale and offset, the engine's older 16-bit quantization (unsigned, not quantized) and halves as IEEE halves, bytes over 255
@@ -358,6 +410,7 @@ namespace {
 		else v.oargb |= limen::mesh::lit( 0x00FFFFFFu, rgb );
 	}
 	SENDING void light( Transformed& m, uint32_t index, const Shade& shade ) {
+		if ( shade.kept && ( shade.kept[index] & KEPT ) ) { m.words[0] &= ~UNLIT; ::shine( m, shade.kept[index], shade.lit ); return; } // (prepared so: not here)
 		++litVertices;
 		m.words[0] &= ~UNLIT;
 		pod::Vector3f p, n;
@@ -379,12 +432,11 @@ namespace {
 		if ( shade.kept ) shade.kept[index] = rgb | KEPT;
 		::shine( m, rgb, shade.lit );
 	}
+	// (what the strips' loop holds of it: a test and a call, its kept light given as its vertices were prepared; the light's own code apart, so the loop
+	// keeps its registers)
 	FORCE_INLINE void shaded( const Pass& pass, const Transformed* transformed, uint32_t index ) {
 		if ( !pass.shade || !( transformed[index].words[0] & UNLIT ) ) return;
-		Transformed& m = const_cast<Transformed&>( transformed[index] );
-		const Shade& shade = *pass.shade;
-		if ( shade.kept && ( shade.kept[index] & KEPT ) ) { m.words[0] &= ~UNLIT; ::shine( m, shade.kept[index], shade.lit ); }
-		else ::light( m, index, shade );
+		::light( const_cast<Transformed&>( transformed[index] ), index, *pass.shade );
 	}
 
 	// twice a triangle's area on the screen, in pixels (> 0: clockwise, y down), and what is under it is none: a triangle of no area draws a bright line
@@ -713,86 +765,117 @@ namespace {
 		return shape;
 	}
 
-	// a caster's shadow volume, in the opaque modifier list: the faces of its shape that do not look at its light, a hair past where they are and pushed
-	// `length` away from it, and between them a quad on each edge where one kind of face meets the other: what is behind the caster and not the caster (so it
-	// is darkened by another's, not its own). Pushed no further than the near plane; not sent when the eye is in it, which would turn it inside out (the PVR
-	// counts what is in front of a pixel; tested against the caster with its shadow, a convex whole), nor when it is off the screen
-	size_t volume( Frame& frame, const pod::Matrix4f& viewProjection, const pod::Matrix4f& model, const Shape& shape, const pod::Light& light, const pod::Vector3f& eye, float length, const Screen& screen ) {
+	// a caster's shadow volume in the world (Drawable::Item::Cast): the faces of its shape that do not look at its light, a hair past where they are and
+	// pushed away from it, and between them a quad on each edge where one kind of face meets the other: what is behind the caster and not the caster (so
+	// it is darkened by another's, not its own); and the caster's faces that look at the light, which close it with them (a convex whole). False: none (a
+	// corner on its light)
+	using Cast = Drawable::Item::Cast;
+	constexpr float PAST = 0.02f; // (metres: what is on the shape's faces is not in it)
+	bool cast( Cast& out, const pod::Matrix4f& model, const Shape& shape, const pod::Light& light ) {
+		out.valid = false;
 		const bool directional = std::abs( light.type ) == limen::LightBehavior::DIRECTIONAL;
 		const uint8_t n = shape.count;
-		pod::Vector3f at[2 * Shape::CORNERS]; // (its corners where they are, then pushed)
+		out.corners.resize( n ); out.away.resize( n ); out.near.resize( n );
 		pod::Vector3f middle = {};
+		const ::Through world( model );
 		for ( uint8_t i = 0; i < n; ++i ) {
-			const pod::Vector4f p = ::clipOf( model, shape.corners[i] );
-			at[i] = { p.x, p.y, p.z };
-			middle += at[i] * ( 1.0f / n );
+			const pod::Vector4f p = world( shape.corners[i] );
+			out.corners[i] = { p.x, p.y, p.z };
+			middle += out.corners[i] * ( 1.0f / n );
 		}
-		// pushed as far as `length`, but no further than the near plane (where it is linear along the push: each corner's room is one division)
-		pod::Vector3f away[Shape::CORNERS];
 		for ( uint8_t i = 0; i < n; ++i ) {
-			away[i] = directional ? light.direction : at[i] - light.position;
-			const float l = limen::vector::dot( away[i], away[i] );
-			if ( !( l > 0.0f ) ) return 0;
-			away[i] = away[i] * ( 1.0f / std::sqrt( l ) );
-			const pod::Vector4f c = ::clipOf( viewProjection, at[i] ), d = ::clipOf( viewProjection, at[i] + away[i] );
-			const float room = ::inside( c.z, c.w ), toward = ::inside( d.z, d.w ) - room;
+			pod::Vector3f away = directional ? light.direction : out.corners[i] - light.position;
+			const float l = limen::vector::dot( away, away );
+			if ( !( l > 0.0f ) ) return false;
+			out.away[i] = away * ( 1.0f / std::sqrt( l ) );
+			out.near[i] = out.corners[i] + out.away[i] * PAST;
+		}
+		bool lit[Shape::FACES];
+		for ( uint8_t f = 0; f < shape.faceCount; ++f ) {
+			pod::Vector3f centre = {};
+			for ( uint8_t k = 0; k < shape.sizes[f]; ++k ) centre += out.near[shape.faces[f][k]] * ( 1.0f / shape.sizes[f] );
+			const pod::Vector3f toward = directional ? light.direction * -1.0f : light.position - centre, outward = centre - middle;
+			// (one edge on, a wall under a sun overhead, counts as looking at it: it adds nothing, and its sweep would lie on the sides, which the PVR counts twice)
+			const float lengths = limen::vector::dot( outward, outward ) * limen::vector::dot( toward, toward );
+			const float facing = limen::vector::dot( outward, toward );
+			lit[f] = facing >= 0.0f || facing * facing < 1.0e-6f * lengths;
+		}
+		// (the faces of one kind, `o` along: 0 where they are, n pushed)
+		const auto faces = [&]( limen::stl::vector<uint8_t>& into, bool looking, uint8_t o ) {
+			for ( uint8_t f = 0; f < shape.faceCount; ++f ) {
+				if ( lit[f] != looking ) continue;
+				for ( uint8_t k = 1; k + 1 < shape.sizes[f] && into.size() < 96 * 3; ++k ) { into.push_back( shape.faces[f][0] + o ); into.push_back( shape.faces[f][k] + o ); into.push_back( shape.faces[f][k + 1] + o ); }
+			}
+		};
+		auto& sent = out.sent;
+		sent.clear();
+		faces( sent, false, n );
+		// each edge: a quad where one of its faces looks at the light and the other does not
+		for ( uint8_t e = 0; shape.edges && e < shape.edges->count; ++e ) {
+			const auto& edge = shape.edges->edges[e];
+			if ( lit[edge.f] == lit[edge.g] || sent.size() + 6 > 96 * 3 ) continue;
+			const uint8_t a = edge.a, b = edge.b;
+			sent.push_back( a ); sent.push_back( b ); sent.push_back( b + n ); sent.push_back( a ); sent.push_back( b + n ); sent.push_back( a + n );
+		}
+		out.closing.clear();
+		faces( out.closing, true, 0 );
+		faces( sent, false, 0 );
+		out.type = light.type; out.position = light.position; out.direction = light.direction;
+		out.valid = true;
+		return true;
+	}
+	// a caster's shadow volume, in the opaque modifier list: as it was made (`kept`, made again when its light changed), pushed `length` but no further
+	// than the near plane; not sent when the eye is in it, which would turn it inside out (the PVR counts what is in front of a pixel), nor when it is off
+	// the screen
+	size_t volume( Frame& frame, const pod::Matrix4f& viewProjection, const pod::Matrix4f& model, const pod::Vector3f& min, const pod::Vector3f& max, bool prism, const pod::Light& light, const pod::Vector3f& eye, float length, const Screen& screen, Cast* kept ) {
+		static Cast scratch; // (the renderer's thread's)
+		Cast* made = kept ? kept : &scratch;
+		// (a sun's by its way alone: where it is follows the eye, for its shadow maps' cascades; another's by where it is)
+		const bool directional = std::abs( light.type ) == limen::LightBehavior::DIRECTIONAL;
+		if ( !kept || !kept->valid || kept->type != light.type || ( directional ? kept->direction != light.direction : kept->position != light.position ) ) {
+			if ( !::cast( *made, model, ::shapeOf( min, max, prism ), light ) ) return 0;
+		}
+		// pushed as far as `length`, but no further than the near plane (where it is linear along the push: each corner's room is one division). How far inside
+		// the near plane a place is, as ::inside reads its clip place, is linear in it: a plane of the world's places, the clip matrix's z and w rows as
+		// ::inside takes them; along a direction, the plane's own
+		pod::Vector4f plane;
+		for ( int c = 0; c < 4; ++c ) plane[c] = ::inside( viewProjection( 2, c ), viewProjection( 3, c ) );
+		const pod::Vector3f inward = { plane.x, plane.y, plane.z };
+		const uint8_t n = (uint8_t) made->corners.size();
+		for ( uint8_t i = 0; i < n; ++i ) {
+			const float room = limen::vector::dot( inward, made->corners[i] ) + plane.w, toward = limen::vector::dot( inward, made->away[i] );
 			if ( room < 0.0f ) return 0;
 			if ( toward < 0.0f ) length = std::min( length, 0.95f * room / -toward );
 		}
 		if ( length < 0.05f ) return 0;
-		constexpr float PAST = 0.02f; // (metres: what is on the shape's faces is not in it)
-		for ( uint8_t i = 0; i < n; ++i ) { at[i + n] = at[i] + away[i] * length; at[i] = at[i] + away[i] * PAST; }
-		bool lit[Shape::FACES];
-		for ( uint8_t f = 0; f < shape.faceCount; ++f ) {
-			pod::Vector3f centre = {};
-			for ( uint8_t k = 0; k < shape.sizes[f]; ++k ) centre += at[shape.faces[f][k]] * ( 1.0f / shape.sizes[f] );
-			const pod::Vector3f toward = directional ? light.direction * -1.0f : light.position - centre, out = centre - middle;
-			// (one edge on, a wall under a sun overhead, counts as looking at it: it adds nothing, and its sweep would lie on the sides, which the PVR counts twice)
-			const float lengths = limen::vector::dot( out, out ) * limen::vector::dot( toward, toward );
-			const float facing = limen::vector::dot( out, toward );
-			lit[f] = facing >= 0.0f || facing * facing < 1.0e-6f * lengths;
+		pod::Vector3f at[2 * Shape::CORNERS]; // (near, then pushed)
+		pod::Vector3f lo = { 1e30f, 1e30f, 1e30f }, hi = { -1e30f, -1e30f, -1e30f };
+		for ( uint8_t i = 0; i < n; ++i ) {
+			at[i] = made->near[i]; at[i + n] = made->corners[i] + made->away[i] * length;
+			for ( const auto& p : { at[i], at[i + n] } ) { lo = { std::min( lo.x, p.x ), std::min( lo.y, p.y ), std::min( lo.z, p.z ) }; hi = { std::max( hi.x, p.x ), std::max( hi.y, p.y ), std::max( hi.z, p.z ) }; }
 		}
-		// (the faces of one kind, `o` along: 0 where they are, n pushed)
-		uint8_t triangles[96][3];
-		size_t count = 0;
-		const auto faces = [&]( bool looking, uint8_t o ) {
-			for ( uint8_t f = 0; f < shape.faceCount; ++f ) {
-				if ( lit[f] != looking ) continue;
-				for ( uint8_t k = 1; k + 1 < shape.sizes[f] && count < 96; ++k ) {
-					triangles[count][0] = shape.faces[f][0] + o; triangles[count][1] = shape.faces[f][k] + o; triangles[count][2] = shape.faces[f][k + 1] + o;
-					++count;
-				}
-			}
-		};
-		faces( false, n );
-		// each edge: a quad where one of its faces looks at the light and the other does not
-		for ( uint8_t e = 0; shape.edges && e < shape.edges->count; ++e ) {
-			const auto& edge = shape.edges->edges[e];
-			if ( lit[edge.f] == lit[edge.g] || count + 2 > 96 ) continue;
-			const uint8_t a = edge.a, b = edge.b;
-			triangles[count][0] = a; triangles[count][1] = b; triangles[count][2] = b + n; ++count;
-			triangles[count][0] = a; triangles[count][1] = b + n; triangles[count][2] = a + n; ++count;
+		// the eye inside it (the caster with it closing it): within its box, and on the same side as its middle of every face it has
+		if ( lo.x <= eye.x && eye.x <= hi.x && lo.y <= eye.y && eye.y <= hi.y && lo.z <= eye.z && eye.z <= hi.z ) {
+			pod::Vector3f centroid = {};
+			for ( uint8_t i = 0; i < 2 * n; ++i ) centroid += at[i] * ( 0.5f / n );
+			bool inside = true;
+			const auto outside = [&]( const uint8_t* t ) {
+				const pod::Vector3f& a = at[t[0]];
+				const pod::Vector3f normal = limen::vector::cross( at[t[1]] - a, at[t[2]] - a );
+				const float side = limen::vector::dot( normal, centroid - a );
+				return side != 0.0f && side * limen::vector::dot( normal, eye - a ) < 0.0f;
+			};
+			// (its far faces and sides: what it is sent as that reaches past the caster; its near faces that do not look at the light are not of the whole)
+			for ( size_t t = 0; t + 2 < made->sent.size() && inside; t += 3 ) if ( made->sent[t] >= n || made->sent[t + 1] >= n || made->sent[t + 2] >= n ) inside = !outside( &made->sent[t] );
+			for ( size_t t = 0; t + 2 < made->closing.size() && inside; t += 3 ) inside = !outside( &made->closing[t] );
+			if ( inside ) return 0;
 		}
-		// the eye inside (the caster with it, its faces that look at the light closing it): on the same side as its middle of every face it has
-		const size_t pushed = count; // (the far faces and the sides)
-		faces( true, 0 );
-		pod::Vector3f centroid = {};
-		for ( uint8_t i = 0; i < 2 * n; ++i ) centroid += at[i] * ( 0.5f / n );
-		bool inside = true;
-		for ( size_t t = 0; t < count && inside; ++t ) {
-			const pod::Vector3f& a = at[triangles[t][0]];
-			const pod::Vector3f normal = limen::vector::cross( at[triangles[t][1]] - a, at[triangles[t][2]] - a );
-			const float side = limen::vector::dot( normal, centroid - a );
-			if ( side != 0.0f && side * limen::vector::dot( normal, eye - a ) < 0.0f ) inside = false;
-		}
-		if ( inside ) return 0;
-		count = pushed;
-		faces( false, 0 );
 		// on the screen (not all past one edge)
 		float screenAt[2 * Shape::CORNERS][3];
 		uint8_t all = OUTSIDE;
+		const ::Through onScreen( viewProjection );
 		for ( uint8_t i = 0; i < 2 * n; ++i ) {
-			const pod::Vector4f c = ::clipOf( viewProjection, at[i] );
+			const pod::Vector4f c = onScreen( at[i] );
 			if ( !( c.w > 1.0e-6f ) ) return 0;
 			uint8_t codes = 0;
 			if ( c.x < -c.w ) codes |= LEFT;
@@ -806,14 +889,15 @@ namespace {
 		}
 		if ( all ) return 0;
 		// (the sides seen edge on are of no area on the screen, and cover nothing)
-		size_t kept = 0;
-		for ( size_t t = 0; t < count; ++t ) {
-			const float* a = screenAt[triangles[t][0]]; const float* b = screenAt[triangles[t][1]]; const float* c = screenAt[triangles[t][2]];
+		uint8_t triangles[96][3];
+		size_t count = 0;
+		for ( size_t t = 0; t + 2 < made->sent.size(); t += 3 ) {
+			const uint8_t* corner = &made->sent[t];
+			const float* a = screenAt[corner[0]]; const float* b = screenAt[corner[1]]; const float* c = screenAt[corner[2]];
 			if ( !( std::fabs( ( b[0] - a[0] ) * ( c[1] - a[1] ) - ( b[1] - a[1] ) * ( c[0] - a[0] ) ) >= DEGENERATE ) ) continue;
-			if ( kept != t ) for ( int k = 0; k < 3; ++k ) triangles[kept][k] = triangles[t][k];
-			++kept;
+			for ( int k = 0; k < 3; ++k ) triangles[count][k] = corner[k];
+			++count;
 		}
-		count = kept;
 		for ( size_t t = 0; t < count; ++t ) {
 			if ( t == 0 ) frame.add( List::OP_MODIFIER, compileVolume( List::OP_MODIFIER, Volume::OTHER ) );
 			if ( t + 1 == count ) frame.add( List::OP_MODIFIER, compileVolume( List::OP_MODIFIER, Volume::INCLUDE_LAST ) );
@@ -1122,6 +1206,8 @@ namespace {
 		const FogTable* fog = NULL; // (the frame's, when it is fogged by its vertices or faded)
 		bool vertexFog = false, fades = false;
 		float fogScale = 0;
+		const uint32_t* kept = NULL; // (its vertices' light as kept from before: given as they are prepared, those KEPT; `keptLit` its colour's, else its offset's)
+		bool keptLit = false;
 	};
 	// how a place or a UV is stored: the kinds read straight (floats; 16-bit integers, a quantized one's through its scale and offset), the rest as
 	// limen::mesh::read reads them (and none)
@@ -1209,6 +1295,11 @@ namespace {
 				if ( fades ) argb = ::faded( argb, fogged );
 				m.argb = argb;
 				m.oargb = vertexFog ? (uint32_t) fogged << 24 : 0;
+			}
+			// its light as kept, over its colour (or in its offset colour) as it is now
+			if ( const uint32_t* kept = source.kept ) {
+				const bool keptLit = source.keptLit;
+				for ( uint32_t v = first; v < last; ++v ) if ( kept[v] & KEPT ) { transformed[v].words[0] &= ~UNLIT; ::shine( transformed[v], kept[v], keptLit ); }
 			}
 		}
 	}
@@ -1689,6 +1780,10 @@ void ext::pvr::encode( State& s, const View& view, Frame& frame, const pod::Matr
 	if ( !secondary ) ++encoded;
 	static limen::mesh::Lighting lighting;
 	::litVertices = 0;
+	// the eye's view and projection, of the world and of the sky's room, once for all the draws (a view model's is its own)
+	const pod::Matrix4f worldViewProjection = limen::matrix::multiply( secondary ? *through : view.camera.eyes[0].projection, view.camera.eyes[0].view );
+	const pod::Matrix4f skyViewProjection = limen::matrix::multiply( view.camera.eyes[0].projection, view.camera.sky[0] );
+	const ::Frustum worldFrustum( worldViewProjection ), skyFrustum( skyViewProjection );
 
 	s.drawables.each( [&]( uint32_t drawable, Drawable& d ) {
 		if ( d.scene != view.scene || d.state.cull == limen::renderer::Cull::BOTH ) return;
@@ -1707,7 +1802,8 @@ void ext::pvr::encode( State& s, const View& view, Frame& frame, const pod::Matr
 			if ( lens(2,2) == 1.0f ) lens(2,3) = -2.0f * 0.01f; // (an infinite one's near, 1 cm)
 		}
 		if ( secondary && !d.state.sky ) lens = *through;
-		const pod::Matrix4f viewProjection = limen::matrix::multiply( lens, d.state.sky ? view.camera.sky[0] : eye.view );
+		const pod::Matrix4f viewProjection = d.state.view > 0.0f ? limen::matrix::multiply( lens, d.state.sky ? view.camera.sky[0] : eye.view ) : d.state.sky ? skyViewProjection : worldViewProjection;
+		const ::Frustum* frustum = d.state.view > 0.0f ? NULL : d.state.sky ? &skyFrustum : &worldFrustum; // (a view model's: its box alone)
 		const Cull cull = ::cullOf( d.state );
 		const bool fogged = ( underwater || distant ) && !d.state.sky, hued = underwater && !d.state.sky; // (by the table; in the water's hue)
 		// a map's sky geometry (seen by the sky's camera) behind the world and in front of the sky's cube: its 1/w scaled down as the cube's is, less
@@ -1824,38 +1920,73 @@ void ext::pvr::encode( State& s, const View& view, Frame& frame, const pod::Matr
 				const auto* material = element<pod::Material>( *scene, A::MATERIALS, instance->materialID );
 				if ( !object || !material ) continue;
 
-				// its colour: the object's times the material's, all of it when it is not white (GL's: then its vertex colours are not read); a detail that
-				// multiplies it (a monitor's scanlines, a wall's grime) as its texels' average, the PVR drawing one texture a pass
-				pod::Vector4f constant = object->color * material->colorBase;
-				if ( material->modeDetail == pod::Material::DetailMode::MULTIPLY || material->modeDetail == pod::Material::DetailMode::MOD2X ) if ( const auto* detail = ::heldOf( s, *scene, material->indexDetail ) ) {
-					const float twice = material->modeDetail == pod::Material::DetailMode::MOD2X ? 2.0f : 1.0f, f = material->factorDetail;
-					for ( int c = 0; c < 3; ++c ) constant[c] *= 1.0f + ( detail->average[c] * twice - 1.0f ) * f;
+				// what it was recorded with (Drawable::Item), recorded again when what decided it changed: the camera's view records, a portal's decides as it goes
+				Drawable::Item scratch;
+				Drawable::Item* item = &scratch;
+				bool again = true;
+				{
+					Drawable::Item::Stamp stamp;
+					std::memset( (void*) &stamp, 0, sizeof( stamp ) );
+					stamp.model = object->model; stamp.bounds = instance->bounds;
+					stamp.material = instance->materialID; stamp.object = instance->objectID; stamp.lightmap = instance->lightmapID; stamp.joint = instance->jointID;
+					stamp.mesh = held->version; stamp.recorded = scene->recorded; stamp.textures = s.textures.changed;
+					stamp.shadows = ( shadowing ? 1 : 0 ) | ( blobbing ? 2 : 0 ) | ( projecting ? 4 : 0 ) | ( mapping ? 8 : 0 );
+					if ( !secondary ) {
+						if ( d.items.size() <= place ) d.items.resize( place + 1 );
+						item = &d.items[place];
+						again = !item->valid || !::sameWords( stamp, item->stamp );
+					}
+					if ( again ) {
+						std::memcpy( (void*) &item->stamp, (const void*) &stamp, sizeof( stamp ) );
+						item->valid = true; item->passesValid = false; item->cast.valid = false;
+						// a detail that multiplies its colour (a monitor's scanlines, a wall's grime) as its texels' average, the PVR drawing one texture a pass
+						item->tint = { 1, 1, 1 };
+						if ( material->modeDetail == pod::Material::DetailMode::MULTIPLY || material->modeDetail == pod::Material::DetailMode::MOD2X ) if ( const auto* detail = ::heldOf( s, *scene, material->indexDetail ) ) {
+							const float twice = material->modeDetail == pod::Material::DetailMode::MOD2X ? 2.0f : 1.0f, f = material->factorDetail;
+							for ( int c = 0; c < 3; ++c ) item->tint[c] = 1.0f + ( detail->average[c] * twice - 1.0f ) * f;
+						}
+						// what it is drawn with: its texture by its UVs (modulated by a colour), its lightmap by its STs as a second pass multiplying what is there
+						// (GLdc's); an additive one is light added, unlit and with no lightmap (whose pass would darken what it is added to as well), its fog fading
+						// it out; an unlit one is its colour, with neither
+						item->additive = material->modeAlpha == pod::Material::AlphaMode::ADDITIVE;
+						item->unlit = item->additive || ( material->flags & pod::Material::Flags::UNLIT ) != 0;
+						item->albedo = ::textureOf( s, *scene, material->indexAlbedo );
+						item->lightmap = sts.data && !item->unlit ? ::textureOf( s, *scene, instance->lightmapID ) : NULL;
+						// toward its blend texture where its vertices are painted (their alpha: the shaders' blend, its mask not read here): a pass over the first,
+						// before its lightmap's
+						item->blendAlbedo = uvs.data && colors.data && !item->additive ? ::textureOf( s, *scene, material->indexBlendAlbedo ) : NULL;
+						// an iris over its eyeball at its st (DETAIL_AT_ST: Source's eyes), where it has no lightmap: a pass of its own over the first
+						item->iris = ( material->flags & pod::Material::Flags::DETAIL_AT_ST ) && material->modeDetail == pod::Material::DetailMode::OVER && sts.data && !item->lightmap ? ::textureOf( s, *scene, material->indexDetail ) : NULL;
+						// where it is: its bounds' centre in the world and its radius
+						const auto& bounds = instance->bounds;
+						item->bounded = bounds.min.x <= bounds.max.x;
+						const pod::Vector4f middle = ::clipOf( object->model, item->bounded ? bounds.center : pod::Vector3f{} );
+						item->center = { middle.x, middle.y, middle.z };
+						const float scale = std::sqrt( object->model[0] * object->model[0] + object->model[1] * object->model[1] + object->model[2] * object->model[2] );
+						item->radius = item->bounded ? std::sqrt( bounds.extent.x * bounds.extent.x + bounds.extent.y * bounds.extent.y + bounds.extent.z * bounds.extent.z ) * scale : 0.0f;
+						// (the sphere round its bounds, however its axes are scaled)
+						float most = scale;
+						for ( int axis = 1; axis < 3; ++axis ) most = std::max( most, std::sqrt( object->model[axis * 4] * object->model[axis * 4] + object->model[axis * 4 + 1] * object->model[axis * 4 + 1] + object->model[axis * 4 + 2] * object->model[axis * 4 + 2] ) );
+						item->reach = item->bounded ? std::sqrt( bounds.extent.x * bounds.extent.x + bounds.extent.y * bounds.extent.y + bounds.extent.z * bounds.extent.z ) * most : 0.0f;
+						// (a blended one casts none: Vulkan's shadows take only its solid texels, few; a masked one casts as a solid one)
+						item->caster = ( shadowing || blobbing || projecting || mapping ) && !item->lightmap && !d.state.sky && item->bounded && item->radius <= CASTER_RADIUS && !::translucent( *material );
+						item->list = ::translucent( *material ) ? List::TR : material->modeAlpha == pod::Material::AlphaMode::MASK ? List::PT : List::OP;
+					}
 				}
+
+				// its colour: the object's times the material's, all of it when it is not white (GL's: then its vertex colours are not read), as it is now
+				pod::Vector4f constant = object->color * material->colorBase;
+				for ( int c = 0; c < 3; ++c ) constant[c] *= item->tint[c];
 				if ( constant.w == 0.0f ) continue;
 				const bool uniform = constant != pod::Vector4f{ 1, 1, 1, 1 };
 				const uint32_t constantARGB = ::argbOf( hued ? constant * hue : constant );
-
-				// what it is drawn with: its texture by its UVs (modulated by a colour), its lightmap by its STs as a second pass multiplying what is there (GLdc's);
-				// an additive one is light added, unlit and with no lightmap (whose pass would darken what it is added to as well), its fog fading it out; an unlit
-				// one is its colour, with neither
-				const bool additive = material->modeAlpha == pod::Material::AlphaMode::ADDITIVE, fades = additive && fogged;
-				const bool unlit = additive || ( material->flags & pod::Material::Flags::UNLIT ) != 0;
-				const auto* albedo = ::textureOf( s, *scene, material->indexAlbedo );
-				const auto* lightmap = sts.data && !unlit ? ::textureOf( s, *scene, instance->lightmapID ) : NULL;
-				// toward its blend texture where its vertices are painted (their alpha: the shaders' blend, its mask not read here): a pass over the first, before its
-				// lightmap's
-				const auto* blendAlbedo = uvs.data && colors.data && !additive ? ::textureOf( s, *scene, material->indexBlendAlbedo ) : NULL;
-				// lit (Vulkan's Lambert): without a lightmap by the lights that reach it and the ambient, in its vertices' colours; with one by the lights that
-				// move alone, added to its lightmap in the offset colour of the pass that draws it
-				// where it is: its bounds' centre in the world and its radius
+				const bool additive = item->additive, fades = additive && fogged, unlit = item->unlit;
+				const auto* albedo = item->albedo, * blendAlbedo = item->blendAlbedo, * iris = item->iris;
+				const auto* lightmap = item->lightmap;
 				const auto& bounds = instance->bounds;
-				const bool bounded = bounds.min.x <= bounds.max.x;
-				const pod::Vector4f middle = ::clipOf( object->model, bounded ? bounds.center : pod::Vector3f{} );
-				const pod::Vector3f center = { middle.x, middle.y, middle.z };
-				const float scale = std::sqrt( object->model[0] * object->model[0] + object->model[1] * object->model[1] + object->model[2] * object->model[2] );
-				const float radius = bounded ? std::sqrt( bounds.extent.x * bounds.extent.x + bounds.extent.y * bounds.extent.y + bounds.extent.z * bounds.extent.z ) * scale : 0.0f;
-				// (a blended one casts none: Vulkan's shadows take only its solid texels, few; a masked one casts as a solid one)
-				const bool caster = ( shadowing || blobbing || projecting || mapping ) && !lightmap && !d.state.sky && bounded && radius <= CASTER_RADIUS && !::translucent( *material );
+				const bool bounded = item->bounded, caster = item->caster;
+				const pod::Vector3f center = item->center;
+				const float radius = item->radius;
 				// where it is drawn: its bounds, a skinned one's where its joints take it this frame (Skin::bounds, from its joints alone; none known: anywhere)
 				const bool posed = skinnable && instance->jointID >= 0;
 				pod::Vector3f lo = bounds.min, hi = bounds.max;
@@ -1865,12 +1996,19 @@ void ext::pvr::encode( State& s, const View& view, Frame& frame, const pod::Matr
 				// of its triangles is cut there
 				bool seen = true;
 				uint8_t past = NEAR_PLANE | OUTSIDE;
-				if ( boxed ) {
-					const pod::Matrix4f toClip = limen::matrix::multiply( viewProjection, object->model );
+				const pod::Matrix4f toClip = limen::matrix::multiply( viewProjection, object->model );
+				// (first its bounds' sphere, as it was recorded: wholly on the screen, or wholly past one edge, its corners are not needed)
+				const int8_t sphere = boxed && !posed && frustum ? frustum->holds( center, item->reach ) : -1;
+				if ( sphere >= 0 ) {
+					seen = sphere == 1;
+					past = seen ? 0 : OUTSIDE;
+					if ( seen && !d.state.sky && d.state.view <= 0.0f ) seen = ::seenBy( *scene, view, d, place, object->model, lo, hi );
+				} else if ( boxed ) {
 					uint8_t all = NEAR_PLANE | OUTSIDE;
 					past = 0;
+					const ::Through corner( toClip );
 					for ( int c = 0; c < 8; ++c ) {
-						const pod::Vector4f q = ::clipOf( toClip, { c & 1 ? hi.x : lo.x, c & 2 ? hi.y : lo.y, c & 4 ? hi.z : lo.z } );
+						const pod::Vector4f q = corner( { c & 1 ? hi.x : lo.x, c & 2 ? hi.y : lo.y, c & 4 ? hi.z : lo.z } );
 						uint8_t codes = ::inside( q.z, q.w ) < 0.0f ? NEAR_PLANE : 0;
 						if ( q.x < -q.w ) codes |= LEFT;
 						if ( q.x > q.w ) codes |= RIGHT;
@@ -1883,24 +2021,60 @@ void ext::pvr::encode( State& s, const View& view, Frame& frame, const pod::Matr
 					// nor is what the world's own visibility says its eye cannot see (a view model, the sky's room: not of the world)
 					if ( seen && !d.state.sky && d.state.view <= 0.0f ) seen = ::seenBy( *scene, view, d, place, object->model, lo, hi );
 				}
+				// lit (Vulkan's Lambert): without a lightmap by the lights that reach it and the ambient, in its vertices' colours; with one by the lights that
+				// move alone, added to its lightmap in the offset colour of the pass that draws it
 				bool lit = false, offsetLit = false;
+				const limen::mesh::Lighting* lighted = &lighting; // (what lights it: read only when it is lit)
+				uint32_t generation = 0;
 				if ( seen && lightable && normals.data && !unlit ) {
-					lighting.choose( lights, lightCount, object->model, center, radius, lightmap != NULL, ext::pvr::LIGHTS );
-					// the light all around it (a lightmap has its own): its place's, else the scene's
-					if ( !lightmap ) {
-						pod::Vector3f world[6];
-						if ( limen::graph::ambientOf( *object, world ) ) lighting.ambient( world, object->model );
-						else lighting.ambient( view.settings.ambient );
+					// its lights as it chose them before, unless what chose them changed: as it was recorded, the scene's lights as they were, its ambient as
+					// it was, they are, and are read as they were; else as the same lights, read the same, as it chose
+					if ( d.chosen.size() <= place ) d.chosen.resize( place + 1 );
+					auto& chosen = d.chosen[place];
+					const int32_t shadowLight = shadowRead ? reading.light : -2;
+					const bool kept = !again && chosen.valid && chosen.lit == scene->lit && chosen.key.mode == (uint8_t) lightingMode && chosen.key.shadow == shadowLight
+						&& ( lightmap || ( ::sameWords( *(const decltype( object->ambient )*) (const void*) chosen.key.ambient, object->ambient ) && chosen.key.sceneAmbient == view.settings.ambient ) );
+					if ( !kept ) {
+						Drawable::Chosen::Key key;
+						std::memset( (void*) &key, 0, sizeof( key ) );
+						key.model = object->model; key.center = center; key.radius = radius;
+						key.mode = (uint8_t) lightingMode; key.moving = lightmap != NULL; key.shadow = shadowLight;
+						size_t picked[limen::mesh::Lighting::MOST];
+						key.count = (uint32_t) limen::mesh::Lighting::select( lights, lightCount, center, radius, key.moving, ext::pvr::LIGHTS, picked );
+						for ( uint32_t k = 0; k < key.count; ++k ) {
+							const auto& l = lights[picked[k]];
+							auto& taken = key.seen[k];
+							key.sources[k] = (uint32_t) picked[k];
+							taken.position = l.position; taken.color = l.color; taken.direction = l.direction; taken.range = l.range; taken.intensity = l.intensity;
+							taken.cosOuter = l.cosOuter; taken.cosInner = l.cosInner; taken.exponent = l.exponent; taken.type = l.type;
+							for ( int a = 0; a < 3; ++a ) taken.attenuation[a] = l.attenuation[a];
+						}
+						if ( !lightmap ) { std::memcpy( key.ambient, (const void*) object->ambient, sizeof( key.ambient ) ); key.sceneAmbient = view.settings.ambient; }
+						if ( !chosen.valid || !::sameWords( key, chosen.key ) ) {
+							lighting.choose( lights, picked, key.count, object->model, center, radius );
+							// the light all around it (a lightmap has its own): its place's, else the scene's
+							if ( !lightmap ) {
+								pod::Vector3f world[6];
+								if ( limen::graph::ambientOf( *object, world ) ) lighting.ambient( world, object->model );
+								else lighting.ambient( view.settings.ambient );
+							}
+							using L = ext::pvr::settings::Lighting;
+							const auto mode = lightingMode;
+							lighting.simplify( mode == L::AMBIENT ? limen::mesh::Lighting::Mode::AMBIENT : mode == L::DIRECTIONAL ? limen::mesh::Lighting::Mode::DIRECTIONAL : limen::mesh::Lighting::Mode::VERTEX );
+							if ( shadowRead ) lighting.shadow( reading.light );
+							if ( !chosen.valid || !lighting.same( chosen.lighting ) ) { chosen.lighting = lighting; ++chosen.generation; }
+							std::memcpy( (void*) &chosen.key, (const void*) &key, sizeof( key ) );
+							chosen.valid = true;
+						}
+						chosen.lit = scene->lit;
 					}
-					using L = ext::pvr::settings::Lighting;
-					const auto mode = lightingMode;
-					lighting.simplify( mode == L::AMBIENT ? limen::mesh::Lighting::Mode::AMBIENT : mode == L::DIRECTIONAL ? limen::mesh::Lighting::Mode::DIRECTIONAL : limen::mesh::Lighting::Mode::VERTEX );
-					if ( shadowRead ) lighting.shadow( reading.light );
+					lighted = &chosen.lighting;
+					generation = chosen.generation;
 					lit = lightmap == NULL;
-					offsetLit = lightmap != NULL && !lighting.empty();
+					offsetLit = lightmap != NULL && !chosen.lighting.empty();
 				}
 				const bool colored = uniform || colors.data || hued || lit || fades;
-				const List list = ::translucent( *material ) ? List::TR : material->modeAlpha == pod::Material::AlphaMode::MASK ? List::PT : List::OP;
+				const List list = item->list;
 				if ( list == List::PT ) {
 					// one reference for the frame (a register): the first cut material's, drawn at an alpha at least its cutoff (as the shaders' test, a byte at
 					// least the reference); one of another cutoff is drawn by the first's, with a warning once
@@ -1911,65 +2085,83 @@ void ext::pvr::encode( State& s, const View& view, Frame& frame, const pod::Matr
 						if ( warned.emplace( ( (uint32_t) frame.punchThrough << 8 ) | reference ).second ) LIMEN_MSG_WARNING( "pvr: cut materials of cutoffs {:.3f} and {:.3f} in one frame: the PVR tests a frame's against one, the first's", frame.punchThrough / 255.0f, reference / 255.0f );
 					}
 				}
-				// an iris over its eyeball at its st (DETAIL_AT_ST: Source's eyes), where it has no lightmap: a pass of its own over the first
-				const auto* iris = ( material->flags & pod::Material::Flags::DETAIL_AT_ST ) && material->modeDetail == pod::Material::DetailMode::OVER && sts.data && !lightmap ? ::textureOf( s, *scene, material->indexDetail ) : NULL;
-				Pass passes[4];
-				uint32_t count = 0;
+				// its passes as recorded, unless what they were recorded from changed
 				{
-					HeaderDesc desc;
-					desc.list = list;
-					desc.cull = cull;
-					desc.alpha = list != List::OP;
-					desc.fog = fogged && !additive ? Fog::TABLE : Fog::NONE;
-					desc.modifier = shadowing && !d.state.sky && list != List::TR && !( mapping && lit ); // (in a shadow volume: darker; a caster too, in another's)
-					if ( list != List::OP ) { desc.source = Blend::SOURCE_ALPHA; desc.destination = additive ? Blend::ONE : Blend::INVERSE_SOURCE_ALPHA; }
-					if ( list == List::TR ) desc.depthWrite = false; // (what is seen through it is drawn after it, in the PVR's order; a punch-through is solid where drawn, and writes)
-					bool st = false;
-					if ( albedo && uvs.data ) ::sample( desc, *albedo, colored ? Shading::MODULATE_ALPHA : Shading::REPLACE );
-					else if ( lightmap ) { ::sample( desc, *lightmap, Shading::MODULATE_ALPHA ); st = true; lightmap = NULL; desc.offset = offsetLit; }
-					passes[count++] = { compile( desc ), list, cull, st };
+					Drawable::Item::Passed passed;
+					std::memset( (void*) &passed, 0, sizeof( passed ) );
+					passed.fogScale = fogScale; passed.colored = colored; passed.lit = lit; passed.offsetLit = offsetLit; passed.fogged = fogged;
+					passed.shadowing = shadowing; passed.mapping = mapping;
+					if ( again || !item->passesValid || !::sameWords( passed, item->passed ) ) {
+						std::memcpy( (void*) &item->passed, (const void*) &passed, sizeof( passed ) );
+						item->passesValid = true;
+						auto* recorded = item->passes;
+						uint32_t count = 0;
+						const auto* lightmapped = lightmap; // (taken by the first pass where it has no albedo: no pass of its own)
+						{
+							HeaderDesc desc;
+							desc.list = list;
+							desc.cull = cull;
+							desc.alpha = list != List::OP;
+							desc.fog = fogged && !additive ? Fog::TABLE : Fog::NONE;
+							desc.modifier = shadowing && !d.state.sky && list != List::TR && !( mapping && lit ); // (in a shadow volume: darker; a caster too, in another's)
+							if ( list != List::OP ) { desc.source = Blend::SOURCE_ALPHA; desc.destination = additive ? Blend::ONE : Blend::INVERSE_SOURCE_ALPHA; }
+							if ( list == List::TR ) desc.depthWrite = false; // (what is seen through it is drawn after it, in the PVR's order; a punch-through is solid where drawn, and writes)
+							bool st = false;
+							if ( albedo && uvs.data ) ::sample( desc, *albedo, colored ? Shading::MODULATE_ALPHA : Shading::REPLACE );
+							else if ( lightmapped ) { ::sample( desc, *lightmapped, Shading::MODULATE_ALPHA ); st = true; lightmapped = NULL; desc.offset = offsetLit; }
+							recorded[count++] = { compile( desc ), list, cull, st, false };
+						}
+						if ( blendAlbedo && albedo ) {
+							HeaderDesc desc;
+							desc.list = List::TR;
+							desc.cull = cull;
+							desc.depth = Depth::GEQUAL; // (at its first pass's depth, as a lightmap's)
+							desc.depthWrite = false;
+							desc.alpha = true;
+							desc.source = Blend::SOURCE_ALPHA; desc.destination = Blend::INVERSE_SOURCE_ALPHA;
+							desc.fog = fogged ? Fog::TABLE : Fog::NONE;
+							::sample( desc, *blendAlbedo, Shading::MODULATE_ALPHA );
+							desc.texture.ignoreAlpha = true; // (as far as its vertices say, not its texels)
+							recorded[count++] = { compile( desc ), List::TR, cull, false, false };
+						}
+						if ( iris ) {
+							HeaderDesc desc;
+							desc.list = List::TR;
+							desc.cull = cull;
+							desc.depth = Depth::GEQUAL; // (at its first pass's depth)
+							desc.depthWrite = false;
+							desc.alpha = true;
+							desc.source = Blend::SOURCE_ALPHA; desc.destination = Blend::INVERSE_SOURCE_ALPHA; // (by the iris's alpha)
+							desc.fog = fogged ? Fog::TABLE : Fog::NONE;
+							::sample( desc, *iris, Shading::MODULATE ); // (lit as its eyeball, its alpha the iris's)
+							desc.texture.clampU = desc.texture.clampV = true; // (none past its edges: no iris on the eyeball's sides)
+							recorded[count++] = { compile( desc ), List::TR, cull, true, false };
+						}
+						if ( lightmapped && albedo && uvs.data ) {
+							HeaderDesc desc;
+							desc.list = List::TR;
+							desc.cull = cull;
+							desc.depth = Depth::GEQUAL; // (the translucent list's, whatever is asked: its own first pass is at its depth, and is not missed)
+							desc.depthWrite = false;
+							desc.source = Blend::ZERO; desc.destination = Blend::OTHER_COLOR; // what is there, times the lightmap
+							::sample( desc, *lightmapped, Shading::REPLACE );
+							// (fogged by its vertices: the table's colour is the first pass's)
+							if ( fogged ) { desc.fog = Fog::VERTEX; desc.offset = true; }
+							if ( offsetLit ) desc.offset = true;
+							recorded[count++] = { compile( desc ), List::TR, cull, true, fogged };
+						}
+						item->count = count;
+						item->vertexFog = false; // (a pass after the first fogged by its vertices: a lightmap's)
+						for ( uint32_t p = 1; p < count; ++p ) item->vertexFog |= recorded[p].fogged;
+					}
 				}
-				if ( blendAlbedo && albedo ) {
-					HeaderDesc desc;
-					desc.list = List::TR;
-					desc.cull = cull;
-					desc.depth = Depth::GEQUAL; // (at its first pass's depth, as a lightmap's)
-					desc.depthWrite = false;
-					desc.alpha = true;
-					desc.source = Blend::SOURCE_ALPHA; desc.destination = Blend::INVERSE_SOURCE_ALPHA;
-					desc.fog = fogged ? Fog::TABLE : Fog::NONE;
-					::sample( desc, *blendAlbedo, Shading::MODULATE_ALPHA );
-					desc.texture.ignoreAlpha = true; // (as far as its vertices say, not its texels)
-					passes[count++] = { compile( desc ), List::TR, cull, false };
+				Pass passes[4];
+				const uint32_t count = item->count;
+				for ( uint32_t p = 0; p < count; ++p ) {
+					const auto& recorded = item->passes[p];
+					passes[p] = { recorded.header, recorded.list, recorded.cull, recorded.st, recorded.fogged ? &frame.fog : NULL, recorded.fogged ? fogScale : 0.0f };
 				}
-				if ( iris ) {
-					HeaderDesc desc;
-					desc.list = List::TR;
-					desc.cull = cull;
-					desc.depth = Depth::GEQUAL; // (at its first pass's depth)
-					desc.depthWrite = false;
-					desc.alpha = true;
-					desc.source = Blend::SOURCE_ALPHA; desc.destination = Blend::INVERSE_SOURCE_ALPHA; // (by the iris's alpha)
-					desc.fog = fogged ? Fog::TABLE : Fog::NONE;
-					::sample( desc, *iris, Shading::MODULATE ); // (lit as its eyeball, its alpha the iris's)
-					desc.texture.clampU = desc.texture.clampV = true; // (none past its edges: no iris on the eyeball's sides)
-					passes[count++] = { compile( desc ), List::TR, cull, true };
-				}
-				if ( lightmap && albedo && uvs.data ) {
-					HeaderDesc desc;
-					desc.list = List::TR;
-					desc.cull = cull;
-					desc.depth = Depth::GEQUAL; // (the translucent list's, whatever is asked: its own first pass is at its depth, and is not missed)
-					desc.depthWrite = false;
-					desc.source = Blend::ZERO; desc.destination = Blend::OTHER_COLOR; // what is there, times the lightmap
-					::sample( desc, *lightmap, Shading::REPLACE );
-					// (fogged by its vertices: the table's colour is the first pass's)
-					if ( fogged ) { desc.fog = Fog::VERTEX; desc.offset = true; }
-					if ( offsetLit ) desc.offset = true;
-					passes[count++] = { compile( desc ), List::TR, cull, true, fogged ? &frame.fog : NULL, fogScale };
-				}
-				bool vertexFog = false; // (a pass after the first fogged by its vertices: a lightmap's)
-				for ( uint32_t p = 1; p < count; ++p ) vertexFog |= passes[p].fog != NULL;
+				const bool vertexFog = item->vertexFog;
 
 				// skinned on the CPU: its positions (and normals, lit), the sum of its weighted joints, read instead of the mesh's; only when a pass draws it:
 				// seen, or a caster whose box is on a map's square (a shadow volume is its bounds')
@@ -2032,9 +2224,9 @@ void ext::pvr::encode( State& s, const View& view, Frame& frame, const pod::Matr
 					if ( turning ) turned = Attribute{ (const uint8_t*) ( intoNormals + mv.vertex.first ), sizeof( pod::Vector3f ), Type::FLOAT, 3 };
 				}
 				Shade shade;
-				shade.from = from; shade.turned = turned; shade.lighting = &lighting; shade.lit = lit;
+				shade.from = from; shade.turned = turned; shade.lighting = lighted; shade.lit = lit;
 				shade.floats = from.type == Type::FLOAT && turned.type == Type::FLOAT && from.components >= 3 && turned.components >= 3;
-				if ( shadowRead && lighting.shadowed >= 0 ) { shade.map = &reading; shade.model = &object->model; }
+				if ( shadowRead && lighted->shadowed >= 0 ) { shade.map = &reading; shade.model = &object->model; }
 				for ( uint32_t p = 0; p < count; ++p ) passes[p].shade = lit || offsetLit ? &shade : NULL;
 				// its light kept from the frames before while what lights it is the same (its places its mesh's or a kept skinning's; not read against a
 				// shadow map, which changes as what casts moves): lit again when its lights, its transform or how they are read change (a windowed one's,
@@ -2042,8 +2234,8 @@ void ext::pvr::encode( State& s, const View& view, Frame& frame, const pod::Matr
 				if ( seen && ( lit || offsetLit ) && pose != ~0u && !shade.map ) {
 					if ( d.lit.size() <= place ) d.lit.resize( place + 1 );
 					auto& kept = d.lit[place];
-					if ( kept.version != held->version || kept.draw != i || kept.pose != pose || kept.light.size() != reached || ( !windowed && !kept.by.same( lighting ) ) ) {
-						kept.by = lighting; kept.version = held->version; kept.draw = (uint32_t) i; kept.pose = pose;
+					if ( kept.version != held->version || kept.draw != i || kept.pose != pose || kept.light.size() != reached || ( !windowed && kept.generation != generation ) ) {
+						kept.generation = generation; kept.version = held->version; kept.draw = (uint32_t) i; kept.pose = pose;
 						kept.light.assign( reached, 0 );
 					}
 					shade.kept = kept.light.data();
@@ -2052,7 +2244,7 @@ void ext::pvr::encode( State& s, const View& view, Frame& frame, const pod::Matr
 				// its vertices, transformed once for all its passes (quantized positions' integers taken as they are, the clip matrix dequantizing them)
 				const bool integers = from.quantized;
 				const Attribute places = integers ? ::integersOf( from ) : from;
-				const pod::Matrix4f clip = integers ? limen::matrix::multiply( limen::matrix::multiply( viewProjection, object->model ), ::dequantizing( from ) ) : limen::matrix::multiply( viewProjection, object->model );
+				const pod::Matrix4f clip = integers ? limen::matrix::multiply( toClip, ::dequantizing( from ) ) : toClip;
 				::reserve( reached );
 				if ( seen ) {
 					Source source;
@@ -2060,6 +2252,7 @@ void ext::pvr::encode( State& s, const View& view, Frame& frame, const pod::Matr
 					source.constant = constantARGB; source.hue = hue;
 					source.own = !uniform && colors.data; source.hued = hued; source.paint = blendAlbedo && uniform;
 					source.unlit = lit || offsetLit;
+				source.kept = shade.kept; source.keptLit = shade.lit;
 					source.clipped = ( past & NEAR_PLANE ) || blobbing || projecting;
 					source.fog = vertexFog || fades ? &frame.fog : NULL; source.vertexFog = vertexFog; source.fades = fades; source.fogScale = fogScale;
 					LIMEN_PROFILE_ZONE( "pvr: transform" );
@@ -2186,8 +2379,10 @@ void ext::pvr::encode( State& s, const View& view, Frame& frame, const pod::Matr
 				// its shadow
 				if ( caster && shadowing ) {
 					LIMEN_PROFILE_ZONE( "pvr: shadow volume" );
-					const int strongest = limen::mesh::Lighting::strongest( lights, lightCount, center, radius, true );
-					if ( strongest >= 0 ) s.counts.vertices += ::volume( frame, viewProjection, object->model, ::shapeOf( bounds.min, bounds.max, instance->jointID >= 0 ), lights[strongest], view.camera.position, VOLUME_LENGTH, placed );
+					// (the light it is cast from, as it was recorded while the scene's lights are as they were)
+					if ( again || item->strongestLit != scene->lit ) { item->strongest = limen::mesh::Lighting::strongest( lights, lightCount, center, radius, true ); item->strongestLit = scene->lit; }
+					const int strongest = item->strongest;
+					if ( strongest >= 0 ) s.counts.vertices += ::volume( frame, viewProjection, object->model, bounds.min, bounds.max, instance->jointID >= 0, lights[strongest], view.camera.position, VOLUME_LENGTH, placed, secondary ? NULL : &item->cast );
 				}
 				++s.counts.items;
 			}
@@ -2327,7 +2522,7 @@ void ext::pvr::encodePortals( State& s, const View& view, Frame& frame ) {
 }
 
 size_t ext::pvr::volumeForTests( Frame& frame, const pod::Matrix4f& viewProjection, const pod::Vector3f& min, const pod::Vector3f& max, const pod::Light& light, const pod::Vector3f& eye ) {
-	return ::volume( frame, viewProjection, limen::matrix::identity(), ::shapeOf( min, max, false ), light, eye, 20.0f, Screen{ frame.width * 0.5f, frame.height * 0.5f } );
+	return ::volume( frame, viewProjection, limen::matrix::identity(), min, max, false, light, eye, 20.0f, Screen{ frame.width * 0.5f, frame.height * 0.5f }, NULL );
 }
 bool ext::pvr::visibilityForTests( const pod::Light* lights, size_t count, const pod::Vector3f& eye, const pod::Vector3f* casters, size_t corners, const pod::Vector3f* at, float* seen, size_t places ) {
 	DepthMap map;

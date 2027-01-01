@@ -755,7 +755,9 @@ namespace {
 	// its lights a sun straight down, or as `lightsAt` makes them before each frame (its second entry empty: none past it)
 	struct Box { pod::Vector3f lo, hi; pod::Vector4f color = { 1, 1, 1, 1 }; bool blended = false, additive = false; };
 	using LightsAt = std::function<void( int frame, pod::Light lights[2] )>;
-	limen::raster::Buffer<uint32_t> drawnScene( const char* shadows, const limen::stl::vector<Box>& boxes, const pod::Vector3f& eye, const pod::Vector3f& at, int frames = 1, const limen::renderer::ViewSettings* settings = NULL, const LightsAt& lightsAt = {}, const limen::renderer::ViewSeen* seen = NULL ) {
+	// (what changes the boxes' materials and objects before each frame: they are sent again after it)
+	using ChangesAt = std::function<void( int frame, limen::stl::vector<pod::Material>&, limen::stl::vector<pod::Instance::Object>& )>;
+	limen::raster::Buffer<uint32_t> drawnScene( const char* shadows, const limen::stl::vector<Box>& boxes, const pod::Vector3f& eye, const pod::Vector3f& at, int frames = 1, const limen::renderer::ViewSettings* settings = NULL, const LightsAt& lightsAt = {}, const limen::renderer::ViewSeen* seen = NULL, const ChangesAt& changesAt = {} ) {
 		ext::pvr::vram::initialize();
 		auto& s = ext::pvr::state();
 		const auto scene = ext::pvr::createScene();
@@ -806,6 +808,11 @@ namespace {
 				for ( auto& l : lights ) l = {};
 				lightsAt( f, lights );
 				ext::pvr::uploadArray( scene, limen::renderer::SceneArray::LIGHTS, lights, sizeof( lights ), {} );
+			}
+			if ( changesAt ) {
+				changesAt( f, materials, objects );
+				ext::pvr::uploadArray( scene, limen::renderer::SceneArray::OBJECTS, objects.data(), n * sizeof( pod::Instance::Object ), {} );
+				ext::pvr::uploadArray( scene, limen::renderer::SceneArray::MATERIALS, materials.data(), n * sizeof( pod::Material ), {} );
 			}
 			ext::pvr::begin( s, frame );
 			frame.width = frame.height = 96;
@@ -982,6 +989,30 @@ TEST(PVRBackend_KeptLightIsLitAgainWhenItsLightsChange, {
 	EXPECT_TRUE( same( drawnScene( "off", boxes, eye, at, 3, NULL, lamps( { white, white, none } ) ), once( none ) ) );
 })
 
+// a draw is recorded once and drawn from what it recorded each frame (Drawable::Item), but recorded again when what decided it changes: a frame after one
+// that changed is drawn as that frame drawn alone would be (blended, moved, coloured); and its colour, read as it is drawn, changes without it
+TEST(PVRBackend_ARecordedDrawIsRecordedAgainWhenWhatDecidedItChanges, {
+	const limen::stl::vector<Box> boxes = { { { -6, 0, -6 }, { 6, 0, 6 } }, { { -0.5f, 1, -0.5f }, { 0.5f, 1.5f, 0.5f }, { 1, 1, 1, 1 } } };
+	const pod::Vector3f eye = { 0, 3, -3 }, at = { 0, 0.5f, 0 };
+	const auto same = []( const limen::raster::Buffer<uint32_t>& a, const limen::raster::Buffer<uint32_t>& b ) { return a.data == b.data; };
+	using Change = std::function<void( pod::Material&, pod::Instance::Object& )>;
+	// the change made before frame `from` on (none before it): drawn three frames
+	const auto changed = [&]( int from, const Change& change ) {
+		return drawnScene( "volumes", boxes, eye, at, 3, NULL, {}, NULL, [=]( int frame, limen::stl::vector<pod::Material>& materials, limen::stl::vector<pod::Instance::Object>& objects ) {
+			if ( frame >= from ) change( materials[1], objects[1] );
+		} );
+	};
+	const Change blend = []( pod::Material& m, pod::Instance::Object& ) { m.colorBase = { 1, 0, 0, 0.5f }; m.modeAlpha = pod::Material::AlphaMode::BLEND; };
+	const Change move = []( pod::Material&, pod::Instance::Object& o ) { o.model = limen::matrix::translate( limen::matrix::identity(), pod::Vector3f{ 1.0f, 0.25f, 0.5f } ); };
+	const Change red = []( pod::Material& m, pod::Instance::Object& ) { m.colorBase = { 1, 0, 0, 1 }; };
+	const Change hidden = []( pod::Material&, pod::Instance::Object& o ) { o.color = { 1, 1, 1, 0 }; };
+	for ( const auto* change : { &blend, &move, &red, &hidden } ) {
+		const auto from0 = changed( 0, *change ), from2 = changed( 2, *change ), never = changed( 99, *change );
+		EXPECT_TRUE( same( from2, from0 ) );
+		EXPECT_FALSE( same( from2, never ) );
+	}
+})
+
 // shadow volumes: a caster is darkened in another's (a box under a higher one), not in its own
 TEST(PVRBackend_ACasterIsInAnothersShadowVolumeNotItsOwn, {
 	const Box floor = { { -6, 0, -6 }, { 6, 0, 6 } }, caster = { { -1, 0, -1 }, { 1, 0.5f, 1 }, { 1, 0, 0, 1 } }, above = { { -1.5f, 3, -1.5f }, { 1.5f, 3.5f, 1.5f }, { 0, 0, 1, 1 } };
@@ -1029,6 +1060,12 @@ TEST(PVRBackend_AShadowVolumeDarkensWhatIsBehindTheCaster, {
 	sun.type = limen::LightBehavior::DIRECTIONAL; sun.direction = { 0, 0, 1 }; sun.color = { 1, 1, 1 }; sun.intensity = 1;
 	const pod::Matrix4f viewProjection = limen::matrix::perspective( 1.5707963f, 1.0f, 0.1f, 0.0f );
 	EXPECT_GT( ext::pvr::volumeForTests( frame, viewProjection, { -3, -3, 2 }, { 3, 3, 3 }, sun, { 0, 0, 0 } ), (size_t) 0 );
+	{ // (an eye in the shadow, behind the box, or beside it in the box's plane: none sent, and one)
+		ext::pvr::Frame inside, beside;
+		inside.width = inside.height = beside.width = beside.height = 64;
+		EXPECT_EQ( ext::pvr::volumeForTests( inside, viewProjection, { -3, -3, 2 }, { 3, 3, 3 }, sun, { 0, 0, 10 } ), (size_t) 0 );
+		EXPECT_GT( ext::pvr::volumeForTests( beside, viewProjection, { -3, -3, 2 }, { 3, 3, 3 }, sun, { 0, 5, 10 } ), (size_t) 0 );
+	}
 	EXPECT_EQ( flatTriangles( frame.lists[(uint8_t) ext::pvr::List::OP_MODIFIER] ), (size_t) 0 );
 	limen::raster::Buffer<uint32_t> image;
 	ext::pvr::reference::draw( frame, NULL, image );

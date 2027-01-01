@@ -2,6 +2,7 @@
 
 #include "backend.h"
 #include <limen/utils/renderer/enums.h>
+#include <limen/utils/renderer/material.h>
 #include <cstring>
 
 ext::pvr::State& ext::pvr::state() {
@@ -26,6 +27,7 @@ namespace {
 	};
 
 	void release( State& s, Texture& t ) {
+		++s.textures.changed; // (what draws it is recorded again: Drawable::Item)
 		if ( t.memory != vram::NONE ) s.retired.push_back( { t.memory } );
 		t.memory = vram::NONE;
 		t.layout = {};
@@ -87,6 +89,7 @@ namespace {
 
 	void upload( State& s, Texture& t, const pod::Image& source ) {
 		++t.version;
+		++s.textures.changed; // (what draws it is recorded again: Drawable::Item)
 		// its average, every 7th texel's, of 8-bit colour (a .dtex's not read: 1): what a detail is drawn as, the PVR drawing one texture a pass
 		t.average = { 1, 1, 1, 1 };
 		if ( source.format < Format::PVR_ARGB1555_TWID && ( source.channels == 3 || source.channels == 4 ) && source.bpp == 8 * source.channels && !source.pixels.empty() ) {
@@ -283,6 +286,24 @@ bool ext::pvr::uploadArray( limen::renderer::SceneId id, limen::renderer::SceneA
 	auto* scene = s.scenes.get( id );
 	if ( !scene || !data ) return false;
 	auto& copy = scene->arrays[(size_t) array];
+	// what draws are recorded with, or lit by, changed: they are recorded again (Drawable::Item), their lights chosen again (Drawable::Chosen)
+	if ( array == A::MATERIALS || array == A::TEXTURES || array == A::LIGHTS ) {
+		bool differs = copy.size() != bytes;
+		const auto compare = [&]( size_t from, size_t to ) {
+			if ( differs ) return;
+			if ( array == A::LIGHTS ) { differs = std::memcmp( copy.data() + from, (const uint8_t*) data + from, to - from ) != 0; return; }
+			const size_t size = array == A::MATERIALS ? sizeof( pod::Material ) : sizeof( pod::Texture );
+			for ( size_t at = from / size * size; at < to && at + size <= bytes && !differs; at += size ) { // (each one the range reaches into)
+				if ( array == A::TEXTURES ) { differs = ( (const pod::Texture*) ( copy.data() + at ) )->index != ( (const pod::Texture*) ( (const uint8_t*) data + at ) )->index; continue; }
+				const auto& a = *(const pod::Material*) ( copy.data() + at ); const auto& b = *(const pod::Material*) ( (const uint8_t*) data + at );
+				differs = a.indexAlbedo != b.indexAlbedo || a.modeAlpha != b.modeAlpha || a.factorAlphaCutoff != b.factorAlphaCutoff || a.flags != b.flags || a.modeDetail != b.modeDetail
+					|| a.indexDetail != b.indexDetail || a.factorDetail != b.factorDetail || a.indexBlendAlbedo != b.indexBlendAlbedo;
+			}
+		};
+		if ( changed.empty() ) compare( 0, bytes );
+		else for ( auto& range : changed ) if ( range.offset < bytes ) compare( range.offset, std::min( bytes, range.offset + range.length ) );
+		if ( differs ) ++( array == A::LIGHTS ? scene->lit : scene->recorded );
+	}
 	const bool whole = changed.empty() || copy.size() != bytes;
 	copy.resize( bytes );
 	if ( whole ) { memcpy( copy.data(), data, bytes ); return false; }
@@ -297,6 +318,7 @@ void ext::pvr::setImages( limen::renderer::SceneId id, const limen::stl::vector<
 	std::lock_guard<std::mutex> lock( s.mutex );
 	auto* scene = s.scenes.get( id );
 	if ( !scene ) return;
+	if ( scene->flat != flat || scene->cubes != cubes || scene->sky != sky ) ++scene->recorded;
 	scene->flat = flat;
 	scene->cubes = cubes;
 	scene->sky = sky;

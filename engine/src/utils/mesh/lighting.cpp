@@ -57,17 +57,12 @@ int limen::mesh::Lighting::strongest( const pod::Light* all, size_t count, const
 }
 
 void limen::mesh::Lighting::choose( const pod::Light* all, size_t count, const pod::Matrix4f& model, const pod::Vector3f& center, float radius, bool moving, size_t most ) {
-	lights.clear();
-	shadowed = -1;
-	cubed = false;
-	for ( auto& face : cube ) face = {};
-	const float sx = std::sqrt( model[0] * model[0] + model[1] * model[1] + model[2] * model[2] );
-	scale = sx > 0.0f ? sx : 1.0f;
-	scale2 = scale * scale;
-	this->radius = radius;
-	this->center = center; // (moved into its object's space below, when a light is chosen)
+	size_t chosen[MOST];
+	const size_t n = select( all, count, center, radius, moving, most, chosen );
+	choose( all, chosen, n, model, center, radius );
+}
+size_t limen::mesh::Lighting::select( const pod::Light* all, size_t count, const pod::Vector3f& center, float radius, bool moving, size_t most, size_t out[MOST] ) {
 	// the strongest at the draw, kept in order
-	constexpr size_t MOST = 8;
 	most = std::min( most, MOST );
 	struct Chosen { size_t index; float weight; } chosen[MOST];
 	size_t n = 0;
@@ -81,12 +76,25 @@ void limen::mesh::Lighting::choose( const pod::Light* all, size_t count, const p
 		while ( at > 0 && chosen[at - 1].weight < weight ) { if ( at < most ) chosen[at] = chosen[at - 1]; --at; }
 		if ( at < most ) chosen[at] = { i, weight };
 	}
+	for ( size_t k = 0; k < n; ++k ) out[k] = chosen[k].index;
+	return n;
+}
+void limen::mesh::Lighting::choose( const pod::Light* all, const size_t* chosen, size_t n, const pod::Matrix4f& model, const pod::Vector3f& center, float radius ) {
+	lights.clear();
+	shadowed = -1;
+	cubed = false;
+	for ( auto& face : cube ) face = {};
+	const float sx = std::sqrt( model[0] * model[0] + model[1] * model[1] + model[2] * model[2] );
+	scale = sx > 0.0f ? sx : 1.0f;
+	scale2 = scale * scale;
+	this->radius = radius;
+	this->center = center; // (moved into its object's space below, when a light is chosen)
 	if ( n == 0 ) return;
 	const pod::Matrix4f inverse = limen::matrix::inverse( model );
 	this->center = limen::matrix::multiply( inverse, center );
 	lights.reserve( n );
 	for ( size_t k = 0; k < n; ++k ) {
-		const auto& l = all[chosen[k].index];
+		const auto& l = all[chosen[k]];
 		Light light;
 		light.directional = std::abs( l.type ) == 4;
 		light.position = limen::matrix::multiply( inverse, l.position );
@@ -96,7 +104,7 @@ void limen::mesh::Lighting::choose( const pod::Light* all, size_t count, const p
 		light.cosOuter = l.cosOuter; light.cosInner = l.cosInner; light.exponent = l.exponent;
 		light.falloff = l.attenuation[0] + l.attenuation[1] + l.attenuation[2] > 0.0f;
 		for ( int a = 0; a < 3; ++a ) light.attenuation[a] = l.attenuation[a];
-		light.source = (int32_t) chosen[k].index;
+		light.source = (int32_t) chosen[k];
 		lights.emplace_back( light );
 	}
 }
