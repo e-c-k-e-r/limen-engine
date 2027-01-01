@@ -136,6 +136,7 @@ struct BakeTile {
 [[vk::binding(29, 0)]] StructuredBuffer<uint> giVoxels; // 3 words a voxel: see giVoxelWords
 // what the grid sends (common/giradiance.slangh), and the voxels at the surface that it is made for
 [[vk::binding(30, 0)]] RWStructuredBuffer<uint2> giRadiance;
+[[vk::binding(47, 0)]] RWStructuredBuffer<uint2> giRadianceMoving; // (as giRadiance: the light of what moves and of dynamic lights alone)
 [[vk::binding(31, 0)]] RWStructuredBuffer<uint2> giLattice;
 [[vk::binding(32, 0)]] StructuredBuffer<uint> giSurface;
 // radiance cascades, made every frame when engine.scenes.gi.cascades is set
@@ -263,7 +264,7 @@ void postProcess() {
 		//	if ( ubo.settings.mode.type == 0x0001 ) outFragColor = float4(surface.barycentric.rgb, 1);
 			if ( ubo.settings.mode.type == 0x0001 ) outFragColor = float4(surface.material.albedo.rgb, 1);
 			else if ( ubo.settings.mode.type == 0x0002 ) outFragColor = float4(surface.light.rgb, 1);
-			else if ( ubo.settings.mode.type == 0x0003 ) outFragColor = float4(float3(surface.material.indirect.rgb) * ( ubo.settings.mode.parameters.y > 0.0 ? ubo.settings.mode.parameters.y : 1.0 ), 1);
+			else if ( ubo.settings.mode.type == 0x0003 ) outFragColor = float4(float3(surface.material.indirect.rgb + surfaceAround) * ( ubo.settings.mode.parameters.y > 0.0 ? ubo.settings.mode.parameters.y : 1.0 ), 1); // (the GI's, or the ambient cube's where it is off)
 			else if ( ubo.settings.mode.type == 0x0004 ) outFragColor = float4(surface.normal.eye.rgb, 1);
 			else if ( ubo.settings.mode.type == 0x0005 ) outFragColor = float4(surface.uv.xy, 0, 1);
 			else if ( ubo.settings.mode.type == 0x0006 ) outFragColor = float4(surface.st.xy, 0, 1);

@@ -3,6 +3,8 @@
 #include "spot.slangh"
 #include "lightmasks.slangh"
 
+// only the lights that move (type < 0): the part of a voxel's light that a lightmap has not (the GI's moving channel)
+static bool lambertMovingOnly = false;
 void lambert() {
 #if LIGHTING_IN_WORLD_SPACE
 	const float3 POSITION = surface.position.world;
@@ -22,8 +24,8 @@ void lambert() {
 		// shouldn't ever need this, but in the event we hit the end of the buffer and everything after is corrupted
 		if ( lights[i].type <= 0 ) break;
 	#else
-		// skip if surface is already baked, and this isn't a dynamic light
-		if ( surface.material.lightmapped && lights[i].type >= 0 ) continue;
+		// skip if surface is already baked, and this isn't a dynamic light (or only the dynamic ones are asked for: the grid's moving light)
+		if ( ( surface.material.lightmapped || lambertMovingOnly ) && lights[i].type >= 0 ) continue;
 		if ( lights[i].power <= 0.0 || lightMasked( i ) ) continue;
 		// sky is outside the world, only the sun reaches it
 		if ( surface.object.flags.x == 1u && !isDirectional( lights[i] ) ) continue;

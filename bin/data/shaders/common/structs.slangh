@@ -125,6 +125,9 @@ struct Material {
 
 	// its tinted reflection's tint, and how far toward its square (see pod::Material::Flags::TINTED_REFLECTION)
 	float4 colorReflection;
+
+	// the radiance it sends as a light source, in place of its glow, where not black (see pod::Material)
+	float4 colorLight;
 };
 static const int MATERIAL_UNLIT = 1;
 static const int MATERIAL_TINTED_REFLECTION = 4;

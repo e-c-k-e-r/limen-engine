@@ -54,7 +54,7 @@ namespace {
 		return clip;
 	}
 
-	size_t addDraw( limen::gi::BrickGrid& grid, const limen::Mesh::View& view, const pod::Matrix4f& model, uint32_t material, int32_t lightmap, const Clip& clip, size_t& at, const std::chrono::steady_clock::time_point* deadline, bool& done ) {
+	size_t addDraw( limen::gi::BrickGrid& grid, const limen::Mesh::View& view, const pod::Matrix4f& model, uint32_t material, bool light, int32_t lightmap, const Clip& clip, size_t& at, const std::chrono::steady_clock::time_point* deadline, bool& done ) {
 		const auto& positions = view["position"]; const auto& indices = view["index"];
 		const bool hasNormals = view.has( "normal" ) && view["normal"].valid();
 		const bool hasSt = lightmap >= 0 && view.has( "st" ) && view["st"].valid();
@@ -80,6 +80,7 @@ namespace {
 			shading = limen::matrix::multiply<float>( model, shading, 0.0f );
 			triangle.normal = limen::vector::dot( shading, shading ) > 1.0e-8f ? limen::vector::normalize( shading ) : limen::vector::normalize( geometric );
 			triangle.material = material;
+			triangle.light = light;
 			triangle.lightmap = hasSt ? lightmap : -1;
 			grid.add( triangle );
 			++added;
@@ -92,6 +93,11 @@ bool limen::gi::stopsLight( const limen::graph::Resources& resources, int32_t ma
 	if ( materialID < 0 || materialID >= (int32_t) resources.materials.keys.size() ) return true;
 	const auto it = resources.materials.map.find( resources.materials.keys[materialID] );
 	return it == resources.materials.map.end() || limen::renderer::stopsLight( it->second );
+}
+bool limen::gi::sendsLight( const limen::graph::Resources& resources, int32_t materialID ) {
+	if ( materialID < 0 || materialID >= (int32_t) resources.materials.keys.size() ) return false;
+	const auto it = resources.materials.map.find( resources.materials.keys[materialID] );
+	return it != resources.materials.map.end() && it->second.colorLight[0] + it->second.colorLight[1] + it->second.colorLight[2] > 0.0f;
 }
 
 size_t limen::gi::meshChanged( limen::Object& root, int32_t meshID, double budgetMs ) {
@@ -173,7 +179,8 @@ size_t limen::gi::meshChanged( limen::Object& root, int32_t meshID, double budge
 			while ( target.drawAt < ids.size() ) {
 				const uint32_t id = ids[target.drawAt];
 				bool done = true;
-				target.triangles += addDraw( target.grid, mesh.buffer_views[id], model, primitives && id < primitives->size() && 0 <= (*primitives)[id].instance.materialID ? (uint32_t) (*primitives)[id].instance.materialID : 0, primitives && id < primitives->size() ? (*primitives)[id].instance.lightmapID : -1, clip, target.triangleAt, budgetMs > 0.0 ? &deadline : NULL, done );
+				const uint32_t material = primitives && id < primitives->size() && 0 <= (*primitives)[id].instance.materialID ? (uint32_t) (*primitives)[id].instance.materialID : 0;
+				target.triangles += addDraw( target.grid, mesh.buffer_views[id], model, material, limen::gi::sendsLight( resources, (int32_t) material ), primitives && id < primitives->size() ? (*primitives)[id].instance.lightmapID : -1, clip, target.triangleAt, budgetMs > 0.0 ? &deadline : NULL, done );
 				if ( !done ) break;
 				target.triangleAt = 0; ++target.drawAt;
 			}
@@ -287,8 +294,14 @@ namespace {
 		return hash ? hash : 1ull;
 	}
 	// cached masks per graph: each brick's key and block, an epoch word then mask words per voxel
-	struct MaskFile { uint32_t words = 0, epoch = 0; limen::stl::vector<uint64_t> keys; limen::stl::vector<uint32_t> blocks; };
-	struct MaskHeader { uint32_t magic, version, words, epoch, bricks, pad; };
+	// (a brick's masks are what its voxels see through the whole grid: masks made for another grid, by a brick's key alone, kept the occlusion of
+	// what was no longer there; `grid` is all of the bricks' keys)
+	struct MaskFile { uint32_t words = 0, epoch = 0, grid = 0; limen::stl::vector<uint64_t> keys; limen::stl::vector<uint32_t> blocks; };
+	struct MaskHeader { uint32_t magic, version, words, epoch, bricks, grid; };
+	uint32_t gridKeyOf( const limen::stl::vector<uint64_t>& keys ) {
+		const uint64_t hash = limen::algo::fnv1a_bytes<uint64_t>( keys.data(), keys.size() * sizeof(uint64_t) );
+		return uint32_t( hash ) ^ uint32_t( hash >> 32 );
+	}
 	constexpr uint32_t MASK_MAGIC = 0x4B53414D;
 	limen::stl::string maskPath( const limen::stl::string& name ) { return FMT_FORMAT( "user://cache/gi/masks.{:016x}.lz4", limen::algo::fnv1a<uint64_t>( name ) ); }
 	bool readMasks( const limen::stl::string& name, MaskFile& out ) {
@@ -300,8 +313,8 @@ namespace {
 		if ( !ext::lz4::decompressFromFile( bytes, path ) || bytes.size() < sizeof(MaskHeader) ) return false;
 		MaskHeader header; std::memcpy( &header, bytes.data(), sizeof(header) );
 		const size_t block = size_t( limen::gi::BRICK_VOXELS ) * ( header.words + 1 );
-		if ( header.magic != MASK_MAGIC || header.version != 4 || !header.words || bytes.size() != sizeof(header) + size_t( header.bricks ) * ( sizeof(uint64_t) + block * sizeof(uint32_t) ) ) return false;
-		out.words = header.words; out.epoch = header.epoch;
+		if ( header.magic != MASK_MAGIC || header.version != 7 || !header.words || bytes.size() != sizeof(header) + size_t( header.bricks ) * ( sizeof(uint64_t) + block * sizeof(uint32_t) ) ) return false;
+		out.words = header.words; out.epoch = header.epoch; out.grid = header.grid;
 		out.keys.resize( header.bricks ); out.blocks.resize( header.bricks * block );
 		std::memcpy( out.keys.data(), bytes.data() + sizeof(header), header.bricks * sizeof(uint64_t) );
 		std::memcpy( out.blocks.data(), bytes.data() + sizeof(header) + header.bricks * sizeof(uint64_t), out.blocks.size() * sizeof(uint32_t) );
@@ -313,7 +326,7 @@ namespace {
 	void writeMasks( const limen::stl::string& name, uint32_t words, uint32_t epoch, const limen::stl::vector<uint64_t>& keys, const limen::stl::vector<uint32_t>& masks ) {
 	#if LIMEN_USE_LZ4
 		const size_t block = size_t( limen::gi::BRICK_VOXELS ) * ( words + 1 );
-		MaskHeader header = { MASK_MAGIC, 4, words, epoch, uint32_t( keys.size() ), 0 };
+		MaskHeader header = { MASK_MAGIC, 7, words, epoch, uint32_t( keys.size() ), gridKeyOf( keys ) };
 		limen::stl::vector<uint8_t> bytes( sizeof(header) + keys.size() * ( sizeof(uint64_t) + block * sizeof(uint32_t) ) );
 		std::memcpy( bytes.data(), &header, sizeof(header) );
 		std::memcpy( bytes.data() + sizeof(header), keys.data(), keys.size() * sizeof(uint64_t) );
@@ -328,11 +341,11 @@ void limen::gi::maskTick( limen::gi::SceneGrid& grid, limen::renderer::SceneId s
 #if LIMEN_USE_LZ4
 	if ( !limen::renderer::caps().gi ) return;
 	if ( grid.maskState != 1 || grid.brickKeys.size() != grid.pass.bricks || grid.lightWords == 0 || !grid.world ) return;
-	if ( ++grid.maskTicks < GI_LIGHT_SPREAD * 2 + 60 ) return;
+	if ( ++grid.maskTicks < lightMaskFrames( grid.pass.bricks ) * 2 + 60 ) return;
 	const uint32_t epoch = currentLightEpoch();
 	if ( !epoch ) return;
 	if ( epoch == grid.maskEpoch ) { grid.maskState = 2; return; } // the file's are these lights'
-	grid.maskTicks = GI_LIGHT_SPREAD;
+	grid.maskTicks = lightMaskFrames( grid.pass.bricks );
 	limen::stl::vector<uint32_t> masks( lightMaskBytes( grid.pass.bricks, grid.lightWords ) / sizeof(uint32_t), 0u );
 	if ( !limen::renderer::downloadArray( scene, limen::renderer::SceneArray::GI_LIGHT_MASK, masks.data(), masks.size() * sizeof(uint32_t) ) ) { grid.maskState = 0; return; }
 	const uint32_t words = grid.lightWords;
@@ -396,15 +409,16 @@ bool limen::gi::upload( limen::gi::SceneGrid& grid, limen::renderer::SceneId sce
 	const int16_t surfaceLimit = int16_t( std::lround( 0.75f * merged.voxelSize() / merged.bandSize() * 32766.0f ) );
 	limen::stl::vector<uint32_t> surface;
 	limen::stl::vector<Voxel> voxels( bricks.size() * BRICK_VOXELS );
+	bool baked = false; // a lightmapped world: the masks take only what a lightmap lights as hiding a light (its brushes, as VRAD)
 	for ( size_t b = 0; b < bricks.size(); ++b ) {
 		std::memcpy( &voxels[b * BRICK_VOXELS], bricks[b].voxels, BRICK_VOXELS * sizeof(Voxel) );
 		for ( uint32_t v = 0; v < BRICK_VOXELS; ++v ) {
 			const int16_t d = bricks[b].voxels[v].distance;
-			if ( d != VOXEL_UNKNOWN && std::abs( d ) <= surfaceLimit ) surface.emplace_back( uint32_t( b * BRICK_VOXELS + v ) );
+			if ( d != VOXEL_UNKNOWN && std::abs( d ) <= surfaceLimit ) { surface.emplace_back( uint32_t( b * BRICK_VOXELS + v ) ); baked = baked || bricks[b].voxels[v].lightmap != 0; }
 		}
 	}
 
-	limen::gi::warmFrames = 300;
+	limen::gi::warmFrames = limen::gi::WARM_FRAMES;
 	limen::stl::vector<uint32_t> pages( GI_HEADER_WORDS + cells + bricks.size() * 3, 0xFFFFFFFFu );
 	auto bits = []( auto value ) { uint32_t out; static_assert( sizeof(out) == sizeof(value) ); std::memcpy( &out, &value, sizeof(out) ); return out; };
 	for ( uint32_t i = 0; i < GI_HEADER_WORDS; ++i ) pages[i] = 0;
@@ -422,6 +436,7 @@ bool limen::gi::upload( limen::gi::SceneGrid& grid, limen::renderer::SceneId sce
 	pages[22] = dynamicOn() ? 1u : 0u;
 	pages[21] = std::clamp( limen::scene::settings.gi.spread, 1u, 64u );
 	pages[17] = bits( grid.bounced ? std::clamp( limen::scene::settings.gi.lightmapped, 0.0f, 1.0f ) : 1.0f );
+	pages[25] = baked ? 1u : 0u;
 	for ( uint32_t k = 0; k < GI_LATTICE_LEVELS; ++k ) pages[12 + k] = latticeOffset[k];
 	pages[16] = uint32_t( GI_HEADER_WORDS + cells );
 	for ( size_t b = 0; b < bricks.size(); ++b ) {
@@ -437,6 +452,7 @@ bool limen::gi::upload( limen::gi::SceneGrid& grid, limen::renderer::SceneId sce
 	rebuild = limen::renderer::uploadArray( scene, limen::renderer::SceneArray::GI_PAGES, (const void*) pages.data(), pages.size() * sizeof(uint32_t) ) || rebuild;
 	rebuild = limen::renderer::uploadArray( scene, limen::renderer::SceneArray::GI_VOXELS, (const void*) voxels.data(), voxels.size() * sizeof(Voxel) ) || rebuild;
 	rebuild = limen::renderer::uploadArray( scene, limen::renderer::SceneArray::GI_RADIANCE, (const void*) radiance.data(), radiance.size() * sizeof(uint64_t) ) || rebuild;
+	rebuild = limen::renderer::uploadArray( scene, limen::renderer::SceneArray::GI_RADIANCE_MOVING, (const void*) radiance.data(), radiance.size() * sizeof(uint64_t) ) || rebuild;
 	rebuild = limen::renderer::uploadArray( scene, limen::renderer::SceneArray::GI_LATTICE, (const void*) lattice.data(), lattice.size() * sizeof(uint64_t) ) || rebuild;
 	rebuild = limen::renderer::uploadArray( scene, limen::renderer::SceneArray::GI_SURFACE, (const void*) surface.data(), surface.size() * sizeof(uint32_t) ) || rebuild;
 	{
@@ -446,7 +462,8 @@ bool limen::gi::upload( limen::gi::SceneGrid& grid, limen::renderer::SceneId sce
 		if ( words && reach() <= 0.0f && !grid.world->name.empty() ) {
 			grid.brickKeys.resize( bricks.size() );
 			for ( size_t b = 0; b < bricks.size(); ++b ) grid.brickKeys[b] = brickKeyOf( bricks[b] );
-			if ( readMasks( grid.world->name, cached ) ) words = std::max( words, cached.words );
+			if ( readMasks( grid.world->name, cached ) && cached.grid == gridKeyOf( grid.brickKeys ) ) words = std::max( words, cached.words );
+			else cached = {};
 			grid.maskState = 1; // saved once built
 		}
 		while ( words > 1 && lightMaskBytes( bricks.size(), words ) > limit ) words >>= 1;
@@ -656,7 +673,6 @@ bool limen::gi::dynamics( limen::renderer::SceneId scene, const limen::stl::vect
 	if ( ( 0 < count ) != dynamicActive ) LIMEN_MSG_DEBUG( "gi: what moves: {} instances, {} triangles", count, total );
 	rebuild = ( 0 < count ) != dynamicActive || rebuild;
 	rebuild = total != dynamicTriangles || rebuild;
-	if ( total != dynamicTriangles ) warmFrames = std::max<uint32_t>( warmFrames, 120 );
 	dynamicActive = 0 < count;
 	dynamicTriangles = total;
 	rebuild = limen::renderer::uploadArray( scene, limen::renderer::SceneArray::GI_DYN_DRAWS, (const void*) list.data(), list.size() * sizeof(uint32_t) ) || rebuild;

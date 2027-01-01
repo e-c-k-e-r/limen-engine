@@ -637,6 +637,15 @@ TEST(GraphCache_AMaterialOfACacheFromBeforeTheTransmissionIsReadAsFarAsItWentAnd
 	materials = limen::graph::unpackMaterials( whole.data(), whole.size(), 1 );
 	EXPECT_TRUE( materials.size() == 1 && materials[0].indexDetail == 6 );
 	if ( materials.size() == 1 ) EXPECT_NEAR( materials[0].factorDetail, 0.5f, 1.0e-6f );
+	// 176 bytes, caches from before a material's own light: none
+	constexpr size_t lit = 176;
+	static_assert( offsetof( pod::Material, colorLight ) == lit, "a material's light is after what a cache before it has" );
+	a.colorLight = { 3, 4, 5, 0 };
+	std::memcpy( whole.data(), &a, sizeof(pod::Material) );
+	materials = limen::graph::unpackMaterials( whole.data(), lit, 1 );
+	EXPECT_TRUE( materials.size() == 1 && materials[0].indexDetail == 6 && materials[0].colorLight[0] == 0.0f && materials[0].colorLight[2] == 0.0f );
+	materials = limen::graph::unpackMaterials( whole.data(), whole.size(), 1 );
+	if ( materials.size() == 1 ) EXPECT_NEAR( materials[0].colorLight[1], 4.0f, 1.0e-6f );
 })
 
 // a keyed model's parts are read back from its export under the names its source has, once keyed, and an image's wrap with them, as JSON and bytes;

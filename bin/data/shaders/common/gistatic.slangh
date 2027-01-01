@@ -29,6 +29,7 @@ struct GIStaticVoxel {
 
 struct GIStaticHit {
 	bool hit;
+	bool spent; // its steps ran out before tMax: not a miss, what is past where it got is not known
 	float t;
 	uint steps;
 	GIStaticVoxel voxel;
@@ -68,7 +69,8 @@ static const uint GI_DYN_BRICKS = 16u; // along a side
 static const uint GI_DYN_KEYS = 0u;
 static const uint GI_DYN_W0 = GI_DYN_VOXELS;
 static const uint GI_DYN_W1 = GI_DYN_VOXELS * 2u;
-static const uint GI_DYN_FLAGS = GI_DYN_VOXELS * 3u;
+static const uint GI_DYN_W2 = GI_DYN_VOXELS * 3u; // the triangle it is of: its lightmap, where it has one (a brush of the map's that moves or toggles)
+static const uint GI_DYN_FLAGS = GI_DYN_VOXELS * 4u;
 static const uint GI_DYN_BOX = GI_DYN_FLAGS + GI_DYN_BRICKS * GI_DYN_BRICKS * GI_DYN_BRICKS;
 static const uint GI_DYN_COUNT = GI_DYN_BOX + 12u;
 static const uint GI_DYN_EPOCH = GI_DYN_BOX + 13u;
@@ -290,9 +292,12 @@ float giStaticWorldDistance( float3 p ) {
 }
 
 // sphere trace, crossing missing bricks a brick at a time
+// a trace through the static field alone (a debug view's: what VRAD's rays, which pass through every model, meet)
+static bool giTraceStaticOnly = false;
 GIStaticHit giStaticTraceN( float3 origin, float3 direction, float tMax, uint iterations, uint refinements ) {
 	GIStaticHit hit;
 	hit.hit = false;
+	hit.spent = false;
 	hit.t = tMax;
 	hit.steps = 0;
 	hit.voxel.known = false; hit.voxel.distance = 0; hit.voxel.material = 0; hit.voxel.normal = float3( 0, 1, 0 ); hit.voxel.field = 0;
@@ -301,7 +306,7 @@ GIStaticHit giStaticTraceN( float3 origin, float3 direction, float tMax, uint it
 	const float brickSize = giStaticBrickSize(), voxelSize = giStaticVoxelSize(), band = giStaticBand();
 	const float3 d = float3( abs( direction.x ) < 1.0e-6 ? 1.0e-6 : direction.x, abs( direction.y ) < 1.0e-6 ? 1.0e-6 : direction.y, abs( direction.z ) < 1.0e-6 ? 1.0e-6 : direction.z );
 	bool moving = false;
-	if ( giDynPresent() ) {
+	if ( giDynPresent() && !giTraceStaticOnly ) {
 		const float3 inv = 1.0 / d, t1 = ( giDynLoWorld - band - origin ) * inv, t2 = ( giDynHiWorld + band - origin ) * inv;
 		const float tNear = max( max( min( t1.x, t2.x ), min( t1.y, t2.y ) ), min( t1.z, t2.z) ), tFar = min( min( max( t1.x, t2.x ), max( t1.y, t2.y ) ), max( t1.z, t2.z ) );
 		moving = tFar >= max( tNear, 0.0 ) && tNear <= tMax;
@@ -360,6 +365,7 @@ GIStaticHit giStaticTraceN( float3 origin, float3 direction, float tMax, uint it
 		}
 		t += max( distance - voxelSize * 0.75, voxelSize * 0.25 );
 	}
+	hit.spent = t < tMax;
 	return hit;
 }
 

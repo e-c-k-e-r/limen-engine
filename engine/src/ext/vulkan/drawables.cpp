@@ -167,7 +167,7 @@ namespace {
 			shader.aliasBuffer( "portals", ::arrayOf( d, A::PORTALS ) );
 			// the GI's, which the forward pass lights by as the deferred shading does
 			static const struct { const char* name; A array; } gi[] = {
-				{ "giPages", A::GI_PAGES }, { "giVoxels", A::GI_VOXELS }, { "giRadiance", A::GI_RADIANCE }, { "giLattice", A::GI_LATTICE }, { "giSurface", A::GI_SURFACE },
+				{ "giPages", A::GI_PAGES }, { "giVoxels", A::GI_VOXELS }, { "giRadiance", A::GI_RADIANCE }, { "giRadianceMoving", A::GI_RADIANCE_MOVING }, { "giLattice", A::GI_LATTICE }, { "giSurface", A::GI_SURFACE },
 				{ "giCascades", A::GI_CASCADES }, { "giDynDraws", A::GI_DYN_DRAWS }, { "giDynamic", A::GI_DYNAMIC }, { "giDynRadiance", A::GI_DYN_RADIANCE }, { "giLightMask", A::GI_LIGHT_MASK },
 			};
 			for ( const auto& array : gi ) shader.aliasBuffer( array.name, ::arrayOf( d, array.array ) );

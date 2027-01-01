@@ -92,6 +92,9 @@ namespace pod {
 		// its tinted reflection (Flags::TINTED_REFLECTION): the tint, and in its alpha how far toward its square it goes (Source's $envmaptint,
 		// $envmapcontrast)
 		pod::Vector4f colorReflection = { 1, 1, 1, 0 };
+		// the light it sends as a light source, apart from how it is drawn (Source's texture lights, lights.rad: a panel drawn as its texture
+		// lights the room as its rad says): the radiance the GI's grid takes of it in place of its glow; none when black
+		pod::Vector4f colorLight = { 0, 0, 0, 0 };
 	};
 
 	struct LIMEN_API Texture {
@@ -106,12 +109,14 @@ namespace pod {
 
 namespace limen {
 	namespace renderer {
-		// whether light stops at it (the path tracer's rtStopsAt)
+		// whether light stops at it in the GI's grid, as VRAD has it: what is translucent lets light through (a decal, a pane of glass, a blended
+		// sign: any textured one stopped it, so glass walled rooms in and a decal took its wall's place), an alpha-tested or opaque surface stops it
+		// (the path tracer's rtStopsAt reads each texel's alpha instead)
 		inline bool stopsLight( const pod::Material& material ) {
 			if ( material.modeAlpha == pod::Material::AlphaMode::ADDITIVE ) return false;
-			if ( material.modeAlpha != pod::Material::AlphaMode::BLEND && material.modeAlpha != pod::Material::AlphaMode::MASK ) return true;
-			if ( 0 <= material.indexAlbedo ) return true;
-			return material.modeAlpha == pod::Material::AlphaMode::MASK ? material.colorBase[3] >= ( material.factorAlphaCutoff < 0 ? -material.factorAlphaCutoff : material.factorAlphaCutoff ) : material.colorBase[3] >= 0.5f;
+			if ( material.modeAlpha == pod::Material::AlphaMode::BLEND ) return material.indexAlbedo < 0 && material.colorBase[3] >= 0.5f;
+			if ( material.modeAlpha == pod::Material::AlphaMode::MASK && material.indexAlbedo < 0 ) return material.colorBase[3] >= ( material.factorAlphaCutoff < 0 ? -material.factorAlphaCutoff : material.factorAlphaCutoff );
+			return true;
 		}
 	}
 }

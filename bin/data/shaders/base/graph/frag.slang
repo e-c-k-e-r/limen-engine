@@ -49,6 +49,7 @@ float4x4 surfaceView() { return surface.portal > 0u && surface.portal < GHOST_TA
 [[vk::binding(20, 0)]] StructuredBuffer<uint> giPages;
 [[vk::binding(21, 0)]] StructuredBuffer<uint> giVoxels;
 [[vk::binding(22, 0)]] RWStructuredBuffer<uint2> giRadiance;
+[[vk::binding(31, 0)]] RWStructuredBuffer<uint2> giRadianceMoving;
 [[vk::binding(23, 0)]] RWStructuredBuffer<uint2> giLattice;
 [[vk::binding(24, 0)]] StructuredBuffer<uint> giSurface;
 [[vk::binding(25, 0)]] RWStructuredBuffer<uint2> giCascades;

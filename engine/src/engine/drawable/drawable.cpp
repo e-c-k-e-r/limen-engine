@@ -8,6 +8,7 @@
 #include <limen/utils/init/init.h>
 #include <limen/engine/settings/settings.h>
 #include <limen/engine/property/property.h>
+#include <limen/utils/io/console.h>
 #include <algorithm>
 #include <cmath>
 
@@ -222,4 +223,29 @@ void limen::drawable::gained( limen::renderer::SceneId scene ) {
 		if ( item.probe >= 0 ) limen::renderer::setProbe( item.object, item.probe );
 		if ( item.hidden ) limen::renderer::setHidden( item.object, true );
 	}
+}
+
+// `drawables <part of a name>`: what is drawn of the entities of that name, whether its ambient follows it, the ambient it is drawn with and
+// where it took it
+namespace {
+	static limen::init::Registration DrawablesCommand( []{
+		limen::console::registerCommand( "drawables", "What is drawn of the entities whose name has the given part: whether its ambient follows it, where it took it, the ambient it is drawn with (+x -x +y -y +z -z)", []( const limen::stl::vector<limen::stl::string>& arguments ) -> limen::stl::string {
+			const limen::stl::string part = arguments.empty() ? limen::stl::string() : arguments.front();
+			auto& list = limen::drawable::current();
+			std::lock_guard<std::mutex> lock( *list.mutex );
+			limen::stl::string out;
+			size_t shown = 0;
+			for ( const auto& item : list.items ) {
+				if ( !item.entity || ( !part.empty() && item.entity->name().find( part ) == limen::stl::string::npos ) ) continue;
+				pod::Vector3f cube[6];
+				const bool lit = limen::graph::ambientOf( item.value, cube );
+				out += FMT_FORMAT( "{} #{}: follows {}, taken {} at {:.2f} {:.2f} {:.2f}, easing {}, drawn at {:.2f} {:.2f} {:.2f}, ambient", item.entity->name(), item.entity->uid(), item.follows, item.ambientValid, item.ambientAt.x, item.ambientAt.y, item.ambientAt.z, item.ambientEasing, item.flat.position.x, item.flat.position.y, item.flat.position.z );
+				if ( !lit ) out += " none";
+				else for ( const auto& c : cube ) out += FMT_FORMAT( " ({:.2f} {:.2f} {:.2f})", c.x, c.y, c.z );
+				out += "\n";
+				if ( ++shown >= 64 ) break;
+			}
+			return out.empty() ? limen::stl::string( "none\n" ) : out;
+		});
+	});
 }

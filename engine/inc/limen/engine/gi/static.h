@@ -40,7 +40,10 @@ namespace limen {
 		// stale epoch masks are not read, every light reaches
 		constexpr uint32_t GI_LIGHT_PASS = 22;
 		constexpr uint32_t GI_LIGHT_DONE_PASS = 23;
-		constexpr uint32_t GI_LIGHT_SPREAD = 256;
+		// the voxels whose light masks are made in a frame, whatever the grid's size (a voxel of every brick a frame cost ~30 ms a frame for
+		// seconds as a large map began: d4's gi_lag); a build takes bricks * 512 / it frames
+		constexpr uint32_t GI_LIGHT_BUDGET = 1024;
+		inline uint32_t lightMaskFrames( uint32_t bricks ) { return ( bricks * 512u + GI_LIGHT_BUDGET - 1 ) / GI_LIGHT_BUDGET; }
 		bool LIMEN_API lightMasksOn();
 		// words per mask, 32 lights a word, the buffer is remade bigger when the scene has more lights
 		constexpr uint32_t GI_LIGHT_MASK_HEADER = 1;
@@ -72,7 +75,7 @@ namespace limen {
 		constexpr uint32_t GI_DYNAMIC_INSTANCES = 1024;
 		constexpr uint32_t GI_DYNAMIC_BRICKS = 16 * 16 * 16; // of 8 voxels a side, in the volume
 		constexpr uint32_t GI_DYNAMIC_POOL = 512;
-		constexpr uint32_t GI_DYNAMIC_FIELD_WORDS = GI_DYNAMIC_VOXELS * 3 + GI_DYNAMIC_BRICKS + 16 + GI_DYNAMIC_BRICKS;
+		constexpr uint32_t GI_DYNAMIC_FIELD_WORDS = GI_DYNAMIC_VOXELS * 4 + GI_DYNAMIC_BRICKS + 16 + GI_DYNAMIC_BRICKS; // (key, distance, normal, triangle)
 		constexpr uint32_t GI_DYNAMIC_LEVELS = 7;
 		constexpr uint32_t GI_DYNAMIC_RADIANCE = GI_DYNAMIC_VOXELS + ( GI_DYNAMIC_VOXELS >> 3 ) + ( GI_DYNAMIC_VOXELS >> 6 ) + ( GI_DYNAMIC_VOXELS >> 9 ) + ( GI_DYNAMIC_VOXELS >> 12 ) + ( GI_DYNAMIC_VOXELS >> 15 ) + ( GI_DYNAMIC_VOXELS >> 18 );
 		bool LIMEN_API dynamicOn();
@@ -125,9 +128,14 @@ namespace limen {
 		size_t LIMEN_API dropSlices( SceneGrid&, uint32_t token, int32_t node = -1 );
 		// whether a material's draws are there for light: masked/blended with no albedo texture and alpha under cutoff is not (tool brushes)
 		bool LIMEN_API stopsLight( const limen::graph::Resources&, int32_t materialID );
+		// whether its material sends light of its own (pod::Material::colorLight): the voxels it passes through are of it (BrickGrid::add)
+		bool LIMEN_API sendsLight( const limen::graph::Resources&, int32_t materialID );
 		// uploads the grid to the shaders, true when a buffer was remade
 		bool LIMEN_API upload( SceneGrid&, limen::renderer::SceneId );
-		// frames after a grid is built in which all its surface radiance is updated each frame, so the field fills
+		// frames after a grid is built (or the GI's pipelines are) in which all its surface radiance is updated each frame, so the field fills:
+		// the bounce settles in a few dozen turns, and 300 of them at full rate (and 120 more whenever what moves had another triangle count)
+		// were the owner's frames of ~50 ms after a map began (demo d4's gi_lag)
+		constexpr uint32_t WARM_FRAMES = 32;
 		extern LIMEN_API uint32_t warmFrames;
 		// dynamic bodies as shapes: up to `maxCount` nearest to `eye`
 		constexpr uint32_t PROXIES = 32;

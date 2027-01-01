@@ -28,6 +28,34 @@ namespace {
 
 	constexpr float SCALE = 32766.0f;
 
+	// how much of a square (lo..hi on two axes) a triangle (on the same two axes) covers, by clipping it to the square
+	float clippedArea( const pod::Vector2f triangle[3], const pod::Vector2f& lo, const pod::Vector2f& hi ) {
+		pod::Vector2f polygon[9], next[9];
+		size_t count = 3;
+		for ( size_t i = 0; i < 3; ++i ) polygon[i] = triangle[i];
+		for ( int edge = 0; edge < 4 && count > 0; ++edge ) {
+			const int axis = edge & 1; const bool upper = edge >= 2; const float bound = upper ? ( axis ? hi.y : hi.x ) : ( axis ? lo.y : lo.x );
+			auto inside = [&]( const pod::Vector2f& q ) { const float v = axis ? q.y : q.x; return upper ? v <= bound : v >= bound; };
+			size_t out = 0;
+			for ( size_t i = 0; i < count; ++i ) {
+				const pod::Vector2f& a = polygon[i], &b = polygon[( i + 1 ) % count];
+				const bool ia = inside( a ), ib = inside( b );
+				if ( ia ) next[out++] = a;
+				if ( ia != ib && out < 9 ) {
+					const float va = axis ? a.y : a.x, vb = axis ? b.y : b.x, t = ( bound - va ) / ( vb - va );
+					next[out++] = { a.x + ( b.x - a.x ) * t, a.y + ( b.y - a.y ) * t };
+				}
+			}
+			count = out;
+			for ( size_t i = 0; i < count; ++i ) polygon[i] = next[i];
+		}
+		float twice = 0.0f;
+		for ( size_t i = 0; i < count; ++i ) { const auto& a = polygon[i], &b = polygon[( i + 1 ) % count]; twice += a.x * b.y - b.x * a.y; }
+		return std::abs( twice ) * 0.5f;
+	}
+	// a light's voxel says so in its st (it has no lightmap): `s` the share of its footprint the light covers, `t` this
+	constexpr uint16_t LIGHT_SHARE = 0xFFFF;
+
 	uint64_t key( const pod::Vector3i& cell ) {
 		constexpr int32_t BIAS = 1 << 20;
 		return ( uint64_t( cell.x + BIAS ) & 0x1FFFFF ) | ( ( uint64_t( cell.y + BIAS ) & 0x1FFFFF ) << 21 ) | ( ( uint64_t( cell.z + BIAS ) & 0x1FFFFF ) << 42 );
@@ -128,9 +156,18 @@ void limen::gi::BrickGrid::merge( const BrickGrid& other ) {
 				if ( this->m_bricks.size() != before ) brick->owner = source.owner;
 			}
 			auto& voxel = brick->voxels[v];
-			if ( !replaces( from.distance, voxel.distance ) ) continue;
+			// nearer takes its distance; a light's surface keeps what it is of against a nearer one that is none, and the shares of one light add (as add)
+			const bool nearer = replaces( from.distance, voxel.distance ), light = source.isLit( v ), had = voxel.distance != VOXEL_UNKNOWN && brick->isLit( v );
+			if ( light && had && from.material == voxel.material ) {
+				voxel.s = uint16_t( std::min<uint32_t>( uint32_t( voxel.s ) + from.s, 0xFFFF ) );
+				if ( nearer ) voxel.distance = from.distance;
+				continue;
+			}
+			const bool takes = light ? nearer || !had : nearer && !had;
+			if ( !nearer && !takes ) continue;
 			if ( voxel.distance == VOXEL_UNKNOWN ) ++this->m_known;
-			voxel = from;
+			if ( takes ) { const int16_t kept = voxel.distance; voxel = from; if ( !nearer ) voxel.distance = kept; brick->setLit( v, light ); }
+			else voxel.distance = from.distance;
 		}
 	}
 }
@@ -153,6 +190,11 @@ void limen::gi::BrickGrid::add( const Triangle& triangle ) {
 	const pod::Vector3f boxLo = limen::vector::min( limen::vector::min( a, b ), c ), boxHi = limen::vector::max( limen::vector::max( a, b ), c );
 	const pod::Vector3f none = { 0, 0, 0 };
 
+	// a light's triangle on the two world axes nearest its plane: a voxel's footprint on it is the square a voxel wide about the voxel's centre
+	const uint32_t across = std::abs( up.x ) >= std::abs( up.y ) && std::abs( up.x ) >= std::abs( up.z ) ? 0u : std::abs( up.y ) >= std::abs( up.z ) ? 1u : 2u;
+	const uint32_t u0 = across == 0u ? 1u : 0u, u1 = across == 2u ? 1u : 2u;
+	const pod::Vector2f flat[3] = { { a[u0], a[u1] }, { b[u0], b[u1] }, { c[u0], c[u1] } };
+	const float slant = std::max( std::abs( up[across] ), 0.05f ); // (a slanted one has more of itself over a footprint)
 	const pod::Vector3f margin = { band, band, band };
 	const pod::Vector3i cellLo = this->cellOf( boxLo - margin ), cellHi = this->cellOf( boxHi + margin );
 
@@ -180,7 +222,7 @@ void limen::gi::BrickGrid::add( const Triangle& triangle ) {
 			const pod::Vector3f outside = limen::vector::max( limen::vector::max( boxLo - p, p - boxHi ), none );
 			const float least2 = std::max( height * height, limen::vector::dot( outside, outside ) );
 			if ( least2 > band2 ) continue;
-			if ( brick ) {
+			if ( brick && !triangle.light ) {
 				const int16_t had = brick->voxels[x + BRICK_SIZE * ( y + BRICK_SIZE * z )].distance;
 				if ( had != VOXEL_UNKNOWN && std::sqrt( least2 ) / band * SCALE - 0.5f > float( std::abs( int32_t( had ) ) ) ) continue;
 			}
@@ -189,16 +231,44 @@ void limen::gi::BrickGrid::add( const Triangle& triangle ) {
 			const float d2 = limen::vector::dot( away, away );
 			if ( d2 > band2 ) continue;
 			const float d = std::sqrt( d2 );
-			const int16_t q = int16_t( std::lround( ( limen::vector::dot( n, away ) >= 0 ? d : -d ) / band * SCALE ) );
+			// behind a model's triangle is inside only within a voxel of it: a model is a shell (a sign, a card, a prop's open back), and the
+			// band behind it was a solid slab to rays and probes; the world's brushes are closed, all behind them is inside
+			const bool behind = limen::vector::dot( n, away ) < 0 && ( triangle.lightmap >= 0 || d <= vs );
+			const int16_t q = int16_t( std::lround( ( behind ? -d : d ) / band * SCALE ) );
 
 			if ( !brick ) brick = &this->obtain( { cx, cy, cz } );
-			auto& voxel = brick->voxels[x + BRICK_SIZE * ( y + BRICK_SIZE * z )];
-			if ( !replaces( q, voxel.distance ) ) continue;
+			const uint32_t v = x + BRICK_SIZE * ( y + BRICK_SIZE * z );
+			auto& voxel = brick->voxels[v];
+			// the nearest surface gives the distance; what the voxel is of is the nearest's too, but a light's within a voxel of it, whatever is
+			// nearer (a slot's sides, the floor at its lip), and kept against nearer ones that are no light
+			// a light's share of the voxel: how much of its footprint it covers (its emission over the voxel is that of the light's area there: a
+			// strip narrower than a voxel sends what it is, not a voxel's worth)
+			float share = 0.0f;
+			// (within a voxel of it, or in front of it up to the band: a light at the top of a slot deeper than a voxel, Portal's recessed strips
+			// 16 units up a ceiling 4 wide, was of voxels inside the ceiling that no ray reads; in front it is of those at the slot's mouth)
+			if ( triangle.light && ( d <= vs || limen::vector::dot( n, away ) > 0.0f ) ) {
+				const pod::Vector2f centre = { p[u0], p[u1] }, half = { vs * 0.5f, vs * 0.5f };
+				share = std::min( clippedArea( flat, centre - half, centre + half ) / ( vs * vs * slant ), 1.0f );
+			}
+			const bool lighting = share > 0.0f;
+			const bool nearer = replaces( q, voxel.distance ), had = voxel.distance != VOXEL_UNKNOWN && brick->isLit( v );
+			// another triangle of the light it is of: their shares add
+			if ( lighting && had && voxel.material == uint16_t( std::min<uint32_t>( triangle.material, 0xFFFF ) ) ) {
+				voxel.s = uint16_t( std::min<uint32_t>( uint32_t( voxel.s ) + uint32_t( std::lround( share * 65535.0f ) ), 0xFFFF ) );
+				if ( nearer ) voxel.distance = q;
+				continue;
+			}
+			const bool takes = lighting ? nearer || !had : nearer && !had;
+			if ( !nearer && !takes ) continue;
 			if ( voxel.distance == VOXEL_UNKNOWN ) ++this->m_known;
-			voxel.distance = q;
+			if ( nearer ) voxel.distance = q;
+			if ( !takes ) continue;
+			brick->setLit( v, lighting );
 			voxel.material = uint16_t( std::min<uint32_t>( triangle.material, 0xFFFF ) );
 			voxel.normal = packed;
 			voxel.lightmap = 0; voxel.s = 0; voxel.t = 0;
+			// a light's voxel has its share and no lightmap (what it sends is its light, what falls on it next to nothing)
+			if ( triangle.light ) { voxel.s = uint16_t( std::lround( share * 65535.0f ) ); voxel.t = LIGHT_SHARE; continue; }
 			if ( hasLightmap ) {
 				const pod::Vector3f e2 = nearest - a;
 				const float d20 = limen::vector::dot( e2, e0 ), d21 = limen::vector::dot( e2, e1 );

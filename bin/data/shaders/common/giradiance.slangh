@@ -22,9 +22,12 @@ int3 giBrickCell( uint brick ) {
 	return int3( asint( giPages[at] ), asint( giPages[at + 1] ), asint( giPages[at + 2] ) );
 }
 
+// reads take the moving channel (the static voxels' light from the lights that move alone) and leave what moves out (giDynBounce has it)
+static bool giReadMoving = false;
 // radiance at a point: 0 voxels, 1-3 brick levels, 4-7 lattice levels
 float4 giRadianceAt( float3 p, uint level ) {
 	const float4 s = giStaticRadianceAt( p, level );
+	if ( giReadMoving ) return s;
 	if ( !giDynPresent() ) return s;
 	const float4 d = giDynRadianceAt( p, level );
 	if ( d.a <= 0.0 ) return s;
@@ -71,7 +74,8 @@ float4 giStaticRadianceAt( float3 p, uint level ) {
 		const uint n = 8u >> level;
 		const int3 local = clamp( int3( floor( ( p - float3( cell ) * brickSize ) / ( voxelSize * float( 1u << level ) ) ) ), int3( 0 ), int3( int( n ) - 1 ) );
 		const uint base = level == 0u ? 0u : ( level == 1u ? GI_LEVEL1 : ( level == 2u ? GI_LEVEL2 : GI_LEVEL3 ) );
-		return giUnpack( giRadiance[brick * GI_ENTRIES + base + uint( local.x ) + n * ( uint( local.y ) + n * uint( local.z ) )] );
+		const uint entry = brick * GI_ENTRIES + base + uint( local.x ) + n * ( uint( local.y ) + n * uint( local.z ) );
+		return giUnpack( giReadMoving ? giRadianceMoving[entry] : giRadiance[entry] );
 	}
 	const uint k = min( level - 3u, 4u );
 	const int3 rel = cell - giStaticCellMin();
@@ -79,7 +83,8 @@ float4 giStaticRadianceAt( float3 p, uint level ) {
 	if ( any( rel < 0 ) || any( uint3( rel ) >= dims ) ) return float4( 0 );
 	const uint3 d = ( dims + ( 1u << k ) - 1u ) >> k;
 	const uint3 c = uint3( rel ) >> k;
-	return giUnpack( giLattice[giPages[12 + k - 1u] + c.x + d.x * ( c.y + d.y * c.z )] );
+	const float4 lattice = giUnpack( giLattice[giPages[12 + k - 1u] + c.x + d.x * ( c.y + d.y * c.z )] );
+	return giReadMoving ? float4( 0, 0, 0, lattice.a ) : lattice; // (the lattice has the whole light: of the moving channel, its opacity)
 }
 
 // mean of four cones about the normal, one copy of the trace in a loop to keep shaders small
@@ -96,7 +101,7 @@ float4 giBounceCones( float3 origin, float3 normal ) {
 void giLitPass( uint index, uint kind, uint tick ) {
 	float3 world = float3( 0 ), normal = float3( 0, 1, 0 );
 	float3 albedo = float3( 0.7 ), emissive = float3( 0 );
-	float metallic = 0.0, roughness = 1.0;
+	float metallic = 0.0, roughness = 1.0, lightShare = 1.0;
 	uint material = 0xFFFFFFFFu, lightmap = 0u, brick = 0u, local = 0u;
 	float2 st = float2( 0 );
 	const float voxelSize = giStaticVoxelSize();
@@ -112,6 +117,8 @@ void giLitPass( uint index, uint kind, uint tick ) {
 		normal = giStaticDecodeNormal( packed.y & 0xFFFFu );
 		lightmap = packed.y >> 16; // the index of its texture plus one
 		st = float2( float( packed.z & 0xFFFFu ), float( packed.z >> 16 ) ) / 65535.0;
+		// a light's voxel: how much of its footprint the light covers (BrickGrid::add), in its st
+		if ( lightmap == 0u && ( packed.z >> 16 ) == 0xFFFFu ) lightShare = st.x;
 		const int3 cell = giBrickCell( brick );
 		const int3 l = int3( int( local & 7u ), int( ( local >> 3 ) & 7u ), int( local >> 6 ) );
 		world = ( float3( cell * 8 + l ) + 0.5 ) * voxelSize - normal * distance; // the voxel's centre, put on the surface
@@ -129,6 +136,19 @@ void giLitPass( uint index, uint kind, uint tick ) {
 		normal = giStaticDecodeNormal( w1 & 0xFFFFu );
 		const int3 c = giDynFromIndex( index );
 		world = ( float3( giDynBase() + c ) + 0.5 ) * voxelSize - normal * ( float( distance ) / 32766.0 * giStaticBand() );
+		// its lightmap where its triangle has one (a door, a lift, a func_brush of the map's: drawn with VRAD's light, and lit as a prop here)
+		const GIDynTriangle t = giDynTriangle( giDynamic[GI_DYN_W2 + index] );
+		if ( t.valid && t.lightmap >= 0 ) {
+			const float3 at = giClosestOnTriangle( world, t.p[0], t.p[1], t.p[2] );
+			const float3 e0 = t.p[1] - t.p[0], e1 = t.p[2] - t.p[0], e2 = at - t.p[0];
+			const float d00 = dot( e0, e0 ), d01 = dot( e0, e1 ), d11 = dot( e1, e1 ), d20 = dot( e2, e0 ), d21 = dot( e2, e1 );
+			const float denominator = d00 * d11 - d01 * d01;
+			if ( abs( denominator ) > 1.0e-12 ) {
+				const float v = ( d11 * d20 - d01 * d21 ) / denominator, w = ( d00 * d21 - d01 * d20 ) / denominator;
+				st = saturate( ( 1.0 - v - w ) * t.st[0] + v * t.st[1] + w * t.st[2] );
+				lightmap = uint( t.lightmap ) + 1u;
+			}
+		}
 	} else {
 		const uint n = min( ubo.settings.proxies.count, uint( GI_PROXIES ) );
 		if ( index >= n * 6u * GI_PROXY_FACE ) return;
@@ -165,6 +185,8 @@ void giLitPass( uint index, uint kind, uint tick ) {
 		// an unlit one sends its colour whatever lights it
 		unlit = ( m.flags & MATERIAL_UNLIT ) != 0;
 		if ( unlit && m.modeAlpha != 3 ) emissive += albedo;
+		// what it sends as a light, where it is one (a Source texture light: as bright as VRAD lit the room by it, not as its texture is drawn)
+		if ( any( m.colorLight.rgb > 0.0 ) ) emissive = m.colorLight.rgb * lightShare;
 		metallic = m.factorMetallic;
 		roughness = m.factorRoughness;
 	}
@@ -197,14 +219,24 @@ void giLitPass( uint index, uint kind, uint tick ) {
 	// lightmap light is baked in already, so only the dynamic lights are added on top
 	float3 baked = float3( 0 );
 	const uint lightmapTexture = lightmap - 1u;
-	if ( kind == 0u && !unlit && lightmap != 0u && bool( ubo.settings.lighting.useLightmaps ) && validTextureIndex( lightmapTexture ) ) {
+	if ( kind <= 1u && !unlit && lightmap != 0u && bool( ubo.settings.lighting.useLightmaps ) && validTextureIndex( lightmapTexture ) ) {
 		surface.material.lightmapped = true;
 		baked = decodeRGBE( sampleTexture( lightmapTexture, st, 0.0 ) ).rgb;
 	}
 
-	lightMaskBase = kind == 0u ? giLightMaskOfVoxel( brick * 512u + local ) : LIGHT_NO_MASK;
+	// a voxel's own mask; a mover's the masks of the static voxels about it (it had none: lit through walls)
+	lightMaskCount = 0u;
+	if ( kind == 0u ) { const uint mask = giLightMaskOfVoxel( brick * 512u + local ); if ( mask != LIGHT_NO_MASK ) { lightMaskBases[0] = mask; lightMaskCount = 1u; } }
+	else if ( kind == 1u ) lightMaskGather( world, normal );
 	if ( !unlit ) lambert();
-	lightMaskBase = LIGHT_NO_MASK;
+	// the part of it from the lights that move alone, for what a lightmap lights to gather (its own light has the rest): a lightmapped voxel's
+	// lambert took only those already
+	float3 moving = float3( 0 );
+	if ( kind == 0u && !unlit ) {
+		if ( surface.material.lightmapped ) moving = surface.light.rgb;
+		else { const float4 kept = surface.light; surface.light = float4( 0 ); lambertMovingOnly = true; lambert(); lambertMovingOnly = false; moving = surface.light.rgb; surface.light = kept; }
+	}
+	lightMaskCount = 0u;
 	if ( surface.material.lightmapped ) {
 		const float3 F0 = lerp( float3( 0.04 ), albedo, metallic );
 		surface.light.rgb += ( ( float3( 1.0 ) - F0 ) * ( 1.0 - metallic ) + metallic ) * albedo * baked; // (a metal's share as it comes, see below)
@@ -223,20 +255,26 @@ void giLitPass( uint index, uint kind, uint tick ) {
 	// clamp to what the cones can use, a voxel next to a light overflows half floats
 	float3 radiance = surface.light.rgb + emissive;
 	radiance = any( isnan( radiance ) ) ? float3( 0 ) : clamp( radiance, float3( 0 ), float3( GI_MAX_RADIANCE ) );
-	if ( kind == 0u ) giRadiance[brick * GI_ENTRIES + local] = giPack( float4( radiance, 1.0 ) );
+	if ( kind == 0u ) {
+		giRadiance[brick * GI_ENTRIES + local] = giPack( float4( radiance, 1.0 ) );
+		giRadianceMoving[brick * GI_ENTRIES + local] = giPack( float4( any( isnan( moving ) ) ? float3( 0 ) : clamp( moving, float3( 0 ), float3( GI_MAX_RADIANCE ) ), 1.0 ) );
+	}
 	else if ( kind == 1u ) giDynRadiance[index] = giPack( float4( radiance, 1.0 ) );
 	else giCascades[GI_PROXY_BASE + index] = giPack( float4( radiance, 1.0 ) );
 }
 
 static const float GI_LIGHT_REACH = 2.3;
-static const uint GI_LIGHT_SPREAD = 256u;
+static const uint GI_LIGHT_BUDGET = 1024u; // limen::gi::GI_LIGHT_BUDGET
 // stop distance in voxels: lamps tight (cone trace wants fuzz), sun half a voxel so thin roofs still stop it
 // plane test: how close to the surface point a ray may cross the plane, wider stops rays going by an edge
 static const float GI_LIGHT_PLANE = 1.0;
 static const float GI_LIGHT_PLANE_WIDTH = 0.6;
 static const float GI_LAMP_STOP = 0.16;
 static const float GI_SUN_STOP = 0.5;
-// nearest surface point and normal of the voxel a point is in, false if none within 1.5 voxels
+// whether a voxel hides a light from what is beyond it: in a lightmapped world only what a lightmap lights, its brushes, as VRAD's lights are
+// hidden (a prop, a door or the glass about a lift is its shadow's to say: the masks are which lights may be left out, not shadows), else anything
+bool giLightStopsAt( uint3 packed ) { return giPages[25] == 0u || ( packed.y >> 16 ) != 0u; }
+// nearest surface point and normal of the voxel a point is in, false if none within 1.5 voxels (or it hides no light)
 bool giLightPlane( float3 p, out float3 surfacePoint, out float3 surfaceNormal ) {
 	const float brickSize = giStaticBrickSize(), voxelSize = giStaticVoxelSize();
 	surfacePoint = float3( 0 ); surfaceNormal = float3( 0, 1, 0 );
@@ -248,7 +286,7 @@ bool giLightPlane( float3 p, out float3 surfacePoint, out float3 surfaceNormal )
 	const int word = int( packed.x << 16 ) >> 16;
 	if ( word == 32767 ) return false;
 	const float distance = float( word ) / 32766.0 * giStaticBand();
-	if ( abs( distance ) > voxelSize * 1.5 ) return false;
+	if ( abs( distance ) > voxelSize * 1.5 || !giLightStopsAt( packed ) ) return false;
 	surfaceNormal = giStaticDecodeNormal( packed.y & 0xFFFFu );
 	surfacePoint = ( float3( cell * 8 + l ) + 0.5 ) * voxelSize - surfaceNormal * distance;
 	return true;
@@ -271,7 +309,12 @@ float giLightRay( float3 origin, float3 direction, float tMax, float stop ) {
 			continue;
 		}
 		const float distance = giStaticWorldDistance( p );
-		if ( distance < voxelSize * stop ) return t;
+		if ( distance < voxelSize * stop ) {
+			const int3 l = clamp( int3( floor( p / voxelSize ) ) - cell * 8, int3( 0 ), int3( 7 ) );
+			if ( giLightStopsAt( giVoxelWords( brick * 512u + uint( l.x ) + 8u * ( uint( l.y ) + 8u * uint( l.z ) ) ) ) ) return t;
+			t += voxelSize; // (through what hides no light, a voxel a step: a quarter crept through props for the whole budget)
+			continue;
+		}
 		const float step = max( distance * 0.9, voxelSize * 0.25 );
 		// thin surfaces have both sides in front, so stop the step at the voxel's plane near a surface
 		if ( distance < voxelSize * GI_LIGHT_PLANE ) {
@@ -324,12 +367,14 @@ bool giLightVisible( Light light, float3 surfacePoint, float3 normal ) {
 	return false;
 }
 // voxel for this thread and whether it has a mask (within a voxel of a surface)
+// (the voxels have their turns GI_LIGHT_BUDGET a frame, across the bricks and then along them, whatever the size of the grid: a voxel of every
+// brick a frame was ~30 ms a frame for seconds as a large map began)
 bool giLightMaskVoxel( uint slot, out uint voxelIndex, out float3 origin, out float3 normal ) {
-	const uint perBrick = 512u / GI_LIGHT_SPREAD;
-	const uint brick = slot / perBrick;
 	voxelIndex = 0u; origin = float3( 0 ); normal = float3( 0, 1, 0 );
-	if ( brick >= giPages[10] ) return false;
-	const uint local = ( ubo.settings.proxies.lightTick % GI_LIGHT_SPREAD ) + GI_LIGHT_SPREAD * ( slot % perBrick );
+	const uint bricks = giPages[10];
+	if ( slot >= GI_LIGHT_BUDGET || bricks == 0u ) return false;
+	const uint turn = ubo.settings.proxies.lightTick * GI_LIGHT_BUDGET + slot;
+	const uint brick = turn % bricks, local = ( turn / bricks ) % 512u;
 	voxelIndex = brick * 512u + local;
 	const float voxelSize = giStaticVoxelSize();
 	const uint3 packed = giVoxelWords( voxelIndex );
@@ -380,14 +425,17 @@ void giBrickLevels( uint index, uint tick ) {
 	const uint base = e < 64u ? GI_LEVEL1 : ( e < 72u ? GI_LEVEL2 : GI_LEVEL3 );
 	const uint span = 8u / n;
 	const uint3 c = uint3( at % n, ( at / n ) % n, at / ( n * n ) );
-	float3 sum = float3( 0 );
+	float3 sum = float3( 0 ), moved = float3( 0 );
 	float weight = 0.0, opacity = 0.0;
 	for ( uint z = 0; z < span; ++z ) for ( uint y = 0; y < span; ++y ) for ( uint x = 0; x < span; ++x ) {
 		const uint3 v = c * span + uint3( x, y, z );
-		const float4 r = giUnpack( giRadiance[brick * GI_ENTRIES + v.x + 8u * ( v.y + 8u * v.z )] );
+		const uint entry = brick * GI_ENTRIES + v.x + 8u * ( v.y + 8u * v.z );
+		const float4 r = giUnpack( giRadiance[entry] );
 		sum += r.rgb * r.a; weight += r.a; opacity = max( opacity, r.a );
+		moved += giUnpack( giRadianceMoving[entry] ).rgb * r.a; // (the moving channel's levels, by the same weights)
 	}
 	giRadiance[brick * GI_ENTRIES + base + at] = giPack( float4( weight > 0.0 ? sum / weight : float3( 0 ), opacity ) );
+	giRadianceMoving[brick * GI_ENTRIES + base + at] = giPack( float4( weight > 0.0 ? moved / weight : float3( 0 ), opacity ) );
 }
 
 void giLatticeLevel( uint index, uint k ) {
@@ -441,10 +489,29 @@ float3 giOctahedral( uint2 cell, uint res ) {
 	return normalize( n );
 }
 
+// how much of a cosine lobe about N a cell of c0's 4 x 4 directions takes: its four quarters' (at its centre alone, a face up took 4 of the 16
+// and the 8 about the horizon none, ±10-25% off the light it gathers and up to 2x at a slope)
+float giCellCosine( float3 N, uint d ) {
+	const uint2 cell = uint2( d & 3u, d >> 2 ) * 2u;
+	return 0.25 * ( max( dot( N, giOctahedral( cell, 8u ) ), 0.0 ) + max( dot( N, giOctahedral( cell + uint2( 1, 0 ), 8u ) ), 0.0 )
+		+ max( dot( N, giOctahedral( cell + uint2( 0, 1 ), 8u ) ), 0.0 ) + max( dot( N, giOctahedral( cell + uint2( 1, 1 ), 8u ) ), 0.0 ) );
+}
 // what the next cascade has in this cell's direction: 8 trilinear probes, solid ones left out
-float4 giCascadeParent( uint c, float3 x, uint2 cell, uint reach ) {
+// whether nothing is between two points: a child's ray where its interval ends and a parent's where its begins
+bool giCascadeOpen( float3 a, float3 b ) {
+	const float3 ab = b - a;
+	const float span = length( ab );
+	if ( span < 1.0e-4 ) return true;
+	return !giStaticTraceN( a, ab / span, span, 24u, 0u ).hit;
+}
+// a child's ray that met nothing takes its parents' for its way: those whose ray starts where the child's would go on (the probes being in
+// sight of each other was all that was asked: a parent's ray starts up to 1.8 m from the child's, past a wall the child's ray would have met,
+// and read the next room's light, or inside the wall and read black)
+float4 giCascadeParent( uint c, float3 x, uint2 cell, uint reach, float3 w ) {
 	const uint pc = c + 1u;
 	const float s = giCascadeSpacing( pc );
+	const float t1 = giCascadeStart( pc );
+	const float3 end = x + w * t1;
 	const float3 q = ( x - giCascadeOrigin() ) / s - 0.5;
 	const float3 base = floor( q );
 	const float3 f = q - base;
@@ -455,8 +522,9 @@ float4 giCascadeParent( uint c, float3 x, uint2 cell, uint reach ) {
 		const int3 corner = int3( int( k & 1u ), int( ( k >> 1 ) & 1u ), int( ( k >> 2 ) & 1u ) );
 		const int3 idx = clamp( int3( base ) + corner, int3( 0 ), int3( int( probes ) - 1 ) );
 		const float3 w3 = lerp( 1.0 - f, f, float3( corner ) );
-		const float w = w3.x * w3.y * w3.z;
-		if ( ( reach & ( 1u << k ) ) == 0u ) continue;
+		const float weightOf = w3.x * w3.y * w3.z;
+		if ( ( reach & ( 1u << k ) ) == 0u || weightOf <= 0.0 ) continue;
+		if ( !giCascadeOpen( end, giCascadeOrigin() + ( float3( idx ) + 0.5 ) * s + w * t1 ) ) continue;
 		const uint probe = uint( idx.x ) + probes * ( uint( idx.y ) + probes * uint( idx.z ) );
 		float4 mean = float4( 0 );
 		bool valid = true;
@@ -466,8 +534,8 @@ float4 giCascadeParent( uint c, float3 x, uint2 cell, uint reach ) {
 			if ( entry.a < 0.0 ) { valid = false; break; }
 			mean += entry * 0.25;
 		}
-		if ( !valid || w <= 0.0 ) continue;
-		sum += mean.rgb * w; visibility += mean.a * w; weight += w;
+		if ( !valid ) continue;
+		sum += mean.rgb * weightOf; visibility += mean.a * weightOf; weight += weightOf;
 	}
 	if ( weight <= 0.0 ) return float4( 0, 0, 0, -1 );
 	return float4( sum / weight, visibility / weight );
@@ -530,14 +598,20 @@ float4 giDynRadianceFacing( float3 p, float3 face ) {
 }
 
 // radiance at a probe ray's hit, read a little off the surface; no opaque voxel in reach (corner, thin wall) retries closer in
+// (the field the hit named first, then the other: where a prop rests on a floor the nearer voxel is the prop's and the floor's light is the
+// other field's, and the one named had none there: black)
 float3 giCascadeHitRadiance( float3 hit, float3 face, uint field ) {
 	const float voxel = giStaticVoxelSize();
 	float3 radiance = float3( 0 );
-	[loop] for ( uint i = 0; i < 3u; ++i ) {
-		const float3 at = hit + face * ( voxel * ( 0.75 - 0.375 * float( i ) ) );
-		const float4 lit = field == 1u ? giDynRadianceFacing( at, face ) : giRadianceFacing( at, face );
-		radiance = lit.rgb;
-		if ( lit.a > 0.05 ) break;
+	[loop] for ( uint pass = 0u; pass < 2u; ++pass ) {
+		const uint which = pass == 0u ? field : 1u - min( field, 1u );
+		if ( which == 1u && !giDynLive() ) continue;
+		[loop] for ( uint i = 0; i < 3u; ++i ) {
+			const float3 at = hit + face * ( voxel * ( 0.75 - 0.375 * float( i ) ) );
+			const float4 lit = which == 1u ? giDynRadianceFacing( at, face ) : giRadianceFacing( at, face );
+			if ( lit.a > 0.05 ) return lit.rgb;
+			if ( pass == 0u ) radiance = lit.rgb;
+		}
 	}
 	return radiance;
 }
@@ -584,12 +658,15 @@ struct GIDynTriangle {
 	float3 p[3]; // in the world
 	float3 n;
 	uint material;
+	int lightmap; // its instance's, -1 none
+	float2 st[3];
 };
 
 // triangle T of what moves, its instance is found by the triangles before each
 GIDynTriangle giDynTriangle( uint T ) {
 	GIDynTriangle t;
 	t.valid = false; t.moved = false; t.p[0] = t.p[1] = t.p[2] = float3( 0 ); t.n = float3( 0, 1, 0 ); t.material = 0u;
+	t.lightmap = -1; t.st[0] = t.st[1] = t.st[2] = float2( 0 );
 	const uint count = giDynDraws[0];
 	if ( count == 0u || T >= giDynDraws[1] ) return t;
 	uint lo = 0u, hi = count;
@@ -634,6 +711,11 @@ GIDynTriangle giDynTriangle( uint T ) {
 	}
 	t.n = length( sum ) > 1.0e-8 ? normalize( sum ) : float3( 0, 1, 0 );
 	t.material = instance.materialID;
+	if ( isValidAddress( ia.st ) && validTextureIndex( instance.lightmapID ) ) {
+		float* sts = (float*) ia.st;
+		t.lightmap = instance.lightmapID;
+		[unroll] for ( uint k = 0u; k < 3u; ++k ) t.st[k] = float2( sts[indices[k] * 2u + 0u], sts[indices[k] * 2u + 1u] );
+	}
 	t.valid = true;
 	t.moved = instance.jointID >= 0 || !( all( object.model[0] == object.previous[0] ) && all( object.model[1] == object.previous[1] ) && all( object.model[2] == object.previous[2] ) && all( object.model[3] == object.previous[3] ) );
 	return t;
@@ -729,9 +811,12 @@ void giDynResolve( uint index ) {
 		const float3 p = ( float3( giDynBase() + c ) + 0.5 ) * vs;
 		const float3 away = p - giClosestOnTriangle( p, t.p[0], t.p[1], t.p[2] );
 		const float d = length( away );
-		const int q = int( round( ( dot( t.n, away ) >= 0.0 ? d : -d ) / band * 32766.0 ) );
+		// behind a mover's triangle is inside only within a voxel of it (a shell: see BrickGrid::add), a lightmapped brush's all of the band
+		const bool behind = dot( t.n, away ) < 0.0 && ( t.lightmap >= 0 || d <= vs );
+		const int q = int( round( ( behind ? -d : d ) / band * 32766.0 ) );
 		giDynamic[GI_DYN_W0 + at] = ( uint( q ) & 0xFFFFu ) | ( giDynEpochValue << 16u );
 		giDynamic[GI_DYN_W1 + at] = giDynPackNormal( t.n ) | ( min( t.material, 0xFFFFu ) << 16u );
+		giDynamic[GI_DYN_W2 + at] = key & 0x1FFFFu;
 		const uint flag = giDynFlagIndex( c >> 3 );
 		if ( ( giDynamic[flag] & 1u ) == 0u ) InterlockedOr( giDynamic[flag], 1u );
 	}
@@ -1002,7 +1087,8 @@ void giCascadePass( uint index, uint c, uint tick ) {
 		// the ray's interval, then the rest of it if the next cascade has nothing
 		float3 base = x + w * t0;
 		float length = t1 - t0;
-		uint iterations = 48u;
+		// steps for its length: a ray along a floor moves a fifth of a metre a step, and 48 took c3 half of its 48 m, c2 9 of its 12
+		uint iterations = max( 48u, uint( ceil( length / ( giStaticVoxelSize() * 0.6 ) ) ) );
 		bool hitSomething = false;
 		float3 hitAt = float3( 0 ), hitFace = float3( 0, 1, 0 );
 		uint hitField = 0u;
@@ -1020,15 +1106,16 @@ void giCascadePass( uint index, uint c, uint tick ) {
 				hitField = hit.voxel.field;
 				break;
 			}
-			if ( phase != 0u ) break;
-			if ( c + 1u >= GI_CASCADE_COUNT ) { result = float4( 0, 0, 0, 1 ); break; }
-			const float4 parent = giCascadeParent( c, x, uint2( direction % res, direction / res ), probeWord.y );
+			// (a ray whose steps ran out met what it did not see: not the sky, which indoors was the light_environment's ambient)
+			if ( phase != 0u ) { if ( hit.spent ) result = float4( 0, 0, 0, 0 ); break; }
+			if ( c + 1u >= GI_CASCADE_COUNT ) { result = float4( 0, 0, 0, hit.spent ? 0.0 : 1.0 ); break; }
+			const float4 parent = giCascadeParent( c, x, uint2( direction % res, direction / res ), probeWord.y, w );
 			result = parent;
 			if ( parent.a >= 0.0 ) break;
 			result = float4( 0, 0, 0, 1 );
 			base = x + w * t1;
 			length = giCascadeStart( GI_CASCADE_COUNT ) - t1;
-			iterations = 64u;
+			iterations = max( 64u, uint( ceil( length / ( giStaticVoxelSize() * 0.6 ) ) ) );
 		}
 		if ( hitSomething ) result = float4( giCascadeHitRadiance( hitAt, hitFace, hitField ), 0.0 );
 	}
@@ -1081,7 +1168,10 @@ float giCascadeProbeWeight( float3 P, float3 N, float3 target, float3 at ) {
 			}
 			const float rises = length( rise );
 			if ( rises > 1.0e-3 ) {
-				const float3 away = rise / rises;
+				// turned to the probe's side: a surface a voxel thick (a desk top, a partition, a door) holds one face's normal for both, and from
+				// the other side a probe under it counted for what is on it
+				float3 away = rise / rises;
+				if ( dot( away, dir ) > 0.0 ) away = -away;
 				blocked = max( blocked, smoothstep( 0.02, 0.12, dot( where - target, away ) - f ) );
 			}
 			t += hit.t + voxel * 0.5;
@@ -1123,7 +1213,7 @@ float4 giCascadeGather( float3 P, float3 N, out float coverage ) {
 		for ( uint d = 0; d < 16u; ++d ) {
 			const float4 entry = giUnpack( giCascades[GI_CASCADE_BASE[0] + probe * 16u + d] );
 			if ( entry.a < 0.0 ) { valid = false; break; }
-			const float c = max( dot( N, giOctahedral( uint2( d & 3u, d >> 2 ), 4u ) ), 0.0 );
+			const float c = giCellCosine( N, d );
 			radiance += entry.rgb * c; seen += entry.a * c; total += c;
 		}
 		if ( !valid || total <= 0.0 || w <= 0.0 ) continue;
@@ -1141,6 +1231,7 @@ float4 giCascadeGatherLight( float3 P, float3 N, out float coverage ) {
 	const float3 q = ( P + N * ( s * 0.5 ) - giCascadeOrigin() ) / s - 0.5;
 	const float3 base = floor( q );
 	const float3 f = q - base;
+	const float3 target = giCascadeTarget( P, N );
 	float3 sum = float3( 0 );
 	float visibility = 0.0, weight = 0.0;
 	GI_UNROLL8 for ( uint k = 0; k < 8u; ++k ) {
@@ -1152,7 +1243,7 @@ float4 giCascadeGatherLight( float3 P, float3 N, out float coverage ) {
 		w *= smoothstep( 0.0, 0.04, w );
 		if ( w <= 0.0 ) continue;
 		const float3 at = giCascadeOrigin() + ( float3( idx ) + 0.5 ) * s;
-		w *= smoothstep( -0.5 * s, 0.1 * s, dot( at - P, N ) );
+		w *= giCascadeProbeWeight( P, N, target, at ); // (the plane alone let probes across a wall within 1.5 m count)
 		if ( w <= 0.0 ) continue;
 		const uint probe = uint( idx.x ) + GI_PROBES * ( uint( idx.y ) + GI_PROBES * uint( idx.z ) );
 		float3 radiance = float3( 0 );
@@ -1161,7 +1252,7 @@ float4 giCascadeGatherLight( float3 P, float3 N, out float coverage ) {
 		for ( uint d = 0; d < 16u; ++d ) {
 			const float4 entry = giUnpack( giCascades[GI_CASCADE_BASE[0] + probe * 16u + d] );
 			if ( entry.a < 0.0 ) { valid = false; break; }
-			const float c = max( dot( N, giOctahedral( uint2( d & 3u, d >> 2 ), 4u ) ), 0.0 );
+			const float c = giCellCosine( N, d );
 			radiance += entry.rgb * c; seen += entry.a * c; total += c;
 		}
 		if ( !valid || total <= 0.0 ) continue;
@@ -1191,7 +1282,7 @@ float3 giCascadeCornerDebug( float3 P, float3 N, uint k ) {
 	for ( uint d = 0; d < 16u; ++d ) {
 		const float4 entry = giUnpack( giCascades[GI_CASCADE_BASE[0] + probe * 16u + d] );
 		if ( entry.a < 0.0 ) return float3( 1, 0, 0 );
-		const float c = max( dot( N, giOctahedral( uint2( d & 3u, d >> 2 ), 4u ) ), 0.0 );
+		const float c = giCellCosine( N, d );
 		radiance += entry.rgb * c; total += c;
 	}
 	return total > 0.0 ? radiance / total * ( 0.4 + 0.6 * weight ) : float3( 0.2 );
@@ -1226,7 +1317,7 @@ void giCascadeDebug() {
 	const float4 rc = giCascadeGather( P, N, coverage );
 	const int what = int( ubo.settings.mode.parameters.y );
 	float3 color = float3( 0 );
-	if ( rc.a < 0.0 && ( what < 3 || what > 10 ) ) color = float3( 1, 0, 1 );
+	if ( rc.a < 0.0 && what < 3 ) color = float3( 1, 0, 1 );
 	else if ( what == 1 ) color = float3( rc.a );
 	else if ( what == 2 ) {
 		const float s = giCascadeSpacing( 0u );
@@ -1243,6 +1334,35 @@ void giCascadeDebug() {
 		color = float3( counted / 8.0 );
 	} else if ( what == 9 ) {
 		color = float3( coverage );
+	} else if ( what == 11 || what == 15 ) {
+		// the reference the gather stands for: 256 cosine-weighted rays from the surface through the grid, each hit's radiance as a cascade
+		// ray reads it, a miss the sky's ambient; 15 through the static field alone, as VRAD's rays pass through every model
+		giTraceStaticOnly = what == 15;
+		const float3 origin = P + N * ( giStaticVoxelSize() * 1.5 );
+		const float3 up = abs( N.y ) < 0.99 ? float3( 0, 1, 0 ) : float3( 1, 0, 0 );
+		const float3 tx = normalize( cross( up, N ) ), ty = cross( N, tx );
+		float3 sum = float3( 0 );
+		[loop] for ( uint i = 0u; i < 256u; ++i ) {
+			const float u = ( float( i ) + 0.5 ) / 256.0, phi = float( i ) * 2.39996323;
+			const float r = sqrt( u );
+			const float3 w = normalize( tx * ( r * cos( phi ) ) + ty * ( r * sin( phi ) ) + N * sqrt( max( 1.0 - u, 0.0 ) ) );
+			const GIStaticHit hit = giStaticTraceN( origin, w, 64.0, 1024u, 2u );
+			if ( hit.hit ) sum += giCascadeHitRadiance( origin + w * hit.t, dot( hit.voxel.normal, w ) > 0.0 ? -hit.voxel.normal : hit.voxel.normal, hit.voxel.field );
+			else if ( !hit.spent ) sum += ubo.settings.lighting.ambient.rgb;
+		}
+		color = sum / 256.0;
+		giTraceStaticOnly = false;
+	} else if ( what == 12 || what == 13 ) {
+		// 12 what VRAD's rays read at a lightmapped surface (its lightmap times its texture's mean: its texdata's reflectivity), 13 what the grid's do
+		color = float3( 0, 0, 0.25 );
+		if ( surface.material.lightmapped && validTextureIndex( surface.instance.lightmapID ) && surface.instance.materialID < ubo.settings.lengths.materials ) {
+			const Material m = materials[surface.instance.materialID];
+			const float3 mean = m.colorBase.rgb * ( validTextureIndex( m.indexAlbedo ) ? sampleTexture( uint( m.indexAlbedo ), float2( 0.5 ), 16.0 ).rgb : float3( 1 ) );
+			color = what == 12 ? mean * decodeRGBE( sampleTexture( surface.instance.lightmapID, surface.st.xy, 0.0 ) ).rgb : giCascadeHitRadiance( P, N, 0u );
+		}
+	} else if ( what == 14 ) {
+		// what VRAD's ambient cube gives it, where it has one (its object's, from the map's leaf samples)
+		color = surface.object.ambient[0].w > 0.0 ? ambientCube( surface.object, N ) : float3( 0, 0, 0.25 );
 	} else if ( what == 10 ) {
 		const uint3 v = giProbeVotes( P + N * 0.5, 1.0 );
 		color = float3( float( v.x ), float( v.y ), float( v.z ) ) / 6.0;
@@ -1335,6 +1455,7 @@ void giCascadeDebug() {
 			}
 		}
 	}
+	if ( ubo.settings.mode.parameters.z > 0.0 && what != 7 && what != 8 ) color *= ubo.settings.mode.parameters.z; // (a scale to read it by)
 	surface.material.albedo.rgb = color;
 	surface.material.indirect.rgb = float3( 0 );
 	surface.fragment.rgb = color;
@@ -1589,7 +1710,8 @@ float4 giDiffuseAt( float3 P, float3 N, float3 origin ) {
 	if ( giCascadesOn() ) {
 		float coverage = 0.0;
 		const float4 rc = giCascadeGather( P, N, coverage );
-		const float trust = rc.a >= 0.0 ? 1.0 : 0.0;
+		// by how much of the probes about it count (one far one left was all of it; none was all cones)
+		const float trust = rc.a >= 0.0 ? smoothstep( 0.0, 0.5, coverage ) : 0.0;
 		if ( trust > 0.0 ) {
 			indirectDiffuse = float4( rc.rgb, 1.0 - rc.a );
 			cascaded = trust >= 1.0;
@@ -1777,6 +1899,11 @@ float3 giScreenReflection( float3 P, float3 N, float3 R, float roughness, out fl
 // what the grid says about a surface: four cones about the normal, plus a mirror cone
 static bool giAmbientInstead = false;
 
+// whether any light that moves is lit (then what a lightmap lights gathers the moving channel; with none it is as it was)
+bool giMovingLightsOn() {
+	for ( uint i = 0u; i < MAX_LIGHTS; ++i ) if ( lights[i].type < 0 && lights[i].power > 0.0 ) return true;
+	return false;
+}
 GIResult giStaticGI() {
 	GIResult gi = giNothing();
 	const float3 P = surface.position.world;
@@ -1794,6 +1921,12 @@ GIResult giStaticGI() {
 		float4 bounce = float4( 0 );
 		if ( strength > 0.0 ) for ( uint k = 0; k < 4u; ++k ) bounce += giConeTrace( start, LM_CONES[k], 1.1547, 96.0, surface.normal.world, true ) * 0.25;
 		else if ( !giScreenSample( P, N, bounce, true ) ) bounce = giDynBounce( P, surface.normal.world );
+		// what the lights that move (a flashlight, a flash, a light_dynamic) light about it, bounced: its lightmap has none of that
+		if ( strength <= 0.0 && giMovingLightsOn() ) {
+			giReadMoving = true;
+			bounce.rgb += giBounceCones( start, surface.normal.world ).rgb;
+			giReadMoving = false;
+		}
 		const float3 F0 = lerp( float3( 0.04 ), surface.material.albedo.rgb, surface.material.metallic );
 		gi.diffuse = bounce.rgb * ( float3( 1.0 ) - fresnelSchlickRoughness( F0, max( dot( surface.normal.world, normalize( surface.ray.origin - surface.position.world ) ), 0.0 ), surface.material.roughness ) ) * ( 1.0 - surface.material.metallic ) * surface.material.albedo.rgb * surface.material.occlusion * ( strength > 0.0 ? strength : 1.0 );
 		if ( surface.material.roughness >= 1.0 ) return gi;
@@ -1804,10 +1937,10 @@ GIResult giStaticGI() {
 	float4 indirectDiffuse = float4( 0 );
 	if ( !surface.material.lightmapped ) {
 		if ( !giScreenSample( P, N, indirectDiffuse, false ) ) {
-		#if MULTISAMPLING && !FORWARD
+		#if !FORWARD
+			// a pixel no sample fits (an edge, a crease) gathers its own: the ambient cube it took lit a prop's outline by another light
 			indirectDiffuse = giDiffuseAt( P, N, origin );
 		#else
-			// pixels with no sample get the scene's ambient
 			giAmbientInstead = true;
 			indirectDiffuse = float4( 0 );
 		#endif

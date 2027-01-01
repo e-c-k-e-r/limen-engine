@@ -360,6 +360,7 @@ namespace limen {
 			CAMERA, TIME, DRAW_COMMANDS, INSTANCES, ADDRESSES, LOD_METADATA, JOINTS, JOINTS_PREVIOUS, OBJECTS, MATERIALS, TEXTURES, LIGHTS,
 			// the static GI's (limen::gi: its bricks, their pages, radiance, lattice, surface, cascades, the lights' masks, what moves) and the path tracer's emitters
 			GI_PAGES, GI_VOXELS, GI_RADIANCE, GI_LATTICE, GI_SURFACE, GI_CASCADES, GI_LIGHT_MASK, GI_DYN_DRAWS, GI_DYNAMIC, GI_DYN_RADIANCE, PT_EMITTERS,
+			GI_RADIANCE_MOVING, // (the static voxels' light from what moves and dynamic lights alone: what a lightmapped surface gathers)
 			PORTALS, // (ViewPortals: written by the view that draws it, as its camera)
 			COUNT,
 		};

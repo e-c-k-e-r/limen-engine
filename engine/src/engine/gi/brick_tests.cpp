@@ -77,7 +77,9 @@ TEST(Brick_AClosedBoxIsNegativeInsideItAndPositiveOutside, {
 	limen::gi::BrickGrid grid( 0.25f, 3 );
 	const float h = 2.0f;
 	const pod::Vector3f v[8] = { {-h,-h,-h},{h,-h,-h},{h,h,-h},{-h,h,-h},{-h,-h,h},{h,-h,h},{h,h,h},{-h,h,h} };
-	auto quad = [&]( int a, int b, int c, int d, pod::Vector3f n ) { grid.add( tri( v[a], v[b], v[c], n ) ); grid.add( tri( v[a], v[c], v[d], n ) ); };
+	// a brush's (lightmapped): all of the band behind it is inside; a model's is a shell a voxel thick (Brick_AModelIsAShellAVoxelThick)
+	auto brush = [&]( Triangle t ) { t.lightmap = 0; return t; };
+	auto quad = [&]( int a, int b, int c, int d, pod::Vector3f n ) { grid.add( brush( tri( v[a], v[b], v[c], n ) ) ); grid.add( brush( tri( v[a], v[c], v[d], n ) ) ); };
 	quad( 0, 3, 2, 1, { 0, 0, -1 } ); quad( 4, 5, 6, 7, { 0, 0, 1 } ); quad( 0, 4, 7, 3, { -1, 0, 0 } ); quad( 1, 2, 6, 5, { 1, 0, 0 } ); quad( 0, 1, 5, 4, { 0, -1, 0 } ); quad( 3, 7, 6, 2, { 0, 1, 0 } );
 	float d = 0;
 	for ( const pod::Vector3f p : { pod::Vector3f{ 2.3f, 0.1f, 0.1f }, pod::Vector3f{ -2.3f, 0.1f, 0.1f }, pod::Vector3f{ 0.1f, 2.3f, 0.1f }, pod::Vector3f{ 0.1f, -2.3f, 0.1f }, pod::Vector3f{ 0.1f, 0.1f, 2.3f }, pod::Vector3f{ 0.1f, 0.1f, -2.3f } } ) {
@@ -89,6 +91,19 @@ TEST(Brick_AClosedBoxIsNegativeInsideItAndPositiveOutside, {
 	// past the corner of two faces, positive though one face is behind
 	EXPECT_TRUE( grid.distance( { 2.2f, 2.2f, 0.1f }, d ) ); EXPECT_GT( d, 0.0f );
 	EXPECT_FALSE( grid.distance( { 0.1f, 0.1f, 0.1f }, d ) );
+})
+
+TEST(Brick_AModelIsAShellAVoxelThick, {
+	// a model's box (no lightmap): behind its faces is inside within a voxel of them, air past that (an open back was a slab to rays)
+	limen::gi::BrickGrid grid( 0.25f, 3 );
+	const float h = 2.0f;
+	const pod::Vector3f v[8] = { {-h,-h,-h},{h,-h,-h},{h,h,-h},{-h,h,-h},{-h,-h,h},{h,-h,h},{h,h,h},{-h,h,h} };
+	auto quad = [&]( int a, int b, int c, int d, pod::Vector3f n ) { grid.add( tri( v[a], v[b], v[c], n ) ); grid.add( tri( v[a], v[c], v[d], n ) ); };
+	quad( 0, 3, 2, 1, { 0, 0, -1 } ); quad( 4, 5, 6, 7, { 0, 0, 1 } ); quad( 0, 4, 7, 3, { -1, 0, 0 } ); quad( 1, 2, 6, 5, { 1, 0, 0 } ); quad( 0, 1, 5, 4, { 0, -1, 0 } ); quad( 3, 7, 6, 2, { 0, 1, 0 } );
+	float d = 0;
+	EXPECT_TRUE( grid.distance( { 1.9f, 0.1f, 0.1f }, d ) ); EXPECT_LT( d, 0.0f ); // within a voxel behind its face
+	EXPECT_TRUE( grid.distance( { 1.6f, 0.1f, 0.1f }, d ) ); EXPECT_GT( d, 0.0f ); // past that
+	EXPECT_TRUE( grid.distance( { 2.3f, 0.1f, 0.1f }, d ) ); EXPECT_GT( d, 0.0f );
 })
 
 TEST(Brick_TheNearestSurfaceKeepsTheVoxelWhateverTheOrder, {
@@ -127,6 +142,41 @@ TEST(Brick_AVoxelHasTheMaterialAndNormalOfTheNearestSurface, {
 	EXPECT_TRUE( near != NULL );
 	if ( near ) { EXPECT_EQ( near->material, uint16_t( 9 ) ); const auto n = limen::gi::unpackNormal( near->normal ); EXPECT_LE( n.x, -0.99f ); }
 	EXPECT_TRUE( grid.voxelAt( { 0.0f, 1.0f, 0.0f } ) == NULL ); // nothing near that
+})
+
+TEST(Brick_ALightInASlotIsWhatTheVoxelsAtTheSlotsMouthAreOf, {
+	// a light 0.4 up a ceiling at 0 (facing down), the ceiling's edge at x 0: the voxels under the ceiling in front of the light, to the band,
+	// are of it, their distance the ceiling's (a slot narrower than a voxel, Portal's recessed strips 16 units up: the voxels within a voxel of the
+	// light are inside the ceiling, where no ray reads them). (What covers a light is not known to them: it is a slot to them as well.)
+	for ( int order = 0; order < 2; ++order ) {
+		limen::gi::BrickGrid grid( 0.25f, 3 );
+		auto a = tri( { -2, 0, -2 }, { 0, 0, -2 }, { 0, 0, 2 }, { 0, -1, 0 } ), b = tri( { -2, 0, -2 }, { 0, 0, 2 }, { -2, 0, 2 }, { 0, -1, 0 } );
+		a.material = b.material = 5;
+		auto c = tri( { -2, 0.4f, -2 }, { 2, 0.4f, -2 }, { 2, 0.4f, 2 }, { 0, -1, 0 } ), d = tri( { -2, 0.4f, -2 }, { 2, 0.4f, 2 }, { -2, 0.4f, 2 }, { 0, -1, 0 } );
+		c.material = d.material = 7; c.light = d.light = true;
+		if ( order == 0 ) { grid.add( a ); grid.add( b ); grid.add( c ); grid.add( d ); }
+		else { grid.add( c ); grid.add( d ); grid.add( a ); grid.add( b ); }
+		const auto* mouth = grid.voxelAt( { -0.1f, -0.1f, 0.1f } );
+		EXPECT_TRUE( mouth != NULL );
+		if ( mouth ) { EXPECT_EQ( mouth->material, uint16_t( 7 ) ); EXPECT_EQ( mouth->t, uint16_t( 0xFFFF ) ); EXPECT_GE( mouth->s, uint16_t( 65000 ) ); } // all of its footprint lit
+		float distance = 0;
+		EXPECT_TRUE( grid.distance( { -0.1f, -0.1f, 0.1f }, distance ) ); EXPECT_NEAR( std::abs( distance ), 0.125f, 0.002f ); // the ceiling's
+		const auto* behind = grid.voxelAt( { -0.1f, 0.9f, 0.1f } ); // behind the light past a voxel: none of it
+		if ( behind ) EXPECT_TRUE( behind->material != uint16_t( 7 ) || behind->s == 0 );
+	}
+})
+
+TEST(Brick_AStripNarrowerThanAVoxelLightsItsShareOfIt, {
+	// a lit strip 0.1 wide along z at x 0.05..0.15 (inside the voxel x 0..0.25): that voxel's share is 0.4, its neighbours' none
+	limen::gi::BrickGrid grid( 0.25f, 3 );
+	auto a = tri( { 0.05f, 0, -2 }, { 0.15f, 0, 2 }, { 0.15f, 0, -2 }, { 0, 1, 0 } ), b = tri( { 0.05f, 0, -2 }, { 0.05f, 0, 2 }, { 0.15f, 0, 2 }, { 0, 1, 0 } );
+	a.material = b.material = 3; a.light = b.light = true;
+	grid.add( a ); grid.add( b );
+	const auto* over = grid.voxelAt( { 0.1f, 0.1f, 0.6f } );
+	EXPECT_TRUE( over != NULL );
+	if ( over ) { EXPECT_EQ( over->t, uint16_t( 0xFFFF ) ); EXPECT_NEAR( over->s / 65535.0f, 0.4f, 0.01f ); }
+	const auto* beside = grid.voxelAt( { 0.35f, 0.1f, 0.6f } );
+	if ( beside ) EXPECT_LE( beside->s / 65535.0f, 0.01f );
 })
 
 TEST(Brick_AMergeEqualsAddingBothToOneGrid, {

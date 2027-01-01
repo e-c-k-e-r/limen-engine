@@ -9,6 +9,7 @@
 #include <limen/ext/valve/vtf.h>
 #include <limen/ext/valve/sky.h>
 #include <limen/ext/valve/falloff.h>
+#include <limen/ext/valve/texlight.h>
 #include <limen/ext/valve/vpk.h>
 #include <limen/ext/valve/addon.h>
 #include <limen/ext/valve/common.h>
@@ -322,6 +323,17 @@ namespace impl {
 		int32_t view_width, view_height;
 	};
 
+	// dworldlight_t: a light VRAD lit the map by, its texture lights' patches (emit_surface) among them
+	struct BspWorldLight {
+		static constexpr int32_t EMIT_SURFACE = 0;
+		pod::Vector3f origin, intensity, normal;
+		int32_t cluster, type, style;
+		float stopdot, stopdot2, exponent, radius;
+		float constantAttenuation, linearAttenuation, quadraticAttenuation;
+		int32_t flags, texinfo, owner;
+	};
+	static_assert( sizeof(BspWorldLight) == 88, "dworldlight_t is 88 bytes" );
+
 	struct BspBrush {
 		int32_t firstside, numsides;
 		int32_t contents;
@@ -385,7 +397,12 @@ namespace impl {
 		// physics: PHYSCOLLIDE, each brush model's IVP solids (its bytes, in physCollide), by model
 		limen::stl::vector<uint8_t> physCollide;
 		limen::stl::unordered_map<int32_t, limen::stl::vector<std::pair<const uint8_t*, size_t>>> solids;
-		// worldlight
+		// the lights VRAD lit it by (the low range's: its lightmaps are read from LIGHTING)
+		limen::stl::vector<impl::BspWorldLight> worldLights;
+		// its texture lights: each texinfo's material where it is a copy of its texdata's (-1: that one), and each material's light
+		limen::stl::vector<int32_t> texinfoMaterial;
+		struct TextureLight { limen::stl::string name, base; pod::Vector3f light; };
+		limen::stl::vector<TextureLight> textureLights;
 		// other
 
 		// the map's infodecals: position in source units and material
@@ -887,6 +904,8 @@ namespace impl {
 		impl::extractLump<impl::BspCubemap>(buffer, header->lumps[impl::BspLump::LUMP_CUBEMAPS], context.cubemaps);
 		impl::extractLump<impl::BspOverlay>(buffer, header->lumps[impl::BspLump::LUMP_OVERLAYS], context.overlays);
 		impl::extractLump<uint8_t>(buffer, header->lumps[impl::BspLump::LUMP_LIGHTING], context.lighting);
+		// (version 0: the 88 bytes above; a later game's 1 has more of each)
+		if ( const auto& lump = header->lumps[impl::BspLump::LUMP_WORLDLIGHTS]; lump.version == 0 && lump.length % sizeof(impl::BspWorldLight) == 0 ) impl::extractLump<impl::BspWorldLight>(buffer, lump, context.worldLights);
 		impl::extractLump<uint8_t>(buffer, header->lumps[impl::BspLump::LUMP_PHYSCOLLIDE], context.physCollide);
 		// (dphysmodel_t: model, data size, key data size, solid count; then each solid's size and bytes, then its key data; model -1 ends it)
 		for ( size_t at = 0; at + 16 <= context.physCollide.size(); ) {
@@ -1027,6 +1046,90 @@ namespace impl {
 			int32_t textureID = -1;
 			context.texdataToMaterial[texDataID] = impl::addMaterial( import, matName, textureID );
 			resources.materials[matName].indexAlbedo = textureID;
+		}
+	}
+
+	constexpr const char* LIGHTED = "|light:"; // a texture light's copy for its faces that send another light than its others (its texture scaled otherwise)
+	// VRAD's texture lights (lights.rad, and whatever .rad the map was compiled with: only their patches say how bright): the faces VRAD made
+	// emit_surface lights of (those it marked as lit, SURF_LIGHT) send as much as their patches do, as their material's light
+	// (pod::Material::colorLight), for the GI to light what has no lightmap by, as Source's ambient cubes and model lighting took them. A
+	// patch sends its texture light per tile of its texture, so a face of a texture scaled otherwise sends another: its texinfo's faces take a
+	// copy of the material with theirs (the light sent over the most of it is the material's own)
+	void readTextureLights( limen::graph::ImportContext& import, impl::BspContext& context ) {
+		limen::stl::vector<ext::valve::SurfaceEmitter> emitters;
+		for ( const auto& light : context.worldLights ) if ( light.type == impl::BspWorldLight::EMIT_SURFACE ) emitters.push_back( { light.origin, light.normal, light.intensity } );
+		if ( emitters.empty() ) return;
+		constexpr int32_t SURF_LIGHT = 0x1;
+		limen::stl::vector<ext::valve::EmittingFace> faces;
+		limen::stl::unordered_map<int32_t, float> areas; // by texinfo
+		for ( const auto& face : context.faces ) {
+			if ( face.texinfo < 0 || face.texinfo >= (int32_t) context.texinfos.size() || face.planenum >= context.planes.size() ) continue;
+			const auto& texinfo = context.texinfos[face.texinfo];
+			if ( !( texinfo.flags & SURF_LIGHT ) || texinfo.texData < 0 || texinfo.texData >= (int32_t) context.texdataToMaterial.size() || context.texdataToMaterial[texinfo.texData] < 0 ) continue;
+			if ( face.firstedge < 0 || face.numedges < 3 || (size_t) face.firstedge + face.numedges > context.surfedges.size() ) continue;
+			auto& out = faces.emplace_back();
+			out.normal = context.planes[face.planenum].normal; // (a face's plane faces as it does, whichever side of its node it is on: VRAD's patch normal)
+			out.area = face.area;
+			out.key = face.texinfo;
+			areas[face.texinfo] += face.area;
+			for ( int32_t i = 0; i < face.numedges; ++i ) {
+				const int32_t edge = context.surfedges[face.firstedge + i];
+				const size_t at = (size_t) std::abs( edge );
+				if ( at >= context.edges.size() ) { out.points.clear(); break; }
+				const uint16_t vertex = edge >= 0 ? (uint16_t) context.edges[at].x : (uint16_t) context.edges[at].y;
+				if ( vertex >= context.vertices.size() ) { out.points.clear(); break; }
+				out.points.emplace_back( context.vertices[vertex] );
+			}
+		}
+		size_t unplaced = 0;
+		const auto lights = ext::valve::textureLights( faces, emitters, &unplaced );
+		// by texdata: its texinfos grouped by the light they send (within 5%), each group's power
+		struct Group { pod::Vector3f light; float power = 0.0f; limen::stl::vector<int32_t> texinfos; };
+		limen::stl::map<int32_t, limen::stl::vector<Group>> byData;
+		const auto same = []( const pod::Vector3f& a, const pod::Vector3f& b ) {
+			const float most = std::max( { a.x, a.y, a.z, b.x, b.y, b.z, 1.0e-6f } );
+			return std::max( { std::abs( a.x - b.x ), std::abs( a.y - b.y ), std::abs( a.z - b.z ) } ) <= 0.05f * most;
+		};
+		limen::stl::vector<int32_t> lit;
+		for ( const auto& pair : lights ) lit.emplace_back( pair.first );
+		std::sort( lit.begin(), lit.end() ); // (the copies' names the same each time)
+		for ( const int32_t texinfo : lit ) {
+			const auto& light = lights.at( texinfo );
+			auto& groups = byData[context.texinfos[texinfo].texData];
+			auto found = std::find_if( groups.begin(), groups.end(), [&]( const Group& g ) { return same( g.light, light ); } );
+			if ( found == groups.end() ) found = groups.insert( groups.end(), Group{ light } );
+			found->power += ( light.x + light.y + light.z ) * areas[texinfo];
+			found->texinfos.emplace_back( texinfo );
+		}
+		auto& model = limen::graph::ownModel( import );
+		context.texinfoMaterial.assign( context.texinfos.size(), -1 );
+		size_t copies = 0;
+		for ( auto& [texData, groups] : byData ) {
+			std::stable_sort( groups.begin(), groups.end(), []( const Group& a, const Group& b ) { return a.power > b.power; } );
+			const auto base = model.materials[context.texdataToMaterial[texData]];
+			for ( size_t g = 0; g < groups.size(); ++g ) {
+				auto name = base;
+				if ( g > 0 ) {
+					name = base + LIGHTED + std::to_string( g );
+					const int32_t id = (int32_t) model.materials.size();
+					model.materials.emplace_back( name );
+					for ( const int32_t texinfo : groups[g].texinfos ) context.texinfoMaterial[texinfo] = id;
+					++copies;
+				}
+				context.textureLights.push_back( { name, base, groups[g].light } );
+			}
+		}
+		LIMEN_MSG_INFO( "Texture lights: {} materials ({} copies for faces scaled otherwise) from {} patches ({} on no face of theirs)", byData.size(), copies, emitters.size(), unplaced );
+	}
+	// the materials' lights, once they are read (a copy is its material with its own)
+	void finishTextureLights( limen::graph::ImportContext& import, limen::graph::Resources& resources, const impl::BspContext& context ) {
+		auto& surfaces = limen::graph::ofHolder<limen::sound::Surfaces>( import ).byMaterial;
+		for ( const auto& light : context.textureLights ) {
+			if ( light.name != light.base ) {
+				resources.materials[light.name] = resources.materials[light.base];
+				if ( auto found = surfaces.find( light.base ); found != surfaces.end() ) { const auto surface = found->second; surfaces[light.name] = surface; }
+			}
+			resources.materials[light.name].colorLight = { light.light.x, light.light.y, light.light.z, 0.0f };
 		}
 	}
 
@@ -1366,7 +1469,7 @@ namespace impl {
 			int32_t texDataID = context.texinfos[face.texinfo].texData;
 			if ( texDataID < 0 || texDataID >= context.texdatas.size() ) continue;
 
-			size_t materialID = context.texdataToMaterial[texDataID];
+			size_t materialID = face.texinfo < (int32_t) context.texinfoMaterial.size() && context.texinfoMaterial[face.texinfo] >= 0 ? context.texinfoMaterial[face.texinfo] : context.texdataToMaterial[texDataID];
 			auto& matName = graphModel.materials[materialID];
 
 			// deduce which group to use
@@ -3109,7 +3212,7 @@ namespace impl {
 		const size_t materialCount = model.materials.size();
 		for ( size_t materialIndex = 0; materialIndex < materialCount; ++materialIndex ) {
 			const auto matName = model.materials[materialIndex];
-			if ( matName.ends_with( impl::FULLBRIGHT ) || matName.find( impl::TOGGLED ) != limen::stl::string::npos ) continue; // a copy, finished later by fullbrightMaterials, toggledMaterials
+			if ( matName.ends_with( impl::FULLBRIGHT ) || matName.find( impl::TOGGLED ) != limen::stl::string::npos || matName.find( impl::LIGHTED ) != limen::stl::string::npos ) continue; // a copy, finished later by fullbrightMaterials, toggledMaterials, finishTextureLights
 			auto vtfPath = FMT_FORMAT("materials/{}.vtf", matName);
 			auto& image = resources.images[matName].data;
 			auto& material = resources.materials[matName];
@@ -3497,6 +3600,7 @@ void ext::valve::loadBsp( limen::graph::ImportContext& import, const limen::stl:
 		const auto& materials = limen::graph::ownModel( import ).materials;
 		if ( material < materials.size() ) resources.materials[materials[material]].flags |= pod::Material::Flags::NO_PORTAL;
 	}
+	impl::readTextureLights( import, context );
 	auto faceLightmaps = impl::readLightmaps( context );
 	impl::readEntities( import, context );
 	ext::valve::gatherInputs( context.nodeEntities ); // (what each is sent: a prop's clips and skins)
@@ -3513,6 +3617,7 @@ void ext::valve::loadBsp( limen::graph::ImportContext& import, const limen::stl:
 	impl::tagRegions( import, context );
 	impl::toggleOverlays( import, resources, context );
 	impl::loadMaterialImages( import, resources, context.vmts, &context.water );
+	impl::finishTextureLights( import, resources, context );
 	impl::describeTextureFrames( import, context );
 	if ( 0 <= context.water.node && context.water.node < (int32_t) import.model->nodes.size() ) limen::graph::builderOf( import, context.water.node ).set( "medium", context.water.media );
 	impl::compileDecals( import, resources, context, faceLightmaps );

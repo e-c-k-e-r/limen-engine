@@ -28,6 +28,10 @@ namespace limen {
 			pod::Vector3i cell = {};
 			uint32_t owner = 0;
 			Voxel voxels[BRICK_VOXELS]; // x, then y, then z
+			// the voxels a light's surface took (Triangle::light): a bit each, in the order of `voxels`
+			uint64_t lit[BRICK_VOXELS / 64] = {};
+			bool isLit( uint32_t v ) const { return ( this->lit[v >> 6] >> ( v & 63u ) ) & 1u; }
+			void setLit( uint32_t v, bool on ) { if ( on ) this->lit[v >> 6] |= uint64_t( 1 ) << ( v & 63u ); else this->lit[v >> 6] &= ~( uint64_t( 1 ) << ( v & 63u ) ); }
 		};
 
 		struct LIMEN_API Triangle {
@@ -36,6 +40,9 @@ namespace limen {
 			uint32_t material = 0; // the index of its material in the scene's
 			int32_t lightmap = -1;
 			pod::Vector2f st[3] = {};
+			// its material sends light (pod::Material::colorLight): the voxels it passes through are of it over nearer surfaces, a light in a
+			// slot narrower than a voxel (Portal's recessed strips at the walls' feet) was none of them and sent nothing
+			bool light = false;
 		};
 
 		// the point of the triangle nearest to `point`
@@ -49,7 +56,7 @@ namespace limen {
 			std::function<uint32_t( const pod::Vector3f& )> owner;
 
 			BrickGrid( float voxelSize = 0.25f, uint32_t band = 3 );
-			// band of the triangle is written where nearer than what is there
+			// band of the triangle is written where nearer than what is there; a light's surface is what a voxel within a voxel of it is of
 			void add( const Triangle& triangle );
 			void clear();
 

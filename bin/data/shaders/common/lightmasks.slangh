@@ -3,13 +3,18 @@
 // which lights a static-grid voxel can see, one bit per light, after an epoch word
 static const uint LIGHT_NO_MASK = 0xFFFFFFFFu;
 static const uint LIGHT_MASK_HEADER = 1u;
-static uint lightMaskBase = LIGHT_NO_MASK;
+// the masks a surface reads, a light left out only when none of them sees it
+static uint lightMaskBases[8];
+static uint lightMaskCount = 0u;
 
 #if defined(GI) && GI
 // whether the mask says light `light` cannot be seen from where the surface is
 bool lightMasked( uint light ) {
-	if ( lightMaskBase == LIGHT_NO_MASK || light >= giLightMask[0] * 32u ) return false;
-	return ( ( giLightMask[lightMaskBase + ( light >> 5u )] >> ( light & 31u ) ) & 1u ) == 0u;
+	if ( lightMaskCount == 0u || light >= giLightMask[0] * 32u ) return false;
+	for ( uint k = 0u; k < lightMaskCount; ++k ) {
+		if ( ( ( giLightMask[lightMaskBases[k] + ( light >> 5u )] >> ( light & 31u ) ) & 1u ) != 0u ) return false;
+	}
+	return true;
 }
 // mask of the voxel a point is in, LIGHT_NO_MASK if none
 uint giLightMaskAt( float3 p ) {
@@ -32,14 +37,29 @@ uint giLightMaskOfVoxel( uint voxelIndex ) {
 	const uint base = LIGHT_MASK_HEADER + voxelIndex * ( words + 1u );
 	return giLightMask[base] == ubo.settings.proxies.lightEpoch ? base + 1u : LIGHT_NO_MASK;
 }
-// which lights see the surface, worked out once by whichever asks first: a view model's are the eye's, a voxel back from what it looks at (what of it
-// reaches past the eye, into a wall or a portal, is not in there). A surface has none: a voxel's mask is what its nearest static surface sees through
-// the static world, props and all, not what a prop or a lift beside it is lit by (a lift's light in its tube went dark to all about it); shadows say that
+// the masks about a place a voxel off a surface: the eight voxels' about it (one voxel's alone gave bands and blocks as wide as a voxel, in black,
+// where a voxel of a wall's corner saw nothing)
+void lightMaskGather( float3 P, float3 N ) {
+	lightMaskCount = 0u;
+	const float voxelSize = giStaticVoxelSize();
+	const float3 low = floor( ( P + N * voxelSize ) / voxelSize - 0.5 );
+	[unroll] for ( uint c = 0u; c < 8u; ++c ) {
+		const uint base = giLightMaskAt( ( low + float3( c & 1u, ( c >> 1u ) & 1u, ( c >> 2u ) & 1u ) + 0.5 ) * voxelSize );
+		if ( base == LIGHT_NO_MASK ) continue;
+		lightMaskBases[lightMaskCount] = base; ++lightMaskCount;
+	}
+}
+// which lights may be left out of a surface, worked out once by whichever asks first: only a view model's, the eye's, a voxel back from what it
+// looks at (what of it reaches past the eye, into a wall or a portal, is not in there). A surface takes none: a voxel's mask is what the static
+// surface nearest it sees, and beside a door, a lift or a cube that is not what they see (black blocks, whole props dark); the masks are which
+// lights need not be looked at, never the picture, and the voxels' lighting keeps them
 static bool lightMaskPrepared = false;
 void lightMaskPrepare() {
-	lightMaskBase = LIGHT_NO_MASK;
-	if ( surface.object.flags.x == 2u && giStaticPresent() ) lightMaskBase = giLightMaskAt( surface.ray.origin - surface.ray.direction * giStaticVoxelSize() );
+	lightMaskCount = 0u;
 	lightMaskPrepared = true;
+	if ( surface.object.flags.x != 2u || !giStaticPresent() ) return;
+	const uint base = giLightMaskAt( surface.ray.origin - surface.ray.direction * giStaticVoxelSize() );
+	if ( base != LIGHT_NO_MASK ) { lightMaskBases[0] = base; lightMaskCount = 1u; }
 }
 #else
 bool lightMasked( uint light ) { return false; }
