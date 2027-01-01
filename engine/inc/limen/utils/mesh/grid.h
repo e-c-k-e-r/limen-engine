@@ -121,7 +121,7 @@ namespace limen {
 					slice.primitive.instance = meshlet.primitive.instance;
 					slice.primitive.instance.materialID = meshlet.primitive.instance.materialID;
 					slice.primitive.instance.primitiveID = primitiveID;
-					slice.primitive.instance.meshID = meshlet.primitive.instance.meshID;
+					slice.primitive.instance.flags = meshlet.primitive.instance.flags;
 					slice.primitive.instance.objectID = 0;
 					slice.primitive.instance.auxID = atlasID;
 					slice.primitive.instance.bounds.min = node.effectiveExtents.min;
@@ -134,7 +134,7 @@ namespace limen {
 					slice.primitive.drawCommand.indexID = 0;
 					slice.primitive.drawCommand.vertexID = 0;
 					slice.primitive.drawCommand.instanceID = 0;
-					slice.primitive.drawCommand.auxID = atlasID; // meshlet.primitive.instance.meshID;
+					slice.primitive.drawCommand.auxID = atlasID;
 					slice.primitive.drawCommand.vertices = slice.vertices.size();
 				}
 			}

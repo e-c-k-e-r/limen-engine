@@ -5,6 +5,7 @@
 #include <limen/ext/valve/bsp.h>
 #include <limen/utils/init/init.h>
 #include <limen/ext/valve/mdl.h>
+#include <limen/utils/math/quant.h>
 #include <limen/ext/valve/vtf.h>
 #include <limen/ext/valve/vpk.h>
 #include <limen/ext/valve/common.h>
@@ -334,6 +335,32 @@ namespace impl {
 	// per body part, Source's pick: ( body / part base ) % part models; materials from skin family `skin`
 	bool restPose( const limen::stl::string& filename, const limen::stl::vector<impl::MdlBone>& model, float scale, limen::stl::vector<pod::Vector3f>& positions, limen::stl::vector<pod::Quaternion<>>& orientations );
 	// `rested`: its vertices posed as Source shows the model when nothing plays it (restPose), for one drawn as it is (a map's)
+	// the keys of a model's drawn vertices (of LOD `lod` and the body part models `body` picks), numbered in the order of its VTX strip groups'
+	// vertices: what VRAD's per-vertex lighting of a static prop (a map's sp_<n>.vhv) is read by (readMdl puts a vertex's key in its st's x)
+	uint64_t vertexKeyOf( int32_t bodyPart, int32_t mesh, uint16_t vertex ) { return ( uint64_t( uint32_t( bodyPart ) ) << 40 ) | ( uint64_t( uint32_t( mesh ) ) << 16 ) | vertex; }
+	int32_t chosenModel( const impl::mstudiobodyparts_t& part, int32_t body ) { return part.nummodels > 0 && part.base > 0 ? ( std::max( 0, body ) / part.base ) % part.nummodels : 0; }
+	limen::stl::unordered_map<uint64_t, uint32_t> vertexKeys( const impl::vtxHeader_t* vtxHdr, const impl::studiohdr_t* mdlHdr, int32_t lod, int32_t body ) {
+		limen::stl::unordered_map<uint64_t, uint32_t> keys;
+		const impl::vtxBodyPart_t* bodyParts = (const impl::vtxBodyPart_t*)((const uint8_t*)vtxHdr + vtxHdr->bodyPartOffset);
+		const impl::mstudiobodyparts_t* mdlBodyParts = (const impl::mstudiobodyparts_t*)((const uint8_t*)mdlHdr + mdlHdr->bodypartindex);
+		for ( int bp = 0; bp < vtxHdr->numBodyParts && bp < mdlHdr->numbodyparts; ++bp ) {
+			const impl::vtxModel_t* models = (const impl::vtxModel_t*)((const uint8_t*)&bodyParts[bp] + bodyParts[bp].modelOffset);
+			const int32_t m = impl::chosenModel( mdlBodyParts[bp], body );
+			if ( m >= bodyParts[bp].numModels ) continue;
+			const impl::vtxModelLOD_t* lods = (const impl::vtxModelLOD_t*)((const uint8_t*)&models[m] + models[m].lodOffset);
+			const impl::vtxModelLOD_t& at = lods[std::min( lod, std::max( 0, models[m].numLODs - 1 ) )];
+			const impl::vtxMesh_t* meshes = (const impl::vtxMesh_t*)((const uint8_t*)&at + at.meshOffset);
+			for ( int meshID = 0; meshID < at.numMeshes; ++meshID ) {
+				const impl::vtxStripGroup_t* groups = (const impl::vtxStripGroup_t*)((const uint8_t*)&meshes[meshID] + meshes[meshID].stripGroupHeaderOffset);
+				for ( int sg = 0; sg < meshes[meshID].numStripGroups; ++sg ) {
+					const impl::vtxVertex_t* vertices = (const impl::vtxVertex_t*)((const uint8_t*)&groups[sg] + groups[sg].vertOffset);
+					for ( int k = 0; k < groups[sg].numVerts; ++k ) keys.try_emplace( impl::vertexKeyOf( bp, meshID, vertices[k].origMeshVertID ), (uint32_t) keys.size() );
+				}
+			}
+		}
+		return keys;
+	}
+
 	bool readMdl( limen::graph::ImportContext& import, const limen::stl::string& filename, float scale, const limen::stl::string& prefix, limen::stl::vector<impl::MdlBone>* bones, limen::stl::vector<impl::MdlChain>* chains = NULL, int32_t body = 0, int32_t skin = 0, ext::valve::ModelBody* modelBody = NULL, bool rested = false ) {
 	auto& resources = limen::graph::ofHolder<limen::graph::Resources>( import );
 	auto& model = limen::graph::ownModel( import );
@@ -530,6 +557,9 @@ namespace impl {
 		return false;
 	}
 
+	// a map's model's (loadMdl: a static prop's) each drawn vertex's key, in its st's x where nothing else is there: what its VRAD lighting is read
+	// by (ext::valve::mdlVertexLight)
+	const auto vertexKeys = rested ? impl::vertexKeys( vtxHdr, mdlHdr, lod, body ) : limen::stl::unordered_map<uint64_t, uint32_t>{};
 	// traverse: BodyPart -> Model -> LOD0 -> Mesh -> StripGroup -> Indices
 	const impl::vtxBodyPart_t* bodyParts = (const impl::vtxBodyPart_t*)(vtxBuffer.data() + vtxHdr->bodyPartOffset);
 	const impl::mstudiobodyparts_t* mdlBodyParts = (const impl::mstudiobodyparts_t*)((uint8_t*)mdlHdr + mdlHdr->bodypartindex);
@@ -619,7 +649,7 @@ namespace impl {
 								if ( eye ) {
 									const auto& p = srcVert.m_vecPosition;
 									vert.st = { irisU.x * p.x + irisU.y * p.y + irisU.z * p.z + irisU.w, irisV.x * p.x + irisV.y * p.y + irisV.z * p.z + irisV.w };
-								}
+								} else if ( const auto key = vertexKeys.find( impl::vertexKeyOf( bp, meshID, originalVvdID ) ); key != vertexKeys.end() ) vert.st = { (float) key->second, 0.0f };
 								vert.color = { 255, 255, 255, 255 };
 								vert.joints.x = srcVert.m_BoneWeights.numbones > 0 ? std::max<int8_t>(0, srcVert.m_BoneWeights.bone[0]) : 0;
 								vert.joints.y = srcVert.m_BoneWeights.numbones > 1 ? std::max<int8_t>(0, srcVert.m_BoneWeights.bone[1]) : 0;
@@ -1661,6 +1691,59 @@ bool ext::valve::loadMdl( limen::graph::ImportContext& import, const limen::stl:
 	for ( size_t i = before; i < materials.size(); ++i ) resources.materials[materials[i]].flags |= pod::Material::Flags::NO_PORTAL;
 	impl::readCollider( import, filename, ext::valve::mdlVariant( filename, body, skin ), impl::sourceToMeters, modelBody );
 	return true;
+}
+
+bool ext::valve::mdlVertexLight( const limen::stl::string& filename, int32_t body, int32_t lod, const limen::stl::vector<uint8_t>& vhv, limen::stl::vector<uint32_t>& out ) {
+	out.clear();
+	limen::stl::vector<uint8_t> mdl, vtx, vvd;
+	const auto stem = filename.substr( 0, filename.find_last_of( '.' ) );
+	if ( !limen::io::readAsBuffer( mdl, filename ) || !limen::io::readAsBuffer( vtx, stem + ".dx90.vtx" ) || !limen::io::readAsBuffer( vvd, stem + ".vvd" ) ) return false;
+	if ( mdl.size() < sizeof(impl::studiohdr_t) || vtx.size() < sizeof(impl::vtxHeader_t) || vvd.size() < sizeof(impl::vertexFileHeader_t) ) return false;
+	const auto* mdlHdr = (const impl::studiohdr_t*) mdl.data();
+	const auto* vtxHdr = (const impl::vtxHeader_t*) vtx.data();
+	const auto* vvdHdr = (const impl::vertexFileHeader_t*) vvd.data();
+	// HardwareVerts::FileHeader_t (40 bytes: version 2, the model's checksum, flags, 4 bytes a vertex, vertices, meshes) and a MeshHeader_t of 28 a mesh
+	struct Header { int32_t version; uint32_t checksum, flags, size, vertices; int32_t meshes; uint32_t unused[4]; };
+	struct Mesh { uint32_t lod, vertices, offset, unused[4]; };
+	if ( vhv.size() < sizeof(Header) ) return false;
+	Header header; std::memcpy( &header, vhv.data(), sizeof(Header) );
+	if ( header.version != 2 || header.size != 4 || header.checksum != (uint32_t) mdlHdr->checksum || vtxHdr->checksum != mdlHdr->checksum || header.meshes < 0 || sizeof(Header) + (size_t) header.meshes * sizeof(Mesh) > vhv.size() ) return false;
+	lod = std::clamp( lod, 0, std::max( 0, vvdHdr->numLODs - 1 ) ); // (as readMdl)
+	const auto keys = impl::vertexKeys( vtxHdr, mdlHdr, lod, body );
+	out.assign( keys.size(), 0u );
+	// its meshes as VRAD wrote them (vradstaticprops.cpp ApplyLightingToStaticProp): every body part's every model, every LOD of the VTX, every mesh,
+	// every strip group, a colour a strip group vertex (BGRA in Source's vertex light space: x 0.5, to the 1/2.2: LinearToVertexLight)
+	const impl::vtxBodyPart_t* bodyParts = (const impl::vtxBodyPart_t*)( vtx.data() + vtxHdr->bodyPartOffset );
+	const impl::mstudiobodyparts_t* mdlBodyParts = (const impl::mstudiobodyparts_t*)( mdl.data() + mdlHdr->bodypartindex );
+	int32_t next = 0;
+	for ( int bp = 0; bp < vtxHdr->numBodyParts; ++bp ) {
+		const impl::vtxModel_t* models = (const impl::vtxModel_t*)( (const uint8_t*) &bodyParts[bp] + bodyParts[bp].modelOffset );
+		const int32_t chosen = bp < mdlHdr->numbodyparts ? impl::chosenModel( mdlBodyParts[bp], body ) : -1;
+		for ( int m = 0; m < bodyParts[bp].numModels; ++m ) {
+			const impl::vtxModelLOD_t* lods = (const impl::vtxModelLOD_t*)( (const uint8_t*) &models[m] + models[m].lodOffset );
+			for ( int l = 0; l < vtxHdr->numLODs && l < models[m].numLODs; ++l ) {
+				const impl::vtxMesh_t* meshes = (const impl::vtxMesh_t*)( (const uint8_t*) &lods[l] + lods[l].meshOffset );
+				for ( int meshID = 0; meshID < lods[l].numMeshes; ++meshID ) {
+					const impl::vtxStripGroup_t* groups = (const impl::vtxStripGroup_t*)( (const uint8_t*) &meshes[meshID] + meshes[meshID].stripGroupHeaderOffset );
+					for ( int sg = 0; sg < meshes[meshID].numStripGroups; ++sg, ++next ) {
+						if ( next >= header.meshes ) return false;
+						Mesh mesh; std::memcpy( &mesh, vhv.data() + sizeof(Header) + (size_t) next * sizeof(Mesh), sizeof(Mesh) );
+						if ( mesh.vertices != (uint32_t) groups[sg].numVerts || (size_t) mesh.offset + (size_t) mesh.vertices * 4 > vhv.size() ) return false; // (laid out otherwise)
+						if ( m != chosen || l != std::min( lod, models[m].numLODs - 1 ) ) continue;
+						const impl::vtxVertex_t* vertices = (const impl::vtxVertex_t*)( (const uint8_t*) &groups[sg] + groups[sg].vertOffset );
+						for ( int k = 0; k < groups[sg].numVerts; ++k ) {
+							const auto key = keys.find( impl::vertexKeyOf( bp, meshID, vertices[k].origMeshVertID ) );
+							if ( key == keys.end() ) continue;
+							const uint8_t* c = vhv.data() + mesh.offset + (size_t) k * 4;
+							const auto linear = []( uint8_t v ) { return std::pow( std::min( v / 255.0f * 2.0f, 4.0f ), 2.2f ); };
+							out[key->second] = limen::quant::encodeRGBE( pod::Vector3f{ linear( c[2] ), linear( c[1] ), linear( c[0] ) } );
+						}
+					}
+				}
+			}
+		}
+	}
+	return next == header.meshes;
 }
 
 void ext::valve::readMdl( limen::graph::ImportContext& import, const limen::stl::string& filename ) {

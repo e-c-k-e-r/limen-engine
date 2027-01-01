@@ -1371,6 +1371,8 @@ void ext::valve::describeEntity( limen::graph::ImportContext& import, int32_t in
 	if ( sky && node.mesh >= 0 ) b.set( "sky", true );
 	// a static prop never moves: the GI's static world, not voxelized each frame with what moves
 	else if ( classname == "prop_static" && node.mesh >= 0 ) b.set( "gi.static", true );
+	// marked to cast no shadow (a static prop's lump flag, an entity's key): VRAD skips it, and a lamp's fixture about its bulb stays out of its map
+	if ( node.mesh >= 0 && keys.number( "disableshadows", 0.0 ) != 0.0 ) b.set( "shadow.none", true );
 	// a camera whose feed monitors show (point_camera.cpp: on unless flag 1, into _rt_Camera, `FOV` degrees, 256 by 256 as Source's camera texture)
 	if ( classname == "point_camera" ) {
 		b.set( "feed.texture", limen::stl::string( "_rt_camera" ) );

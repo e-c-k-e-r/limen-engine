@@ -10,6 +10,10 @@ namespace ext {
 		struct ModelBody { float mass = 0; limen::stl::string surface; bool centered = false; pod::Vector3f center = {}; float damping = 0, rotdamping = 0; bool read = false; int32_t contents = 0; /* its QC's $contents (CONTENTS_GRATE 0x8: a fence) */ pod::Vector3f carryAngles = { NAN, NAN, NAN }; /* its $keyvalues' physgun_interactions preferred_carryangles, "p y r" (a car battery's) */ };
 		// a model's meshes into a map's import: per body part the one `body` picks, materials from skin family `skin`, the mesh named by mdlVariant
 		bool loadMdl( limen::graph::ImportContext& import, const limen::stl::string& filename, int32_t body = 0, int32_t skin = 0, ModelBody* modelBody = NULL );
+		// a static prop's VRAD lighting (its map's sp_<n>.vhv) as the light of each of its model's drawn vertices (of `body` at `lod`, as loadMdl reads
+		// them), by the key readMdl puts in a vertex's st's x: RGBE (limen::quant::encodeRGBE), linear as the lightmaps; false if the file is not of
+		// this model or is laid out otherwise
+		bool mdlVertexLight( const limen::stl::string& filename, int32_t body, int32_t lod, const limen::stl::vector<uint8_t>& vhv, limen::stl::vector<uint32_t>& out );
 		// a model's mesh name for a body and skin: the filename for 0 and 0
 		limen::stl::string mdlVariant( const limen::stl::string& filename, int32_t body, int32_t skin );
 		// a model of its own: skeleton as nodes, a skin, and the mesh that follows

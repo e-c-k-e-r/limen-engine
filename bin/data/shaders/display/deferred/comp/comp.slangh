@@ -100,6 +100,9 @@ float4x4 surfaceView() { return surface.portal > 0u && surface.portal < GHOST_TA
 typealias Joint = column_major float4x4;
 [[vk::binding(26, 0)]] StructuredBuffer<Joint, Std140DataLayout> joints;
 [[vk::binding(27, 0)]] StructuredBuffer<Joint, Std140DataLayout> jointsPrevious;
+// objects' vertices' baked light, RGBE a key (pod::Instance::Object::vertexLight: VRAD's per-vertex lighting of a static prop)
+[[vk::binding(48, 0)]] StructuredBuffer<uint> vertexLights;
+#define VERTEX_LIGHTS_DECLARED 1
 // GI debug views are only compiled with `make shaders GI_DEBUG=1`, they make the driver's compile ten times the work
 #ifndef GI_DEBUG
 	#define GI_DEBUG 0

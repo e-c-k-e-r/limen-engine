@@ -99,7 +99,9 @@ namespace pod {
 	struct LIMEN_API Instance {
 		alignas(4) uint32_t materialID = 0; // index for material information
 		alignas(4) uint32_t primitiveID = 0; // index to reference the primitive(?)
-		alignas(4) uint32_t meshID = 0; // unused
+		alignas(4) uint32_t flags = 0; // FLAG_STILL: its object is of the still world (the map's brushes and static props: what hides a light)
+		static constexpr uint32_t FLAG_STILL = 1u;
+		static constexpr uint32_t FLAG_NO_SHADOW = 2u; // casts no shadow
 		alignas(4) uint32_t objectID = 0; // index for the object buffer
 
 		alignas(4)  int32_t jointID = -1; // offset for skins(?)
@@ -153,6 +155,10 @@ namespace pod {
 			alignas(16) uint32_t sky = 0; // the eye it is seen from: 0 the camera's, 1 the 3D sky's camera's (the sky's room), 2 the camera's with a field of view of its own (a view model)
 			uint32_t fogColor = 0;
 			float fogStart = 0, fogEnd = 0; // the sky room's fog; a view model's field of view is its start (radians up and down)
+			// where its vertices' baked light starts in VERTEX_LIGHTS, -1 none (the renderer's: limen::renderer::setVertexLight); a vertex's is at it
+			// plus the key in its st's x (VRAD's per-vertex lighting of a static prop: lit by it as a lightmapped surface is by its lightmap)
+			alignas(16) int32_t vertexLight = -1;
+			uint32_t vertexLightPadding[3] = {};
 		#else
 			uint32_t ambient[6] = {}; // (the same as RGBE, limen::quant's: none when all are 0; read by the CPU, not a shader. limen::graph::ambientOf reads either)
 		#endif

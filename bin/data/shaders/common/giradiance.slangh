@@ -1363,6 +1363,9 @@ void giCascadeDebug() {
 	} else if ( what == 14 ) {
 		// what VRAD's ambient cube gives it, where it has one (its object's, from the map's leaf samples)
 		color = surface.object.ambient[0].w > 0.0 ? ambientCube( surface.object, N ) : float3( 0, 0, 0.25 );
+	} else if ( what == 16 ) {
+		// its vertices' baked light where its object has it (a static prop's VRAD lighting)
+		color = surfaceVertexLit ? surfaceVertexLight : float3( 0, 0, 0.25 );
 	} else if ( what == 10 ) {
 		const uint3 v = giProbeVotes( P + N * 0.5, 1.0 );
 		color = float3( float( v.x ), float( v.y ), float( v.z ) ) / 6.0;

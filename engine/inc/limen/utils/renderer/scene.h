@@ -19,10 +19,13 @@ namespace limen {
 		bool LIMEN_API meshDrawn( SceneId, MeshId );
 
 		// a slot in OBJECTS, a row per draw, `joints` matrices; still: not what moves for the GI
-		ObjectId LIMEN_API addObject( SceneId, MeshId, uint32_t joints = 0, bool still = false );
+		ObjectId LIMEN_API addObject( SceneId, MeshId, uint32_t joints = 0, bool still = false, bool shadowless = false );
 		void LIMEN_API removeObject( ObjectId );
 		void LIMEN_API setObject( ObjectId, const pod::Instance::Object& );
 		void LIMEN_API setJoints( ObjectId, const pod::Matrix4f* joints, size_t count );
+		// its vertices' baked light (VRAD's per-vertex lighting of a static prop), RGBE (limen::quant::encodeRGBE) a key: a vertex's is the one its st's x
+		// names; it is lit by it as a lightmapped surface by its lightmap. None (count 0) lets it go
+		void LIMEN_API setVertexLight( ObjectId, const uint32_t* colors, size_t count );
 		// the cube map (a texture's place, -1: none) its rows reflect where their draw has none of its own: its nearest reflection probe
 		void LIMEN_API setProbe( ObjectId, int32_t texture );
 		void LIMEN_API setHidden( ObjectId, bool );
@@ -55,6 +58,7 @@ namespace limen {
 			limen::stl::vector<pod::DrawCommand> drawCommands;
 			limen::stl::vector<pod::Instance::Object> objects;
 			limen::stl::vector<pod::Matrix4f> joints;
+			limen::stl::vector<uint32_t> vertexLights;
 		};
 		SceneArrays LIMEN_API sceneArrays( SceneId );
 	}

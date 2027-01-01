@@ -176,7 +176,6 @@ for ( auto& p : m.primitives ) {
 
 	meshlet.primitive.instance.materialID = p.material;
 	meshlet.primitive.instance.primitiveID = primitiveID;
-	meshlet.primitive.instance.meshID = meshID;
 	meshlet.primitive.instance.objectID = 0;
 
 	meshlet.primitive.drawCommand.indices = meshlet.indices.size();

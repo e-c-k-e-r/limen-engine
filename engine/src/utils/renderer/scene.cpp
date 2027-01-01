@@ -54,8 +54,9 @@ namespace {
 		MeshId mesh = 0;
 		uint32_t slot = 0; // in OBJECTS
 		uint32_t joint0 = 0, joints = 0; // in JOINTS
+		uint32_t light0 = 0, lights = 0; // its vertices' baked light, in VERTEX_LIGHTS
 		int32_t probe = -1; // its rows' cube map where their draw has none
-		bool hidden = false, still = false, live = false;
+		bool hidden = false, still = false, live = false, shadowless = false;
 	};
 
 	// a mesh in a scene: its objects' rows laid out together, drawn by one graphic
@@ -87,6 +88,10 @@ namespace {
 		limen::stl::vector<pod::Matrix4f> joints, jointsSent;
 		limen::stl::vector<std::pair<uint32_t, uint32_t>> freeJoints; // offset, count
 		bool jointsChanged = false, jointsSettled = false;
+
+		limen::stl::vector<uint32_t> vertexLights;
+		limen::stl::vector<std::pair<uint32_t, uint32_t>> freeVertexLights; // offset, count
+		bool vertexLightsChanged = false;
 
 		limen::stl::vector<Batch> batches;
 		limen::stl::vector<pod::Instance> instances;
@@ -236,6 +241,7 @@ namespace {
 				const uint32_t row = first + i;
 				pod::Instance instance = draw.instance;
 				instance.objectID = shown[i]->slot;
+				instance.flags = ( shown[i]->still ? pod::Instance::FLAG_STILL : 0u ) | ( shown[i]->shadowless ? pod::Instance::FLAG_NO_SHADOW : 0u );
 				instance.jointID = shown[i]->joints ? (int32_t) shown[i]->joint0 : -1;
 				if ( instance.cubemapID < 0 ) instance.cubemapID = shown[i]->probe;
 				if ( 3 <= command.indices && !shown[i]->still && stops && !( batch.state.view > 0.0f ) ) { // (a view model is not in the world's light)
@@ -381,7 +387,7 @@ bool limen::renderer::meshDrawn( SceneId id, MeshId mesh ) {
 	return batch && batch->drawable;
 }
 
-limen::renderer::ObjectId limen::renderer::addObject( SceneId id, MeshId mesh, uint32_t joints, bool still ) {
+limen::renderer::ObjectId limen::renderer::addObject( SceneId id, MeshId mesh, uint32_t joints, bool still, bool shadowless ) {
 	if ( !id || !mesh ) return 0;
 	std::lock_guard<std::mutex> lock( ::mutex );
 	auto& s = ::scenes[id];
@@ -393,7 +399,7 @@ limen::renderer::ObjectId limen::renderer::addObject( SceneId id, MeshId mesh, u
 	const ObjectId objectId = ( ::generations[index] << INDEX_BITS ) | index;
 	auto& object = ::objects[index];
 	object = {};
-	object.scene = id; object.mesh = mesh; object.still = still; object.live = true;
+	object.scene = id; object.mesh = mesh; object.still = still; object.shadowless = shadowless; object.live = true;
 
 	if ( !s.freeSlots.empty() ) { object.slot = s.freeSlots.back(); s.freeSlots.pop_back(); }
 	else { object.slot = (uint32_t) s.objects.size(); s.objects.emplace_back(); s.slots.emplace_back( 0 ); }
@@ -428,6 +434,7 @@ void limen::renderer::removeObject( ObjectId objectId ) {
 			s->objectSpans.add( object->slot * sizeof(pod::Instance::Object), sizeof(pod::Instance::Object) );
 		}
 		if ( object->joints ) s->freeJoints.emplace_back( object->joint0, object->joints ); // (the room is kept)
+		if ( object->lights ) s->freeVertexLights.emplace_back( object->light0, object->lights );
 		for ( auto& batch : s->batches ) {
 			if ( batch.mesh != object->mesh ) continue;
 			auto it = std::find( batch.objects.begin(), batch.objects.end(), objectId );
@@ -452,17 +459,41 @@ void limen::renderer::setObject( ObjectId objectId, const pod::Instance::Object&
 	auto* s = object ? ::sceneOf( object->scene ) : NULL;
 	if ( !s || object->slot >= s->objects.size() ) return;
 	auto& held = s->objects[object->slot];
-	if ( std::memcmp( &held, &value, sizeof(value) ) == 0 ) return;
+	pod::Instance::Object given = value;
+#if !LIMEN_ENV_DREAMCAST
+	given.vertexLight = object->lights ? (int32_t) object->light0 : -1; // (the renderer's: where setVertexLight put it)
+#endif
+	if ( std::memcmp( &held, &given, sizeof(given) ) == 0 ) return;
 	// where it was and where it is: a shadow map is wrong in both
-	if ( std::memcmp( &held.model, &value.model, sizeof(value.model) ) != 0 ) {
+	if ( std::memcmp( &held.model, &given.model, sizeof(given.model) ) != 0 ) {
 		auto* batch = ::batchOf( *s, object->mesh, false );
 		if ( batch && batch->sphere.w >= 0.0f ) {
 			s->pending.spheres.emplace_back( ::placed( batch->sphere, held.model ) );
-			s->pending.spheres.emplace_back( ::placed( batch->sphere, value.model ) );
+			s->pending.spheres.emplace_back( ::placed( batch->sphere, given.model ) );
 		} else s->pending.all = true;
 	}
-	held = value;
+	held = given;
 	s->objectSpans.add( object->slot * sizeof(pod::Instance::Object), sizeof(pod::Instance::Object) );
+}
+void limen::renderer::setVertexLight( ObjectId objectId, const uint32_t* colors, size_t count ) {
+	std::lock_guard<std::mutex> lock( ::mutex );
+	auto* object = ::objectOf( objectId );
+	auto* s = object ? ::sceneOf( object->scene ) : NULL;
+	if ( !s || object->slot >= s->objects.size() ) return;
+	// room for it: its own if the same size, a freed one of its size, else more at the end; none given lets its room go
+	if ( object->lights && object->lights != count ) { s->freeVertexLights.emplace_back( object->light0, object->lights ); object->lights = 0; }
+	if ( count && !object->lights ) {
+		auto room = std::find_if( s->freeVertexLights.begin(), s->freeVertexLights.end(), [&]( const auto& r ) { return r.second == count; } );
+		if ( room != s->freeVertexLights.end() ) { object->light0 = room->first; s->freeVertexLights.erase( room ); }
+		else { object->light0 = (uint32_t) s->vertexLights.size(); s->vertexLights.resize( s->vertexLights.size() + count ); }
+		object->lights = (uint32_t) count;
+	}
+	if ( count ) std::memcpy( &s->vertexLights[object->light0], colors, count * sizeof(uint32_t) );
+	s->vertexLightsChanged = true;
+#if !LIMEN_ENV_DREAMCAST
+	s->objects[object->slot].vertexLight = object->lights ? (int32_t) object->light0 : -1;
+	s->objectSpans.add( object->slot * sizeof(pod::Instance::Object), sizeof(pod::Instance::Object) );
+#endif
 }
 void limen::renderer::setJoints( ObjectId objectId, const pod::Matrix4f* joints, size_t count ) {
 	std::lock_guard<std::mutex> lock( ::mutex );
@@ -556,6 +587,10 @@ bool limen::renderer::updateScene( SceneId id, bool emitters ) {
 		const pod::Vector3f world = limen::matrix::multiply( s.objects[object.slot].model, pod::Vector3f{ batch->sphere.x, batch->sphere.y, batch->sphere.z }, 1.0f );
 		s.pending.spheres.emplace_back( pod::Vector4f{ world.x, world.y, world.z, batch->sphere.w * 2.0f + 1.0f } );
 	}
+
+	// objects' baked vertex light: given whole when it changed (set once, as a map's static props come)
+	if ( !s.vertexLights.empty() && ( s.vertexLightsChanged || !s.uploaded ) ) rebuild = ::upload( id, A::VERTEX_LIGHTS, s.vertexLights.data(), s.vertexLights.size() * sizeof(uint32_t) ) || rebuild;
+	s.vertexLightsChanged = false;
 
 	const bool objectsMoved = !s.objectSpans.empty() || !s.uploaded;
 	if ( !s.objects.empty() && objectsMoved ) {
@@ -673,6 +708,7 @@ limen::renderer::SceneArrays limen::renderer::sceneArrays( SceneId id ) {
 		arrays.drawCommands = s->drawCommands;
 		arrays.objects = s->objects;
 		arrays.joints = s->joints;
+		arrays.vertexLights = s->vertexLights;
 	}
 	return arrays;
 }

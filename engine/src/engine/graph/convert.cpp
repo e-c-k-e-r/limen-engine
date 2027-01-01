@@ -91,7 +91,6 @@ namespace {
 
 					instance.materialID = materialID;
 					instance.primitiveID = primitiveID;
-					instance.meshID = meshID;
 					instance.jointID = -1;
 					instance.bounds.min = boundsMin;
 					instance.bounds.max = boundsMax;

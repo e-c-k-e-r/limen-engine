@@ -37,6 +37,10 @@ void main( FragmentInput input ) {
 	
 	const DrawCommand drawCommand = drawCommands[drawID];
 	const Instance instance = instances[instanceID];
+	// the map's lights are hidden by what VRAD hides them by, the still world (brushes, static props): a prop, a mover or a brush entity casts
+	// none (Source's models never shadow its lights; VRAD never saw a lift's body about its lamp, which lit the shaft and its pillars)
+	// and what is marked to cast none (a lamp's fixture about its bulb: its map saw only that, and every prop in its reach was black)
+	if ( ( instance.flags & 1u ) == 0u || ( instance.flags & 2u ) != 0u ) discard;
 	const Material material = materials[instance.materialID];
 
 	surface.uv.xy = wrap(input.inUv.xy);
@@ -52,9 +56,12 @@ void main( FragmentInput input ) {
 	// alpha mode OPAQUE
 	if ( material.modeAlpha == 0 ) {
 		A.a = 1;
-	// alpha mode BLEND
+	// alpha mode BLEND: casts as the GI's grid stops light (limen::renderer::stopsLight): translucent lets light through, only an untextured
+	// mostly opaque one casts (glass, its white texel's alpha 1 taking the place of its colour's, cast whole shadows: a vault's panes blacked
+	// out the doors and props its lamps lit)
 	} else if ( material.modeAlpha == 1 ) {
-
+		if ( validTextureIndex( material.indexAlbedo ) || material.colorBase.a < 0.5 || material.factorTransmission > 0.0 ) discard;
+		A.a = 1;
 	// alpha mode MASK
 	} else if ( material.modeAlpha == 2 ) {
 		if ( A.a < abs(material.factorAlphaCutoff) ) discard;

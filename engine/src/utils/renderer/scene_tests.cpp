@@ -1,5 +1,6 @@
 // the renderer's indirection: object slots, rows laid out by mesh, joints, what moved (`test RendererScene`)
 #include <limen/utils/renderer/scene.h>
+#include <limen/utils/math/matrix.h>
 #include <limen/utils/tests/tests.h>
 
 #include <algorithm>
@@ -322,6 +323,41 @@ TEST(RendererScene_TheJointsAfterARemovedObjectStayWhereTheyWereAndItsRoomIsKept
 	EXPECT_EQ( arrays.joints.size(), size_t(10) );
 	(void) a;
 })
+
+#if !LIMEN_ENV_DREAMCAST
+TEST(RendererScene_AnObjectsVertexLightIsWhereItsObjectSaysThroughWhatItIsGivenAndItsRoomIsKept, {
+	Bench bench;
+	const auto a = bench.mesh( 1, 1 );
+	const auto one = bench.object( a, 10.0f ), two = bench.object( a, 11.0f );
+	const uint32_t first[3] = { 1, 2, 3 }, second[2] = { 4, 5 };
+	limen::renderer::setVertexLight( one, first, 3 );
+	limen::renderer::setVertexLight( two, second, 2 );
+	auto arrays = bench.update();
+	const int32_t at = arrays.objects[slotOf( arrays, 10.0f )].vertexLight, at2 = arrays.objects[slotOf( arrays, 11.0f )].vertexLight;
+	EXPECT_TRUE( at >= 0 && at2 >= 0 && at != at2 );
+	if ( at >= 0 && at + 3 <= (int32_t) arrays.vertexLights.size() ) EXPECT_TRUE( arrays.vertexLights[at] == 1 && arrays.vertexLights[at + 2] == 3 );
+	if ( at2 >= 0 && at2 + 2 <= (int32_t) arrays.vertexLights.size() ) EXPECT_TRUE( arrays.vertexLights[at2 + 1] == 5 );
+	// what its drawable gives it again (its place, its colour) keeps where its light is: the renderer's
+	pod::Instance::Object value; value.color = { 10.0f, 0, 0, 1 }; value.model = limen::matrix::translate( limen::matrix::identity(), pod::Vector3f{ 1, 2, 3 } );
+	limen::renderer::setObject( one, value );
+	arrays = bench.update();
+	EXPECT_EQ( arrays.objects[slotOf( arrays, 10.0f )].vertexLight, at );
+	// gone, its room is the next of its size's
+	limen::renderer::removeObject( one );
+	const auto three = bench.object( a, 12.0f );
+	const uint32_t third[3] = { 7, 8, 9 };
+	limen::renderer::setVertexLight( three, third, 3 );
+	arrays = bench.update();
+	EXPECT_EQ( arrays.objects[slotOf( arrays, 12.0f )].vertexLight, at );
+	EXPECT_EQ( arrays.objects[slotOf( arrays, 11.0f )].vertexLight, at2 );
+	if ( at >= 0 && at < (int32_t) arrays.vertexLights.size() ) EXPECT_EQ( arrays.vertexLights[at], 7u );
+	// an object without any has none
+	const auto four = bench.object( a, 13.0f );
+	arrays = bench.update();
+	EXPECT_EQ( arrays.objects[slotOf( arrays, 13.0f )].vertexLight, -1 );
+	(void) four;
+})
+#endif
 
 TEST(RendererScene_AHiddenObjectIsLeftOutOfItsMeshsRowsAndPutBackWhereItWas, {
 	Bench bench;

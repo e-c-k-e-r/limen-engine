@@ -362,6 +362,7 @@ namespace limen {
 			GI_PAGES, GI_VOXELS, GI_RADIANCE, GI_LATTICE, GI_SURFACE, GI_CASCADES, GI_LIGHT_MASK, GI_DYN_DRAWS, GI_DYNAMIC, GI_DYN_RADIANCE, PT_EMITTERS,
 			GI_RADIANCE_MOVING, // (the static voxels' light from what moves and dynamic lights alone: what a lightmapped surface gathers)
 			PORTALS, // (ViewPortals: written by the view that draws it, as its camera)
+			VERTEX_LIGHTS, // (objects' vertices' baked light, RGBE a vertex: pod::Instance::Object::vertexLight)
 			COUNT,
 		};
 		struct LIMEN_API ByteRange {

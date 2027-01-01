@@ -24,8 +24,12 @@ const limen::property::Table& pod::Drawable::Overrides::properties() {
 		LIMEN_PROPERTY( fog.start, "fog.start", "3D sky room fog start, metres" ),
 		LIMEN_PROPERTY( fog.end, "fog.end", "3D sky room fog end, metres" ),
 		LIMEN_PROPERTY( still, "gi.static", "part of the static GI world" ),
+		LIMEN_PROPERTY( shadowless, "shadow.none", "casts no shadow" ),
 		LIMEN_PROPERTY( color, "color", "colour its draws are multiplied by" ),
 		LIMEN_PROPERTY( ambient, "ambient", "light of its place, +x -x +y -y +z -z; none = where it stands" ),
+	#if !LIMEN_ENV_DREAMCAST
+		LIMEN_PROPERTY( vertexLight, "light.vertex", "its vertices' baked light, RGBE a key its mesh's st names (a static prop's VRAD lighting)" ),
+	#endif
 	} );
 	return table;
 }
@@ -68,9 +72,12 @@ limen::renderer::ObjectId limen::drawable::add( limen::Object& entity, limen::re
 	auto& drawable = entity.getComponent<pod::Drawable>();
 	if ( drawable.object ) limen::drawable::remove( drawable.object );
 	drawable.mesh = mesh;
-	drawable.object = limen::renderer::addObject( scene, mesh, drawable.joints, drawable.still );
+	drawable.object = limen::renderer::addObject( scene, mesh, drawable.joints, drawable.still, drawable.overrides.shadowless );
 	if ( !drawable.object ) return 0;
 	limen::renderer::setObject( drawable.object, value );
+#if !LIMEN_ENV_DREAMCAST
+	if ( !drawable.overrides.vertexLight.empty() ) limen::renderer::setVertexLight( drawable.object, drawable.overrides.vertexLight.data(), drawable.overrides.vertexLight.size() );
+#endif
 
 	auto& list = limen::drawable::current();
 	std::lock_guard<std::mutex> lock( *list.mutex );
@@ -218,8 +225,11 @@ void limen::drawable::gained( limen::renderer::SceneId scene ) {
 		if ( !item.entity ) continue;
 		auto& drawable = item.entity->getComponent<pod::Drawable>();
 		item.scene = scene;
-		drawable.object = item.object = limen::renderer::addObject( scene, drawable.mesh, drawable.joints, drawable.still );
+		drawable.object = item.object = limen::renderer::addObject( scene, drawable.mesh, drawable.joints, drawable.still, drawable.overrides.shadowless );
 		limen::renderer::setObject( item.object, item.value );
+	#if !LIMEN_ENV_DREAMCAST
+		if ( !drawable.overrides.vertexLight.empty() ) limen::renderer::setVertexLight( item.object, drawable.overrides.vertexLight.data(), drawable.overrides.vertexLight.size() );
+	#endif
 		if ( item.probe >= 0 ) limen::renderer::setProbe( item.object, item.probe );
 		if ( item.hidden ) limen::renderer::setHidden( item.object, true );
 	}

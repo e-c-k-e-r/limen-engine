@@ -24,6 +24,7 @@ namespace pod {
 		// ambient cube (+x -x +y -y +z -z; empty = probes)
 		struct Overrides {
 			bool sky = false, still = false;
+			bool shadowless = false; // casts no shadow (Source's STATIC_PROP_NO_SHADOW, `disableshadows`: a lamp's fixture about its bulb)
 			struct { bool enabled = false; pod::Vector3f color = {}; float start = 0, end = 0; } fog;
 			uint8_t face = 0xFF; // limen::graph::DrawDefaults::FrontFace; 0xFF: its graph's
 			uint8_t cull = 0xFF; // limen::renderer::Cull; 0xFF: its graph's
@@ -31,6 +32,9 @@ namespace pod {
 			limen::stl::vector<pod::Vector3f> ambient;
 		#if !LIMEN_ENV_DREAMCAST
 			limen::stl::string fragment;
+			// its vertices' baked light, RGBE (limen::quant::encodeRGBE) a key its mesh's st's x names (VRAD's per-vertex lighting of a static prop):
+			// lit by it as a lightmapped surface is (limen::renderer::setVertexLight)
+			limen::stl::vector<uint32_t> vertexLight;
 		#endif
 			static const limen::property::Table& properties();
 			// its overrides of its graph's draw defaults (`graph.renderer.front face`, `cull mode`, `graph.shaders.fragment`); on an entity that loads a

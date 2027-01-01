@@ -2747,6 +2747,8 @@ namespace impl {
 				offset += leafEntries * sizeof(uint16_t);
 
 				int32_t propEntries = *(const int32_t*)(sprpData + offset); offset += 4;
+				const int32_t lod = limen::graph::importerSettings<ext::valve::Import>( import ).lod;
+				size_t vertexLit = 0;
 
 				int propStride = 0;
 				switch ( item.version ) {
@@ -2783,11 +2785,19 @@ namespace impl {
 						entity.keys["angles"] = FMT_FORMAT("{} {} {}", angles.x, angles.y, angles.z);
 						if ( const int32_t skin = *(const int32_t*)(propData + 32); skin != 0 ) entity.keys["skin"] = FMT_FORMAT( "{}", skin ); // m_Skin, in every version since 4
 						entity.keys["solid"] = FMT_FORMAT( "{}", (int) propData[30] ); // m_Solid: 0 none, 2 its box, 6 its collision model
+						if ( propData[31] & 0x10 ) entity.keys["disableshadows"] = "1"; // m_Flags' STATIC_PROP_NO_SHADOW (gamebspfile.h): VRAD casts no shadow from it
 						entity.skyboxed = impl::inSkyArea( context, origin );
+						// VRAD's lighting of it (its map's sp_<n>.vhv, the low range's as the lightmaps; none with STATIC_PROP_NO_PER_VERTEX_LIGHTING): it is lit by
+						// it as the world by its lightmaps (the key of each vertex in its mesh's st, ext::valve::mdlVertexLight)
+						if ( const auto vhvName = FMT_FORMAT( "sp_{}.vhv", p ); limen::vfs::exists( vhvName ) ) { // (the pakfile's: io::exists reads the disk alone)
+							limen::stl::vector<uint8_t> vhv; limen::stl::vector<uint32_t> light;
+							if ( limen::io::readAsBuffer( vhv, vhvName ) && ext::valve::mdlVertexLight( dict[type], 0, lod, vhv, light ) ) { builder.set( "light.vertex", light ); ++vertexLit; }
+						}
 
 						model.root.children.emplace_back( nodeID );
 					}
 				}
+				if ( vertexLit ) LIMEN_MSG_INFO( "Static props lit by VRAD's vertex lighting: {} of {}", vertexLit, propEntries );
 				break; // no need to keep searching
 			}
 		}

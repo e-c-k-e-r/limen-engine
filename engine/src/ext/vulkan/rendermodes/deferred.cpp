@@ -118,6 +118,7 @@ namespace {
 			{ "camera", A::CAMERA }, { "sceneTime", A::TIME },
 			{ "drawCommands", A::DRAW_COMMANDS }, { "instances", A::INSTANCES }, { "addresses", A::ADDRESSES }, { "objects", A::OBJECTS },
 			{ "materials", A::MATERIALS }, { "textures", A::TEXTURES }, { "lights", A::LIGHTS }, { "joints", A::JOINTS }, { "jointsPrevious", A::JOINTS_PREVIOUS },
+			{ "vertexLights", A::VERTEX_LIGHTS },
 		};
 		for ( const auto& k : known ) if ( name == k.name ) return &ext::vulkan::sceneArray( scene, k.array );
 		return NULL;
@@ -130,6 +131,7 @@ namespace {
 		const Array arrays[] = {
 			{ "camera", A::CAMERA, NULL }, { "drawCommands", A::DRAW_COMMANDS, NULL }, { "instances", A::INSTANCES, NULL }, { "addresses", A::ADDRESSES, NULL }, { "objects", A::OBJECTS, NULL },
 			{ "materials", A::MATERIALS, NULL }, { "textures", A::TEXTURES, NULL }, { "lights", A::LIGHTS, NULL }, { "joints", A::JOINTS, NULL }, { "jointsPrevious", A::JOINTS_PREVIOUS, NULL },
+			{ "vertexLights", A::VERTEX_LIGHTS, NULL },
 			{ "giPages", A::GI_PAGES, NULL }, { "giVoxels", A::GI_VOXELS, NULL }, { "giRadiance", A::GI_RADIANCE, NULL }, { "giRadianceMoving", A::GI_RADIANCE_MOVING, NULL }, { "giLattice", A::GI_LATTICE, NULL }, { "giSurface", A::GI_SURFACE, NULL },
 			{ "giCascades", A::GI_CASCADES, NULL }, { "giDynDraws", A::GI_DYN_DRAWS, NULL }, { "giDynamic", A::GI_DYNAMIC, NULL }, { "giDynRadiance", A::GI_DYN_RADIANCE, NULL },
 			{ "giScreen", A::COUNT, &mode.gi.screen }, { "giHistory", A::COUNT, &mode.gi.history }, { "giLightMask", A::GI_LIGHT_MASK, NULL },

@@ -179,7 +179,7 @@ struct LODMetadata {
 struct Instance {
 	uint materialID;
 	uint primitiveID;
-	uint meshID;
+	uint flags; // 1: its object is of the still world (pod::Instance::FLAG_STILL), 2: casts no shadow (FLAG_NO_SHADOW)
 	uint objectID;
 
 	 int jointID;
@@ -220,6 +220,8 @@ struct Object {
 	// ambient of the place: cube of colours (+x -x +y -y +z -z), w is 1 when it has one
 	float4 ambient[6];
 	uint4 flags;
+	// x: where its vertices' baked light starts in vertexLights, -1 none; a vertex's is at it plus the key in its st's x (see pod::Instance::Object)
+	int4 vertexLight;
 };
 
 struct SurfaceMaterial {

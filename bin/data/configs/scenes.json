@@ -7,7 +7,7 @@
 				"lightmaps": true,
 				"max": 128,
 				"shadows": {
-					"enabled": false,
+					"enabled": true,
 					"update": 4,        // how many shadow maps are drawn in a frame, of the ones that changed (the ones never drawn first, then the ones that have waited 30 frames, then the nearest)
 					"cache": true,      // a shadow map that nothing changed in the reach of (an object that moved there, came or went, the light, a sun's cascades by a texel) is not drawn again: false draws the nearest `update` of them every frame
 					"refresh": 600,     // frames after which a map is drawn again whether or not anything was seen to change (0: never): for whatever is not seen

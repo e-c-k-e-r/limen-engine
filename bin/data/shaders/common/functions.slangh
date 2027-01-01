@@ -438,6 +438,9 @@ static float surfaceReflects = 1.0;
 static float4 surfaceReflection = float4( 0, 0, 0, -1 );
 // its material takes no light: its light is its colour (an emissive one's, its glow), the shading adds none to it
 static bool surfaceUnlit = false;
+// its vertices' baked light where its object has it (pod::Instance::Object::vertexLight), between its triangle's three
+static bool surfaceVertexLit = false;
+static float3 surfaceVertexLight = float3( 0 );
 void populateSurfaceMaterial() {
 	const Material material = materials[surface.instance.materialID >= materials.getCount() ? 0 : surface.instance.materialID];
 	surface.material.albedo = material.colorBase;
@@ -549,10 +552,11 @@ void populateSurfaceMaterial() {
 		surface.normal.eye = normalize(mul(VIEW_MATRIX, float4(surface.normal.world, 0.0)).xyz);
 	}
 
-	// Light mapping (not while one is made: what a bake reads of it is not there yet; an unlit one takes none)
-	if ( BAKE == 0 && !surfaceUnlit && ( bool(ubo.settings.lighting.useLightmaps)) && validTextureIndex( surface.instance.lightmapID ) ) {
+	// Light mapping (not while one is made: what a bake reads of it is not there yet; an unlit one takes none), or its vertices' baked light as its
+	// lightmap (a static prop's VRAD lighting)
+	if ( BAKE == 0 && !surfaceUnlit && ( bool(ubo.settings.lighting.useLightmaps)) && ( validTextureIndex( surface.instance.lightmapID ) || surfaceVertexLit ) ) {
 		surface.material.lightmapped = true; // light.a > 0.001;
-		float4 light = decodeRGBE( sampleTexture( surface.instance.lightmapID, surface.st.xy, 0.0 ) );
+		float4 light = surfaceVertexLit && !validTextureIndex( surface.instance.lightmapID ) ? float4( surfaceVertexLight, 1.0 ) : decodeRGBE( sampleTexture( surface.instance.lightmapID, surface.st.xy, 0.0 ) );
 
 		const float3 F0 = lerp(float3(surface.material.f0), surface.material.albedo.rgb, surface.material.metallic);
 		const float3 Lo = normalize(-surface.position.eye);
@@ -664,6 +668,21 @@ void populateSurface( InstanceAddresses instanceAddresses, uint3 indices ) {
 		[unroll]
 		for ( uint k = 0; k < 3; ++k ) points[k].st = float2( buf[indices[k]*2+0], buf[indices[k]*2+1] );
 	}
+	// its vertices' baked light, by the keys in their st (a static prop's VRAD lighting), read before they are put between them
+	surfaceVertexLit = false;
+	float3 vertexLight[3] = { float3( 0 ), float3( 0 ), float3( 0 ) };
+#if VERTEX_LIGHTS_DECLARED
+	if ( surface.object.vertexLight.x >= 0 && isValidAddress(instanceAddresses.st) ) {
+		const uint base = uint( surface.object.vertexLight.x ), count = vertexLights.getCount();
+		surfaceVertexLit = true;
+		[unroll]
+		for ( uint k = 0; k < 3; ++k ) {
+			const uint at = base + uint( points[k].st.x + 0.5 );
+			if ( at < count ) vertexLight[k] = decodeRGBE( unpackUnorm4x8( vertexLights[at] ) ).rgb;
+			else surfaceVertexLit = false;
+		}
+	}
+#endif
 	// (its vertices' colours, where it has them: what its albedo is multiplied by, as the forward pass multiplies it)
 	float4 colours[3] = { float4( 1 ), float4( 1 ), float4( 1 ) };
 	if ( isValidAddress(instanceAddresses.color) ) {
@@ -768,6 +787,7 @@ void populateSurface( InstanceAddresses instanceAddresses, uint3 indices ) {
 #endif
 	tri.vertex.uv = points[0].uv * surface.barycentric[0] + points[1].uv * surface.barycentric[1] + points[2].uv * surface.barycentric[2];
 	surface.color = colours[0] * surface.barycentric[0] + colours[1] * surface.barycentric[1] + colours[2] * surface.barycentric[2];
+	surfaceVertexLight = vertexLight[0] * surface.barycentric[0] + vertexLight[1] * surface.barycentric[1] + vertexLight[2] * surface.barycentric[2];
 	tri.vertex.st = points[0].st * surface.barycentric[0] + points[1].st * surface.barycentric[1] + points[2].st * surface.barycentric[2];
 	tri.vertex.tangent = points[0].tangent * surface.barycentric[0] + points[1].tangent * surface.barycentric[1] + points[2].tangent * surface.barycentric[2];
 
