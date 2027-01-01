@@ -1,4 +1,5 @@
 #include "behavior.h"
+#include <limen/utils/math/random.h>
 #include <limen/engine/description/description.h>
 
 #include <limen/engine/io/io.h>
@@ -58,7 +59,7 @@ namespace {
 }
 
 float limen::TimerBehavior::interval( const State& m ) {
-	if ( m.random.y > 0.0f ) return m.random.x + ( m.random.y - m.random.x ) * ( (float) std::rand() / (float) RAND_MAX );
+	if ( m.random.y > 0.0f ) return limen::random::between( m.random.x, m.random.y );
 	return std::max( LEAST, m.interval );
 }
 

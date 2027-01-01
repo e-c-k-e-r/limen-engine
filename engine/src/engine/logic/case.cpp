@@ -1,4 +1,5 @@
 #include "behavior.h"
+#include <limen/utils/math/random.h>
 #include <limen/engine/description/description.h>
 
 #include <limen/engine/io/io.h>
@@ -72,10 +73,10 @@ void limen::CaseBehavior::initialize( limen::Object& self ) {
 	} );
 	in( "PickRandom", Kind::NONE, "the OnCase of one it has outputs of, at random", []( limen::Entity& e, const limen::io::Message& msg ) {
 		const auto cases = ::linked( e.as<limen::Object>() );
-		if ( !cases.empty() ) limen::io::fire( e, ::outputOf( cases[(size_t) std::rand() % cases.size()] ), {}, msg.activator );
+		if ( !cases.empty() ) limen::io::fire( e, ::outputOf( cases[limen::random::below( cases.size() )] ), {}, msg.activator );
 	} );
 	in( "PickRandomShuffle", Kind::NONE, "as PickRandom, none again until each has been", []( limen::Entity& e, const limen::io::Message& msg ) {
-		const int32_t i = shuffle( e.getComponent<State>(), ::linked( e.as<limen::Object>() ), (uint32_t) std::rand() );
+		const int32_t i = shuffle( e.getComponent<State>(), ::linked( e.as<limen::Object>() ), limen::random::next() );
 		if ( i >= 0 ) limen::io::fire( e, ::outputOf( i ), {}, msg.activator );
 	} );
 	for ( size_t i = 0; i < CASES; ++i ) limen::io::declare( self, limen::io::Output{ ::outputOf( i ), Kind::NONE, FMT_FORMAT( "the value is its case {}, or it is picked", i + 1 ) } );

@@ -1,4 +1,5 @@
 #include "behavior.h"
+#include <limen/utils/math/random.h>
 #include <limen/engine/description/description.h>
 
 #include <limen/engine/io/io.h>
@@ -99,7 +100,7 @@ namespace {
 					if ( !m.strike.mark.empty() && there->inverseMass == 0.0f && !there->activity.kinematic ) {
 						limen::effect::Sprite mark;
 						mark.image = m.strike.mark; mark.at = event.point; mark.normal = normal; mark.size = m.strike.markSize;
-						mark.roll = (float) ( std::rand() % 6283 ) * 0.001f; mark.seconds = 600.0f; mark.blend = limen::renderer::WorldSprite::MODULATE;
+						mark.roll = limen::random::between( 0.0f, 6.283f ); mark.seconds = 600.0f; mark.blend = limen::renderer::WorldSprite::MODULATE;
 						limen::effect::add( mark );
 					}
 					if ( !m.strike.effect.empty() ) limen::particles::play( m.strike.effect, event.point + normal * 0.0254f, limen::portal::frame( normal, pod::Vector3f{ 0, 1, 0 } ) );

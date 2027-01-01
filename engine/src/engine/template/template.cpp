@@ -17,7 +17,7 @@
 #include <limen/engine/sound/sound.h>
 
 #include <functional>
-#include <random>
+#include <limen/utils/math/random.h>
 #include "../volume/behavior.h"
 #include <limen/engine/npc/behavior.h>
 #include <limen/engine/scene/scene.h>
@@ -192,7 +192,7 @@ namespace {
 			if ( !::occupied( at ) ) fit.emplace_back( &e->as<limen::Object>() );
 		}
 		if ( fit.empty() ) return nullptr;
-		if ( ( m.choose != "nearest" && m.choose != "farthest" ) || limen::scene::scenes.empty() ) { static std::mt19937 random( 0x504C4143 ); return fit[random() % fit.size()]; }
+		if ( ( m.choose != "nearest" && m.choose != "farthest" ) || limen::scene::scenes.empty() ) return fit[limen::random::below( fit.size() )];
 		const auto player = ::worldOf( limen::scene::current().getPlayer().as<limen::Object>() ).position;
 		const auto by = [&]( limen::Object* e ) { return limen::vector::norm( ::worldOf( *e ).position - player ); };
 		return *std::min_element( fit.begin(), fit.end(), [&]( limen::Object* a, limen::Object* b ) { return m.choose == "nearest" ? by( a ) < by( b ) : by( a ) > by( b ); } );
@@ -214,11 +214,10 @@ namespace {
 		const auto made = from ? limen::TemplateBehavior::make( *from, at ) : limen::stl::vector<limen::Object*>{};
 		if ( made.empty() ) { limen::io::fire( self, "OnEntityFailedSpawn" ); return false; }
 		if ( limen::vector::magnitude( m.velocity ) > 0.0f ) {
-			static std::mt19937 random( 0x4D414B45 );
-			std::uniform_real_distribution<float> spread( -m.spread, m.spread );
+			const auto spread = [&]() { return limen::random::between( -m.spread, m.spread ); };
 			const float speed = limen::vector::norm( m.velocity );
 			auto way = limen::vector::normalize( limen::quaternion::rotate( at.orientation, m.velocity ) );
-			way = limen::vector::normalize( way + pod::Vector3f{ spread( random ), spread( random ), spread( random ) } );
+			way = limen::vector::normalize( way + pod::Vector3f{ spread(), spread(), spread() } );
 			for ( auto* e : made ) if ( e->hasComponent<pod::PhysicsBody>() && e->getComponent<pod::PhysicsBody>().world ) limen::physics::setVelocity( e->getComponent<pod::PhysicsBody>(), way * speed );
 				else e->getComponent<limen::ObjectBehavior::State>().physics.velocity = way * speed; // (its body is made as its model comes in)
 		}

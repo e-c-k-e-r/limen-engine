@@ -14,10 +14,8 @@ LIMEN_BEHAVIOR_TRAITS_CPP(limen::AutosaveBehavior, ticks = false, renders = fals
 namespace {
 	using Kind = limen::io::Kind;
 	static limen::init::Registration autosaveProperties( []{ limen::property::bind<limen::AutosaveBehavior::State>(); } );
-	void save( limen::Entity& e ) {
-		const auto report = limen::save::write( e.getComponent<limen::AutosaveBehavior::State>().name );
-		if ( !report.why.empty() ) LIMEN_MSG_WARNING( "autosave {}: {}", e.name(), report.why );
-	}
+	// (written at the frame's end, after its other outputs: Source's autosave command)
+	void save( limen::Entity& e ) { limen::save::request( e.getComponent<limen::AutosaveBehavior::State>().name ); }
 }
 
 void limen::AutosaveBehavior::initialize( limen::Object& self ) {

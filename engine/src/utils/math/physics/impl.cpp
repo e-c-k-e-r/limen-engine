@@ -1223,6 +1223,17 @@ void limen::physics::stopDriving( pod::PhysicsBody& body ) {
 	body.drive.active = false;
 	body.drive.across = 0;
 }
+void limen::physics::shift( pod::PhysicsBody& body, const pod::Vector3f& offset ) {
+	auto& root = body.owner ? *body.owner : body;
+	if ( !root.entityTransform ) return;
+	auto& transform = *root.entityTransform;
+	if ( transform.reference || !root.pose.valid ) { transform.position += offset; return; } // (adopted as a place set)
+	auto& pose = root.pose;
+	pose.prevPosition += offset; pose.currPosition += offset; pose.presentedPosition += offset;
+	root.sim.position += offset;
+	transform.position += offset;
+	::activate( root );
+}
 void limen::physics::setVelocity( pod::PhysicsBody& body, const pod::Vector3f& v ) {
 	::activate( body );
 	body.velocity = v;

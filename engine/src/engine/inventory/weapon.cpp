@@ -31,7 +31,7 @@
 
 #include <algorithm>
 #include <cmath>
-#include <random>
+#include <limen/utils/math/random.h>
 
 LIMEN_BEHAVIOR_REGISTER_CPP(limen::WeaponBehavior)
 LIMEN_BEHAVIOR_TRAITS_CPP(limen::WeaponBehavior, ticks = true, renders = false, thread = "")
@@ -44,8 +44,7 @@ namespace {
 	namespace Kind = limen::WeaponBehavior;
 	constexpr float RAD = 3.14159265358979f / 180.0f;
 
-	std::mt19937& rng() { static std::mt19937 engine{ 0x5eedu }; return engine; }
-	float uniform() { return std::uniform_real_distribution<float>( 0.0f, 1.0f )( ::rng() ); }
+	float uniform() { return limen::random::unit(); }
 
 	const Fire& fireOf( const State& m, uint32_t which ) { return which ? m.secondary : m.primary; }
 	limen::Object* holderOf( limen::Object& self ) { return limen::inventory::holderOf( self ); }

@@ -29,6 +29,7 @@
 #include "../region/world/behavior.h"
 
 #include <algorithm>
+#include <optional>
 #include <atomic>
 #include <ctime>
 
@@ -575,7 +576,17 @@ limen::stl::string limen::save::status() {
 }
 
 bool limen::save::holding() { return ::held; }
+namespace {
+	std::optional<limen::stl::string> requested; // (a save asked for this frame, by name)
+}
+void limen::save::request( const limen::stl::string& name ) { ::requested = name; }
 void limen::save::tick() {
+	if ( ::requested ) {
+		const auto name = *::requested;
+		::requested.reset();
+		const auto report = limen::save::write( name );
+		if ( !report.why.empty() ) LIMEN_MSG_WARNING( "Save: {} was not written: {}", name, report.why );
+	}
 	auto& p = ::pending;
 	if ( !p.active || limen::scene::scenes.empty() ) { ::held = false; return; }
 	auto& scene = limen::scene::current();

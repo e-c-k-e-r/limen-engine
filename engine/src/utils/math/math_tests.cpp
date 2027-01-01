@@ -1,6 +1,7 @@
 #include <limen/utils/math/matrix.h>
 #include <limen/utils/math/vector.h>
 #include <limen/utils/math/quaternion.h>
+#include <limen/utils/math/random.h>
 #include <limen/utils/tests/tests.h>
 
 // a comparison holds when it holds for every component, of a Vector2/3 as of a Vector4 (SSE's padding lane once turned < and > false)
@@ -41,4 +42,25 @@ TEST(Quaternion_LookAtTurnsForwardToTheWayAndUpToTheUp, {
 		EXPECT_NEAR( forward.x, way.x, 1.0e-4f ); EXPECT_NEAR( forward.y, way.y, 1.0e-4f ); EXPECT_NEAR( forward.z, way.z, 1.0e-4f );
 		EXPECT_GT( up.y, 0.5f );
 	}
+})
+
+// a seed sets what the game's random streams draw, the same each time it is set; what is heard draws from its own stream, so the world's draws are
+// the same whatever sounds played between them; a count's draw is under it, a range's inside it
+TEST(Random_ASeedDrawsTheSameAndSoundsDrawOnTheirOwn, {
+	limen::random::seed( 1234 );
+	uint32_t first[8]; for ( auto& v : first ) v = limen::random::next();
+	limen::random::seed( 1234 );
+	for ( size_t i = 0; i < 8; ++i ) {
+		if ( i == 3 ) for ( int k = 0; k < 5; ++k ) limen::random::sound.next();
+		EXPECT_EQ( limen::random::next(), first[i] );
+	}
+	limen::random::seed( 1235 );
+	EXPECT_TRUE( limen::random::next() != first[0] );
+	bool under = true, inside = true;
+	for ( int i = 0; i < 1000; ++i ) {
+		under = under && limen::random::below( 7 ) < 7;
+		const float f = limen::random::between( -2.0f, 3.0f ); inside = inside && f >= -2.0f && f < 3.0f;
+	}
+	EXPECT_TRUE( under ); EXPECT_TRUE( inside );
+	EXPECT_EQ( limen::random::below( 0 ), (size_t) 0 ); EXPECT_EQ( limen::random::between( 4.0f, 4.0f ), 4.0f );
 })

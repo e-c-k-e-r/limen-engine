@@ -598,10 +598,22 @@ namespace {
 				bind.held = now;
 				if ( now ) for ( auto& command : bind.commands ) if ( command[0] == '+' ) ++::actions[command.substr( 1 )];
 			}
+			if ( limen::inputs::framed ) {
+				limen::inputs::BindsFrame frame;
+				for ( const auto& [ name, count ] : ::actions ) if ( count > 0 ) frame.held.emplace_back( name );
+				std::sort( frame.held.begin(), frame.held.end() );
+				frame.run = run;
+				if ( limen::inputs::framed( frame ) ) {
+					for ( auto& [ name, count ] : ::actions ) count = 0;
+					for ( const auto& name : frame.held ) ++::actions[name];
+					run = std::move( frame.run );
+				}
+			}
 		}
 		for ( auto& command : run ) limen::console::execute( command );
 	}
 }
+bool (*limen::inputs::framed)( limen::inputs::BindsFrame& ) = NULL;
 bool limen::inputs::bindable( const limen::stl::string& key, limen::stl::string* canonical ) {
 	const auto lower = limen::string::lowercase( key );
 	for ( const auto& source : ::sources() ) if ( limen::string::lowercase( source.name ) == lower ) { if ( canonical ) *canonical = source.name; return true; }

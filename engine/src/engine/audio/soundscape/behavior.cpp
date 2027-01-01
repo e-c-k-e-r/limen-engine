@@ -13,7 +13,7 @@
 #include <limen/utils/time/time.h>
 #include <limen/utils/init/init.h>
 
-#include <random>
+#include <limen/utils/math/random.h>
 
 LIMEN_BEHAVIOR_REGISTER_CPP(limen::SoundscapeBehavior)
 LIMEN_BEHAVIOR_TRAITS_CPP(limen::SoundscapeBehavior, ticks = true, renders = false, thread = "")
@@ -27,8 +27,7 @@ namespace {
 	constexpr double STEP = 0.1; // between a fade's steps
 	constexpr float NEAR = 0.9f; // a sound near the listener at random: this far away, metres
 	static limen::init::Registration soundscapeProperties( []{ limen::property::bind<limen::SoundscapeBehavior::State>(); } );
-	std::mt19937& dice() { static std::mt19937 r( 0x53434150 ); return r; }
-	float between( const pod::Vector2f& range ) { return range.x >= range.y ? range.x : std::uniform_real_distribution<float>( range.x, range.y )( ::dice() ); }
+	float between( const pod::Vector2f& range ) { return range.x >= range.y ? range.x : limen::random::sound.between( range.x, range.y ); }
 	double now() { return limen::time::simulation::current; }
 	pod::Transform<> worldOf( limen::Object& e ) { return limen::transform::flatten( e.getComponent<pod::Transform<>>() ); }
 	// the listener: the player's eye; false with none
@@ -90,13 +89,13 @@ namespace {
 	// a random sound due now, heard as its place says
 	void once( limen::Object& self, State& m, const limen::SoundscapeBehavior::Random& r ) {
 		if ( r.sounds.empty() ) return;
-		const auto& wave = r.sounds[std::uniform_int_distribution<size_t>( 0, r.sounds.size() - 1 )( ::dice() )];
+		const auto& wave = r.sounds[limen::random::sound.below( r.sounds.size() )];
 		limen::sound::Play how = { .spatial = r.place != -1, .volume = ::between( r.volume ) * m.run.gain, .pitch = ::between( r.pitch ), .radius = r.radius };
 		if ( r.place == -1 ) { limen::sound::play( self, wave, how ); return; }
 		pod::Vector3f at = {};
 		if ( r.place == -2 ) {
 			if ( !::listener( at ) ) return;
-			const float angle = std::uniform_real_distribution<float>( -3.14159265f, 3.14159265f )( ::dice() );
+			const float angle = limen::random::sound.between( -3.14159265f, 3.14159265f );
 			at += pod::Vector3f{ std::cos( angle ), 0.0f, std::sin( angle ) } * NEAR;
 		} else if ( ::placed( m, r.place ) ) at = m.run.points[r.place];
 		else return;

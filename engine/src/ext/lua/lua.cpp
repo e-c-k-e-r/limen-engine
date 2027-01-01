@@ -35,6 +35,7 @@ limen::stl::unordered_map<limen::stl::string, limen::stl::string> ext::lua::modu
 #include <limen/ext/lua/io.h>
 #include <limen/ext/lua/hook.h>
 #include <limen/ext/lua/properties.h>
+#include <limen/utils/math/random.h>
 #include <algorithm>
 #include <cmath>
 
@@ -411,6 +412,7 @@ namespace binds {
 		double clamp( double value, double min, double max ) {
 			return std::clamp( value, min, max );
 		};
+		double unit() { return limen::random::unit(); }
 	}
 	namespace time {
 		double current(){ return limen::physics::time::current; };
@@ -640,6 +642,19 @@ void ext::lua::initialize() {
 	{
 		auto math = state["math"].get_or_create<sol::table>();
 		ext::lua::native::set<&::binds::math::clamp>( math, "clamp" );
+		// math.random from the game's stream (limen::random: a demo's play draws what its recording drew), as Lua's: [0, 1), [1, m], [m, n]
+		ext::lua::native::set<&::binds::math::unit>( math, "unit" );
+		state.script( R"(
+			local unit, floor = math.unit, math.floor
+			math.unit = nil
+			math.random = function( m, n )
+				local u = unit()
+				if m == nil then return u end
+				if n == nil then m, n = 1, m end
+				return m + floor( u * ( n - m + 1 ) )
+			end
+			math.randomseed = function() end
+		)" );
 	}
 	// `time` table
 	{

@@ -8,6 +8,7 @@
 #include <limen/utils/math/transform.h>
 #include <limen/utils/string/ext.h>
 #include <limen/utils/init/init.h>
+#include <limen/utils/math/random.h>
 
 #include <algorithm>
 #include <cstdlib>
@@ -36,7 +37,7 @@ namespace {
 		if ( const auto* section = ::sectionOf( song, m.run.section ) ) found = find( section->events );
 		if ( !found ) found = find( song.events );
 		if ( !found ) return;
-		const int32_t roll = std::rand() % 100;
+		const int32_t roll = (int32_t) limen::random::sound.below( 100 );
 		int32_t total = 0;
 		for ( const auto& go : found->gotos ) if ( roll < ( total += go.probability ) ) { m.run.next = go.section; return; }
 	}

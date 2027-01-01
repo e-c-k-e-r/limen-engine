@@ -14,6 +14,11 @@
 #include <limen/ext/json/json.h>
 #include <limen/utils/renderer/renderer.h>
 #include <limen/utils/memory/unordered_map.h>
+#include <limen/utils/io/inputs.h>
+#include <limen/engine/save/save.h>
+#include <limen/utils/time/time.h>
+#include <limen/utils/math/random.h>
+#include <limen/engine/description/description.h>
 #include "../player/camera/behavior.h"
 
 #include <algorithm>
@@ -23,6 +28,7 @@
 #include <cmath>
 #include <mutex>
 #include <sstream>
+#include <thread>
 #if !LIMEN_ENV_DREAMCAST
 #include <filesystem>
 #include <fstream>
@@ -209,7 +215,7 @@ pod::DemoStatistics limen::demo::statistics( limen::stl::vector<float> milliseco
 
 ext::json::Value limen::demo::toJson( const pod::Demo& demo ) {
 	ext::json::Value json;
-	json["version"] = 1;
+	json["version"] = 2;
 	json["name"] = demo.name;
 	json["scene"] = demo.scene;
 	json["step"] = rounded( demo.step, 1.0e6 );
@@ -242,19 +248,54 @@ ext::json::Value limen::demo::toJson( const pod::Demo& demo ) {
 	for ( auto& i : demo.input ) {
 		ext::json::Value row = ext::json::array();
 		row.emplace_back( rounded( i.t, 1.0e4 ) );
-		row.emplace_back( rounded( i.movement.x, 1.0e3 ) ); row.emplace_back( rounded( i.movement.y, 1.0e3 ) );
-		row.emplace_back( rounded( i.look.x, 1.0e5 ) ); row.emplace_back( rounded( i.look.y, 1.0e5 ) );
-		row.emplace_back( rounded( i.magnitude, 1.0e3 ) );
+		// (as they were, not rounded: a play gives the very floats its recording took)
+		row.emplace_back( double( i.movement.x ) ); row.emplace_back( double( i.movement.y ) );
+		row.emplace_back( double( i.look.x ) ); row.emplace_back( double( i.look.y ) );
+		row.emplace_back( double( i.magnitude ) );
 		row.emplace_back( i.keys );
+		if ( i.frame != ~0u ) row.emplace_back( i.frame );
 		input.emplace_back( row );
 	}
 	json["input"] = input;
+
+	ext::json::Value actions = emptyArray();
+	for ( auto& a : demo.actions ) {
+		ext::json::Value row;
+		row["t"] = rounded( a.t, 1.0e4 );
+		if ( a.frame != ~0u ) row["frame"] = a.frame;
+		ext::json::Value held = emptyArray(), run = emptyArray();
+		for ( auto& name : a.held ) held.emplace_back( name );
+		for ( auto& line : a.run ) run.emplace_back( line );
+		row["held"] = held;
+		if ( !a.run.empty() ) row["run"] = run;
+		actions.emplace_back( row );
+	}
+	json["actions"] = actions;
+	if ( !demo.save.empty() ) json["save"] = demo.save;
+	if ( !demo.frames.empty() ) {
+		ext::json::Value frames = emptyArray();
+		for ( auto& f : demo.frames ) frames.emplace_back( f.micros );
+		json["frames"] = frames;
+		json["seed"] = demo.seed;
+	}
+	if ( !demo.segments.empty() ) {
+		ext::json::Value segments = emptyArray();
+		for ( auto& s : demo.segments ) {
+			ext::json::Value row;
+			row["frame"] = s.frame; row["t"] = rounded( s.t, 1.0e4 ); row["scene"] = s.scene;
+			if ( !s.save.empty() ) row["save"] = s.save;
+			segments.emplace_back( row );
+		}
+		json["segments"] = segments;
+	}
 
 	ext::json::Value entities = emptyArray();
 	for ( auto& e : demo.entities ) {
 		ext::json::Value entity;
 		entity["uid"] = e.uid;
 		entity["name"] = e.name;
+		if ( !e.id.empty() ) entity["id"] = e.id;
+		if ( e.segment ) entity["segment"] = e.segment;
 		ext::json::Value samples = emptyArray();
 		for ( auto& s : e.samples ) {
 			ext::json::Value row = ext::json::array();
@@ -308,14 +349,37 @@ bool limen::demo::fromJson( pod::Demo& demo, const ext::json::Value& source, lim
 		if ( !row.isArray() || row.size() < 7 ) return fail( error, FMT_FORMAT( "input[{}]: a row is [ t, moveX, moveY, lookX, lookY, magnitude, keys ]", i ) );
 		pod::DemoInput input;
 		input.t = number( row, 0 ); input.movement = { number( row, 1 ), number( row, 2 ) }; input.look = { number( row, 3 ), number( row, 4 ) }; input.magnitude = number( row, 5, 1.0f ); input.keys = row[6].as<uint32_t>( 0 );
+		if ( row.size() > 7 ) input.frame = row[7].as<uint32_t>( ~0u );
 		demo.input.emplace_back( input );
 	}
+	if ( json["actions"].isArray() ) for ( size_t i = 0; i < json["actions"].size(); ++i ) {
+		auto& row = json["actions"][i];
+		if ( !row.isObject() ) return fail( error, FMT_FORMAT( "actions[{}]: a row is {{ \"t\", \"held\": [ actions ], \"run\": [ commands ] }}", i ) );
+		pod::DemoActions actions;
+		actions.t = row["t"].as<float>( 0.0f );
+		actions.frame = row["frame"].as<uint32_t>( ~0u );
+		if ( row["held"].isArray() ) for ( size_t j = 0; j < row["held"].size(); ++j ) actions.held.emplace_back( row["held"][j].as<limen::stl::string>( "" ) );
+		if ( row["run"].isArray() ) for ( size_t j = 0; j < row["run"].size(); ++j ) actions.run.emplace_back( row["run"][j].as<limen::stl::string>( "" ) );
+		demo.actions.emplace_back( std::move( actions ) );
+	}
+	demo.save = json["save"].as<limen::stl::string>( "" );
+	if ( json["frames"].isArray() ) for ( size_t i = 0; i < json["frames"].size(); ++i ) demo.frames.emplace_back( pod::DemoFrame{ json["frames"][i].as<uint32_t>( 0 ) } );
+	demo.seed = json["seed"].as<uint32_t>( 0 );
+	if ( json["segments"].isArray() ) for ( size_t i = 0; i < json["segments"].size(); ++i ) {
+		auto& row = json["segments"][i];
+		if ( !row.isObject() ) return fail( error, FMT_FORMAT( "segments[{}]: a segment is {{ \"frame\", \"t\", \"scene\", \"save\" }}", i ) );
+		demo.segments.emplace_back( pod::DemoSegment{ row["frame"].as<uint32_t>( 0 ), row["t"].as<float>( 0.0f ), row["scene"].as<limen::stl::string>( "" ), row["save"].as<limen::stl::string>( "" ) } );
+		if ( demo.segments.back().frame > demo.frames.size() || ( i > 0 && demo.segments.back().frame < demo.segments[i - 1].frame ) ) return fail( error, FMT_FORMAT( "segments[{}]: its frame is out of order or past the frames", i ) );
+	}
+	if ( !demo.frames.empty() && demo.frames.size() != demo.camera.size() ) return fail( error, FMT_FORMAT( "a recording's frames are its camera samples: {} frames, {} samples", demo.frames.size(), demo.camera.size() ) );
 	if ( json["entities"].isArray() ) for ( size_t i = 0; i < json["entities"].size(); ++i ) {
 		auto& row = json["entities"][i];
 		if ( !row.isObject() ) return fail( error, FMT_FORMAT( "entities[{}]: an entity is {{ \"uid\", \"name\", \"samples\" }}", i ) );
 		pod::DemoEntity entity;
 		entity.uid = row["uid"].as<size_t>( 0 );
 		entity.name = row["name"].as<limen::stl::string>( "" );
+		entity.id = row["id"].as<limen::stl::string>( "" );
+		entity.segment = row["segment"].as<uint32_t>( 0 );
 		if ( row["samples"].isArray() ) for ( size_t j = 0; j < row["samples"].size(); ++j ) {
 			auto& sample = row["samples"][j];
 			if ( !sample.isArray() || sample.size() < 8 ) return fail( error, FMT_FORMAT( "entities[{}].samples[{}]: a row is [ t, x, y, z, qx, qy, qz, qw ]", i, j ) );
@@ -386,6 +450,8 @@ namespace {
 		pod::Demo demo;
 		Mode mode = Mode::Camera;
 		float step = 0.0f;
+		float until = 0.0f; // the recording's time the play stops at, the player left there (0: its end)
+		bool kept = false; // stopped at `until`: the player stays where its recording had it, its body let go of by the physics
 		bool loop = false, restore = true, first = true;
 		std::chrono::steady_clock::time_point last;
 		float wallMs = 0.0f;
@@ -398,9 +464,36 @@ namespace {
 
 		std::mutex mutex;
 		size_t cursor = 0;
+		size_t actionCursor = 0; limen::stl::vector<limen::stl::string> heldActions; // (what the binds hold, played back and recorded)
+		bool loading = false; size_t loadingFrom = 0; double loadingSince = 0.0; // its save being loaded before it plays, from the scene it was asked in
 		pod::DemoInput held;
 		pod::DemoInput lastRecorded;
 		bool anyRecorded = false;
+
+		// a recording's frames: the one being taken (what its input and binds are of), the scene they are of, or between scenes
+		std::atomic<uint32_t> frame{ 0 };
+		// its start: its save written and loaded first (Write, then Loading), so it and its play begin from the same load
+		enum class Begin { Now, Write, Loading } begin = Begin::Now;
+		size_t sceneUid = 0;
+		std::atomic<bool> between{ false };
+		// a play of them
+		struct Replay {
+			bool framed = false; // an input play of a recording's frames, a frame each
+			bool correct = true; // the player put back where it was when it is apart
+			limen::stl::string trace; // where each frame's player is written, beside its recording's (`trace=`)
+			size_t segment = 0, next = 0; // the one played, the one a load starts
+			uint32_t end = 0; // its frames are up to this
+			float from = 0.0f, to = 0.0f; // a camera or state play's (a segment's times)
+			std::atomic<bool> waiting{ false }; double waitingSince = 0.0; // its frames done or its scene gone, for the next segment's scene
+			size_t sceneUid = 0;
+			// what it found
+			uint32_t corrections = 0, loads = 0;
+			float worst = 0.0f, worstAt = 0.0f, firstAt = -1.0f;
+			limen::stl::unordered_map<limen::stl::string, size_t> ids; // a followed body's persistent ID -> its uid here
+			double idsAt = -1.0;
+			limen::stl::unordered_map<limen::stl::string, float> apart; // a body's ID (its name if none) -> when it was first apart from its recording
+			limen::stl::string firstApart; float firstApartAt = 0.0f;
+		} replay;
 
 		// a benchmark
 		bool bench = false, measuring = false, profileWasOn = false, keepLimiter = false;
@@ -422,6 +515,13 @@ namespace {
 		auto& scene = limen::scene::current();
 		limen::stl::string name = scene.hasComponent<limen::SceneBehavior::State>() ? scene.getComponent<limen::SceneBehavior::State>().name : limen::stl::string( "" );
 		return name.empty() ? scene.name() : name;
+	}
+
+	// where a segment is: its scene's map, or the scene's name for one with none
+	limen::stl::string placeName() {
+		auto& scene = limen::scene::current();
+		if ( scene.hasComponent<limen::SceneBehavior::State>() && !scene.getComponent<limen::SceneBehavior::State>().map.empty() ) return scene.getComponent<limen::SceneBehavior::State>().map;
+		return sceneName();
 	}
 
 	pod::DemoPose poseOf( limen::Entity& player ) {
@@ -502,6 +602,63 @@ namespace {
 		return false;
 	}
 
+	// ---- a recording's frames, and their play ----
+	constexpr float APART = 0.02f; // metres the player may be from where it was before a play puts it back
+	constexpr float TURNED = 0.25f; // ... degrees it may be turned from how it looked
+	constexpr float BODY_APART = 0.10f; // metres a followed body may be from where it was before a play says so (it is left where it is)
+	constexpr double LEVEL_WAIT = 10.0; // seconds a play waits for the level change its recording made before it loads the save made after it
+
+	size_t segmentCount() { return 1 + session.demo.segments.size(); }
+	uint32_t segmentStart( size_t s ) { return s == 0 || s > session.demo.segments.size() ? 0 : session.demo.segments[s - 1].frame; }
+	uint32_t segmentEnd( size_t s ) { return s + 1 < segmentCount() ? segmentStart( s + 1 ) : (uint32_t) session.demo.frames.size(); }
+	float segmentTime( size_t s ) { return s == 0 || s > session.demo.segments.size() ? 0.0f : session.demo.segments[s - 1].t; }
+	const limen::stl::string& segmentSave( size_t s ) { return s == 0 || s > session.demo.segments.size() ? session.demo.save : session.demo.segments[s - 1].save; }
+
+	// this frame as long as `seconds`: its clocks, the simulation's too while it runs, as physics::tick set them from the wall's
+	void driveClocks( float seconds ) {
+		limen::time::current = limen::time::previous + seconds;
+		limen::time::delta = seconds;
+		if ( !limen::time::simulation::paused ) {
+			limen::time::simulation::current = limen::time::simulation::previous + seconds;
+			limen::time::simulation::delta = seconds;
+		}
+	}
+	// a play no quicker than its recording: the frame not begun before its recorded one would have ended
+	void pace( float seconds ) {
+		const double due = limen::time::previous + seconds, now = (double) limen::time::clock.elapsed();
+		if ( due > now ) std::this_thread::sleep_for( std::chrono::microseconds( (int64_t) ( ( due - now ) * 1.0e6 ) ) );
+	}
+	// a segment begins as its recording began it: the random streams from its seed, what the steps had left over let go (a fixed step falls on the
+	// same frames), the steps' count from 0 (the broadphase is built again every so many: on the same steps)
+	void beginSegment( size_t index ) {
+		limen::random::seed( ( (uint64_t) session.demo.seed << 16 ) ^ index );
+		if ( limen::scene::scenes.empty() ) return;
+		limen::physics::join();
+		limen::physics::getWorld().timeAccumulator = 0.0f;
+		limen::physics::settings.frameCounter = 0;
+	}
+
+	// a followed body as it is now: by its persistent ID (a save's load makes its entities again with new uids), else its uid and name
+	limen::Entity* entityOf( const pod::DemoEntity& track ) {
+		if ( track.id.empty() ) {
+			auto* entity = limen::Entity::globalFindByUid( track.uid );
+			return entity && entity->name() == track.name ? entity : NULL;
+		}
+		auto& ids = session.replay.ids;
+		auto found = ids.find( track.id );
+		// (what streams in later is found by a walk at most a second apart)
+		if ( found == ids.end() && ( session.replay.idsAt < 0.0 || limen::time::current - session.replay.idsAt > 1.0 ) && !limen::scene::scenes.empty() ) {
+			session.replay.idsAt = limen::time::current;
+			ids.clear();
+			for ( auto* entity : limen::scene::current().getGraph() ) if ( entity && entity->hasComponent<pod::PhysicsBody>() && entity->hasComponent<pod::Transform<>>() ) {
+				auto id = limen::description::idOf( *entity );
+				if ( !id.empty() ) ids[id] = entity->uid();
+			}
+			found = ids.find( track.id );
+		}
+		return found == ids.end() ? NULL : limen::Entity::globalFindByUid( found->second );
+	}
+
 	float wallStep() {
 		auto now = std::chrono::steady_clock::now();
 		float elapsed = std::chrono::duration<float>( now - session.last ).count();
@@ -518,15 +675,57 @@ namespace {
 		return path;
 	}
 
-	void recordFrame( float dt ) {
+	void recordFrame( float ) {
 		auto* player = controller();
+		const size_t scene = limen::scene::scenes.empty() ? 0 : limen::scene::current().uid();
+		// its save, loaded before its first frame: what a load gives is what its play's load will give (a save keeps less than the scene had)
+		if ( session.begin == Session::Begin::Write ) {
+			const auto report = limen::save::write( session.demo.save );
+			const auto why = report.why.empty() ? limen::save::load( session.demo.save ) : report.why;
+			if ( why.empty() ) { session.begin = Session::Begin::Loading; session.loadingFrom = scene; session.loadingSince = limen::time::current; return; }
+			LIMEN_MSG_WARNING( "Demo: {}: its save {} was not loaded ({}): recorded from where it is", session.demo.name, session.demo.save, why );
+			session.begin = Session::Begin::Now; session.sceneUid = scene; session.between = false;
+		}
+		if ( session.begin == Session::Begin::Loading ) {
+			if ( limen::time::current - session.loadingSince > 120.0 ) { LIMEN_MSG_WARNING( "Demo: {}: its save {} is still loading", session.demo.name, session.demo.save ); session.loadingSince = limen::time::current; }
+			if ( !player || limen::save::holding() || scene == session.loadingFrom ) return;
+			session.begin = Session::Begin::Now; session.sceneUid = scene; session.between = false;
+		}
+		// a level change or a load: its frames stop with the scene they were of, and go on as a segment of their own once the next is in and given,
+		// from a save made there
+		if ( !session.between && scene != session.sceneUid ) session.between = true;
+		if ( session.between ) {
+			if ( !player || limen::save::holding() ) return;
+			pod::DemoSegment segment;
+			segment.frame = (uint32_t) session.demo.frames.size(); segment.t = session.time; segment.scene = placeName();
+			segment.save = FMT_FORMAT( "demo_{}_{}", session.demo.name, session.demo.segments.size() + 1 );
+			limen::save::request( segment.save );
+			{
+				std::lock_guard<std::mutex> lock( session.mutex );
+				session.demo.segments.emplace_back( segment );
+				session.tracks.clear();
+			}
+			session.sceneUid = scene;
+			beginSegment( session.demo.segments.size() );
+			session.between = false;
+		} else if ( session.demo.frames.empty() ) beginSegment( 0 );
 		if ( !player ) return;
-		if ( session.demo.camera.empty() ) session.time = 0.0f; else session.time = session.time + dt;
+
+		// the frame as long as a whole number of microseconds, what a play gives it
+		const uint32_t micros = (uint32_t) std::lround( std::clamp( limen::time::delta, 0.0f, 60.0f ) * 1.0e6f );
+		const float dt = (float) micros * 1.0e-6f;
+		driveClocks( dt );
 		const float t = session.time;
 
 		auto pose = poseOf( *player );
 		pose.t = t;
-		session.demo.camera.emplace_back( pose );
+		{
+			std::lock_guard<std::mutex> lock( session.mutex );
+			session.frame = (uint32_t) session.demo.frames.size();
+			session.demo.camera.emplace_back( pose );
+			session.demo.frames.emplace_back( pod::DemoFrame{ micros } );
+		}
+		session.time = t + dt;
 
 		if ( session.filter == "none" ) return;
 		for ( auto* entity : limen::scene::current().getGraph() ) {
@@ -537,7 +736,7 @@ namespace {
 			auto it = session.tracks.find( entity->uid() );
 			if ( it == session.tracks.end() ) {
 				it = session.tracks.emplace( entity->uid(), session.demo.entities.size() ).first;
-				session.demo.entities.emplace_back( pod::DemoEntity{ entity->uid(), entity->name(), {} } );
+				session.demo.entities.emplace_back( pod::DemoEntity{ entity->uid(), entity->name(), limen::description::idOf( *entity ), (uint32_t) session.demo.segments.size(), {} } );
 			}
 			auto& samples = session.demo.entities[it->second].samples;
 			if ( !samples.empty() && limen::vector::equals( samples.back().position, state.position ) && limen::vector::equals( samples.back().orientation, state.orientation ) ) continue;
@@ -547,8 +746,9 @@ namespace {
 
 	void applyEntities( float t ) {
 		for ( auto& track : session.demo.entities ) {
-			auto* entity = limen::Entity::globalFindByUid( track.uid );
-			if ( !entity || entity->name() != track.name || !entity->hasComponent<pod::Transform<>>() ) continue;
+			if ( track.segment != session.replay.segment ) continue;
+			auto* entity = entityOf( track );
+			if ( !entity || !entity->hasComponent<pod::Transform<>>() ) continue;
 			auto state = limen::demo::sample( track, t );
 			auto& transform = entity->getComponent<pod::Transform<>>();
 			transform.position = state.position;
@@ -634,28 +834,199 @@ namespace {
 		return text;
 	}
 
+	limen::stl::string replayReport() {
+		auto& r = session.replay;
+		limen::stl::string text = r.worst < 1.0e-3f ? limen::stl::string( "the player was where its recording had it in every frame" ) : FMT_FORMAT( "the player was {} m from its recording at most ({:.2f} s)", rounded( r.worst, 1.0e3 ), r.worstAt );
+		if ( r.corrections ) text += FMT_FORMAT( ", apart {} frames from {:.2f} s{}", r.corrections, r.firstAt, r.correct ? " (put back)" : "" );
+		if ( !r.apart.empty() ) text += FMT_FORMAT( "; {} of its bodies went apart, {} first at {:.2f} s", r.apart.size(), r.firstApart, r.firstApartAt );
+		if ( r.loads ) text += FMT_FORMAT( "; {} segments loaded from their saves, as the play did not get to their scenes", r.loads );
+		return text;
+	}
 	void finish( const char* why ) {
 		limen::stl::string report;
 		if ( session.bench ) report = benchReport();
-		if ( auto* player = controller() ) { attachPlayer( *player ); if ( session.restore ) restorePlayer( *player ); }
+		if ( session.replay.framed && session.mode == Mode::Input ) report = replayReport();
+		session.replay.waiting = false;
+		// (a play stopped at its time keeps the player as it was then: given back to the physics it slid on by what its body carried, by as much
+		// as the frames' lengths made it, a third of a metre)
+		if ( auto* player = controller() ) { if ( !session.kept ) attachPlayer( *player ); if ( session.restore ) restorePlayer( *player ); }
+		session.kept = false;
 		session.phase = Phase::Idle;
 		session.bench = false; session.measuring = false;
 		LIMEN_MSG_INFO( "Demo: {} {}{}{}", session.demo.name, why, report.empty() ? "" : "\n", report );
 	}
 
+	// the binds of a frame: recorded as they change; played back in place of the keys' while an input play runs (limen::inputs::framed)
+	bool framedBinds( limen::inputs::BindsFrame& frame ) {
+		const Phase phase = session.phase.load();
+		if ( phase == Phase::Record ) {
+			std::lock_guard<std::mutex> lock( session.mutex );
+			if ( session.between || ( frame.held == session.heldActions && frame.run.empty() ) ) return false;
+			session.demo.actions.emplace_back( pod::DemoActions{ session.time.load(), frame.held, frame.run, session.frame.load() } );
+			session.heldActions = frame.held;
+			return false;
+		}
+		if ( phase != Phase::Play || session.mode != Mode::Input ) return false;
+		// a recording's frames: what was held and pressed in the frame played (none while it loads or waits for its next scene)
+		if ( session.replay.framed && ( session.loading || session.replay.waiting ) ) { frame.held.clear(); frame.run.clear(); return true; }
+		if ( session.loading ) return false;
+		std::lock_guard<std::mutex> lock( session.mutex );
+		const auto& actions = session.demo.actions;
+		frame.run.clear();
+		const bool framed = session.replay.framed;
+		while ( session.actionCursor < actions.size() && ( framed ? actions[session.actionCursor].frame <= session.frame.load() : actions[session.actionCursor].t <= session.time.load() ) ) {
+			const auto& at = actions[session.actionCursor++];
+			session.heldActions = at.held;
+			frame.run.insert( frame.run.end(), at.run.begin(), at.run.end() );
+		}
+		frame.held = session.heldActions;
+		return true;
+	}
+
+	// ---- an input play of a recording's frames ----
+	// the player as it was at frame `i` (its start): put back when it is apart, moving as it then moved
+	void correct( limen::Entity& player, uint32_t i ) {
+		auto& r = session.replay;
+		const auto& camera = session.demo.camera;
+		const auto& want = camera[i];
+		auto& transform = player.getComponent<pod::Transform<>>();
+		auto& eyes = player.getComponent<pod::Camera>().transform;
+		const float apart = limen::vector::distance( transform.position, want.position );
+		const float yawOff = std::fabs( wrapDegrees( limen::demo::yawOf( transform.orientation ) - want.yaw ) );
+		const float pitchOff = std::fabs( wrapDegrees( limen::demo::pitchOf( eyes.orientation ) - want.pitch ) );
+		if ( apart > r.worst ) { r.worst = apart; r.worstAt = want.t; }
+		if ( apart <= APART && yawOff <= TURNED && pitchOff <= TURNED ) return;
+		if ( r.firstAt < 0.0f ) r.firstAt = want.t;
+		++r.corrections;
+		if ( r.corrections <= 8 ) LIMEN_MSG_INFO( "Demo: {} at {:.2f} s (frame {}): the player is {:.3f} m, {:.2f} and {:.2f} degrees from where it was{}", session.demo.name, want.t, i, apart, yawOff, pitchOff, r.correct ? ", put back" : "" );
+		if ( !r.correct ) return;
+		// (its body moved with what it was shown between, so the frame goes on from there; else its place set)
+		auto* body = player.hasComponent<pod::PhysicsBody>() && player.getComponent<pod::PhysicsBody>().world ? &player.getComponent<pod::PhysicsBody>() : NULL;
+		if ( apart > 0.0f ) { if ( body ) limen::physics::shift( *body, want.position - transform.position ); else transform.position = want.position; }
+		if ( yawOff > TURNED ) transform.orientation = limen::demo::yawOrientation( want.yaw );
+		if ( pitchOff > TURNED ) eyes.orientation = limen::demo::pitchOrientation( want.pitch );
+		const float dt = (float) session.demo.frames[i].micros * 1.0e-6f;
+		if ( body && dt > 0.0f && i + 1 < segmentEnd( r.segment ) ) limen::physics::setVelocity( *body, ( camera[i + 1].position - want.position ) / dt );
+	}
+	// the followed bodies against where they were (said, not moved: what plays out is the play's)
+	void compareBodies( float t ) {
+		auto& r = session.replay;
+		for ( auto& track : session.demo.entities ) {
+			if ( track.segment != r.segment || track.samples.empty() || t < track.samples.front().t ) continue;
+			const auto& key = track.id.empty() ? track.name : track.id;
+			if ( r.apart.count( key ) ) continue;
+			auto* entity = entityOf( track );
+			if ( !entity ) continue;
+			const auto want = limen::demo::sample( track, t );
+			const auto& at = entity->getComponent<pod::Transform<>>().position;
+			if ( limen::vector::distance( at, want.position ) <= BODY_APART ) continue;
+			r.apart[key] = t;
+			if ( r.apart.size() <= 8 ) LIMEN_MSG_INFO( "Demo: {} at {:.2f} s: {} ({}) is {:.3f} m from where it was ({:.3f} {:.3f} {:.3f}, was {:.3f} {:.3f} {:.3f})", session.demo.name, t, track.name, key, limen::vector::distance( at, want.position ), at.x, at.y, at.z, want.position.x, want.position.y, want.position.z );
+			if ( r.firstApart.empty() ) { r.firstApart = track.name; r.firstApartAt = t; }
+		}
+	}
+	// a segment's frames from their first: its inputs and binds as they were held then
+	void startSegment( size_t s ) {
+		auto& r = session.replay;
+		r.segment = s; r.waiting = false;
+		r.sceneUid = limen::scene::current().uid();
+		r.ids.clear(); r.idsAt = -1.0;
+		const uint32_t from = segmentStart( s );
+		r.end = segmentEnd( s );
+		{
+			std::lock_guard<std::mutex> lock( session.mutex );
+			const auto& input = session.demo.input;
+			session.cursor = 0; session.held = {};
+			while ( session.cursor < input.size() && input[session.cursor].frame < from ) {
+				const auto& event = input[session.cursor++];
+				session.held.movement = event.movement; session.held.magnitude = event.magnitude; session.held.keys = event.keys;
+			}
+			const auto& actions = session.demo.actions;
+			session.actionCursor = 0; session.heldActions.clear();
+			while ( session.actionCursor < actions.size() && actions[session.actionCursor].frame < from ) session.heldActions = actions[session.actionCursor++].held;
+			session.frame = from;
+		}
+		session.time = from < session.demo.camera.size() ? session.demo.camera[from].t : segmentTime( s );
+		session.first = true;
+		beginSegment( s );
+		if ( s > 0 ) LIMEN_MSG_INFO( "Demo: {} plays its segment {} in {}", session.demo.name, s, placeName() );
+	}
+	void playFrames() {
+		auto& r = session.replay;
+		auto* player = controller();
+		const size_t scene = limen::scene::scenes.empty() ? 0 : limen::scene::current().uid();
+		const double now = (double) limen::time::clock.elapsed();
+		// a level change (or a load) before its frames ran out: the rest are another scene's
+		if ( !r.waiting && scene != r.sceneUid ) { r.waiting = true; r.waitingSince = now; }
+		if ( r.waiting ) {
+			if ( r.segment + 1 >= segmentCount() ) { finish( "finished" ); return; }
+			if ( scene != r.sceneUid ) {
+				if ( player && !limen::save::holding() ) startSegment( r.segment + 1 );
+				else if ( now - r.waitingSince > 120.0 ) { finish( "stopped: the next scene never came in" ); return; }
+				else return;
+			} else if ( now - r.waitingSince > LEVEL_WAIT ) {
+				// its recording went on to another scene and this play did not: the save made there
+				const auto& save = segmentSave( r.segment + 1 );
+				const auto why = save.empty() ? limen::stl::string( "no save" ) : limen::save::load( save );
+				if ( !why.empty() ) { finish( ( "stopped: it did not get to its next scene, and its save " + save + ": " + why ).c_str() ); return; }
+				++r.loads; r.next = r.segment + 1;
+				session.loading = true; session.loadingFrom = scene; session.loadingSince = limen::time::current;
+				LIMEN_MSG_INFO( "Demo: {} did not get to its segment {}'s scene in {} s: its save {} loaded", session.demo.name, r.segment + 1, LEVEL_WAIT, save );
+				return;
+			} else return;
+		}
+		if ( !player ) return;
+		uint32_t i = session.frame;
+		if ( session.first ) session.first = false; else ++i;
+		if ( i >= r.end ) { r.waiting = true; r.waitingSince = now; return; }
+		// (still, where its recording had it then: what it carried on by after is not the same each play)
+		if ( session.until > 0.0f && i < session.demo.camera.size() && session.demo.camera[i].t >= session.until ) { detachPlayer( *player ); place( *player, session.demo.camera[i] ); session.restore = false; session.kept = true; finish( "stopped at its time, the player kept there" ); return; }
+		session.frame = i;
+		const float dt = (float) session.demo.frames[i].micros * 1.0e-6f;
+		pace( dt );
+		driveClocks( dt );
+		session.time = session.demo.camera[i].t;
+	#if !LIMEN_ENV_DREAMCAST
+		if ( !r.trace.empty() ) {
+			const auto now = poseOf( *player ); const auto& was = session.demo.camera[i];
+			std::ofstream( r.trace.c_str(), std::ios::app ) << FMT_FORMAT( "{} {:.4f} {:.5f} {:.5f} {:.5f} {:.4f} {:.4f} | {:.5f} {:.5f} {:.5f} {:.4f} {:.4f}\n", i, was.t, now.position.x, now.position.y, now.position.z, now.yaw, now.pitch, was.position.x, was.position.y, was.position.z, was.yaw, was.pitch );
+		}
+	#endif
+		correct( *player, i );
+		compareBodies( session.time );
+	}
+
 	void playFrame( float dt ) {
+		// its save first: played once that is in and given (a new scene, the player let go), its clock from then
+		if ( session.loading ) {
+			if ( limen::time::current - session.loadingSince > 120.0 ) { session.loading = false; session.restore = false; finish( "stopped: its save never came in" ); return; }
+			if ( limen::scene::scenes.empty() || limen::save::holding() || limen::scene::current().uid() == session.loadingFrom || !controller() ) return;
+			session.loading = false;
+			if ( session.replay.framed ) startSegment( session.replay.next );
+			else {
+				session.first = true; session.time = session.replay.from;
+				{
+					std::lock_guard<std::mutex> lock( session.mutex );
+					session.cursor = 0; session.held = {}; session.actionCursor = 0; session.heldActions.clear();
+				}
+				savePlayer( *controller() );
+				if ( session.mode != Mode::Input ) detachPlayer( *controller() );
+			}
+		}
+		if ( session.replay.framed ) { playFrames(); return; }
 		auto* player = controller();
 		if ( !player ) return;
 		// what the tick before drew, from the pose it put the player at, so a locked play is the same every run
 		if ( !session.shots.empty() && !session.first ) limen::console::execute( FMT_FORMAT( "screenshot {}/{:05}.png", session.shots, session.shotCount++ ) );
-		const float end = limen::demo::duration( session.demo );
+		const float from = session.replay.from, end = session.replay.to > from ? session.replay.to : limen::demo::duration( session.demo );
 		float t = session.time;
 		if ( session.first ) session.first = false; else t += session.step > 0.0f ? session.step : dt;
+		if ( session.until > 0.0f && t >= session.until ) { detachPlayer( *player ); if ( !session.demo.camera.empty() ) place( *player, limen::demo::sample( session.demo, session.until ) ); session.restore = false; session.kept = true; finish( "stopped at its time, the player kept there" ); return; }
 		if ( t > end ) {
-			if ( session.loop && end > 0.0f && !session.bench ) {
-				t = std::fmod( t, end );
+			if ( session.loop && end > from && !session.bench ) {
+				t = from + std::fmod( t - from, end - from );
 				std::lock_guard<std::mutex> lock( session.mutex );
-				session.cursor = 0; session.held = {};
+				session.cursor = 0; session.held = {}; session.actionCursor = 0; session.heldActions.clear();
 			} else { session.time = end; finish( "finished" ); return; }
 		}
 		session.time = t;
@@ -700,7 +1071,7 @@ void limen::demo::tick() {
 }
 
 void limen::demo::recordInput( const pod::DemoInput& input ) {
-	if ( !recording() ) return;
+	if ( !recording() || session.between ) return;
 	std::lock_guard<std::mutex> lock( session.mutex );
 	const auto& last = session.lastRecorded;
 	const bool moved = input.look.x != 0.0f || input.look.y != 0.0f;
@@ -708,6 +1079,7 @@ void limen::demo::recordInput( const pod::DemoInput& input ) {
 	if ( !moved && !changed ) return;
 	pod::DemoInput recorded = input;
 	recorded.t = session.time;
+	recorded.frame = session.frame;
 	session.demo.input.emplace_back( recorded );
 	session.lastRecorded = recorded;
 	session.anyRecorded = true;
@@ -716,9 +1088,13 @@ void limen::demo::recordInput( const pod::DemoInput& input ) {
 pod::DemoInput limen::demo::playInput() {
 	pod::DemoInput input;
 	if ( !playing() || session.mode != Mode::Input ) return input;
+	// a recording's frames: the inputs of the frame played (none while it loads or waits for its next scene)
+	const bool framed = session.replay.framed;
+	if ( framed && ( session.loading || session.replay.waiting ) ) return input;
 	std::lock_guard<std::mutex> lock( session.mutex );
 	const float t = session.time;
-	while ( session.cursor < session.demo.input.size() && session.demo.input[session.cursor].t <= t ) {
+	const uint32_t frame = session.frame;
+	while ( session.cursor < session.demo.input.size() && ( framed ? session.demo.input[session.cursor].frame <= frame : session.demo.input[session.cursor].t <= t ) ) {
 		const auto& event = session.demo.input[session.cursor++];
 		session.held.movement = event.movement; session.held.magnitude = event.magnitude; session.held.keys = event.keys;
 		input.look = input.look + event.look;
@@ -732,7 +1108,7 @@ pod::DemoInput limen::demo::playInput() {
 
 limen::stl::string limen::demo::command( const limen::stl::string& arguments ) {
 	auto args = words( arguments );
-	if ( args.empty() ) return "demo record [path] [entities=dynamic|all|none|name,name] | stop | mark <name> | play <path> [mode=camera|state|input] [step=s] [loop=1] [restore=0] [shots=dir] | bench <path> [step=s] [warmup=s] [limiter=keep] | status | list";
+	if ( args.empty() ) return "demo record [path] [entities=dynamic|all|none|name,name] [load=0: not begun from its save loaded] (a save of where it begins too, and where each level change or load goes on) | stop | mark <name> | play <path> [mode=camera|state|input: a recording's input unless said] [segment=n: from its nth level change's save] [load=0: not its save first] [correct=0: the player not put back, only said] [trace=file: each frame's player, played and recorded] [step=s] [until=s: it stops at that time of the recording, the player kept there, out of the physics until the next play: a frame the same each play] [loop=1] [restore=0|1: the player put back after (not after a save's play)] [shots=dir] | bench <path> [step=s] [warmup=s] [limiter=keep] | status | list";
 	const limen::stl::string verb = args[0];
 	limen::stl::vector<limen::stl::string> positional;
 	limen::stl::unordered_map<limen::stl::string, limen::stl::string> options;
@@ -741,8 +1117,9 @@ limen::stl::string limen::demo::command( const limen::stl::string& arguments ) {
 	if ( verb == "status" ) {
 		switch ( session.phase.load() ) {
 			case Phase::Idle: return "idle";
-			case Phase::Record: return FMT_FORMAT( "recording {:.2f} s: {} camera samples, {} input events, {} bodies", session.time.load(), session.demo.camera.size(), session.demo.input.size(), session.demo.entities.size() );
-			case Phase::Play: return FMT_FORMAT( "{} {} at {:.2f} of {:.2f} s ({})", session.bench ? "benchmarking" : "playing", session.demo.name, session.time.load(), limen::demo::duration( session.demo ), session.mode == Mode::Camera ? "camera" : session.mode == Mode::State ? "state" : "input" );
+			case Phase::Record: return FMT_FORMAT( "recording {:.2f} s: {} frames in {} segments, {} input events, {} bind changes, {} bodies{}", session.time.load(), session.demo.frames.size(), segmentCount(), session.demo.input.size(), session.demo.actions.size(), session.demo.entities.size(), session.begin != Session::Begin::Now ? " (its save loading first)" : session.between ? " (between scenes)" : "" );
+			case Phase::Play: return FMT_FORMAT( "{} {} at {:.2f} of {:.2f} s ({}){}", session.bench ? "benchmarking" : "playing", session.demo.name, session.time.load(), limen::demo::duration( session.demo ), session.mode == Mode::Camera ? "camera" : session.mode == Mode::State ? "state" : "input",
+				session.replay.framed ? FMT_FORMAT( ", frame {} of segment {}{}: {}", session.frame.load(), session.replay.segment, session.replay.waiting ? " (waiting for its next scene)" : "", replayReport() ) : limen::stl::string() );
 		}
 		return "idle";
 	}
@@ -758,16 +1135,17 @@ limen::stl::string limen::demo::command( const limen::stl::string& arguments ) {
 		return FMT_FORMAT( "marked {:.2f} s: {}", session.time.load(), positional[0] );
 	}
 	if ( verb == "stop" ) {
-		if ( limen::demo::playing() ) { finish( "stopped" ); return "stopped"; }
+		if ( limen::demo::playing() ) { if ( session.loading ) session.restore = false; session.loading = false; finish( "stopped" ); return "stopped"; }
 		if ( !limen::demo::recording() ) return "error: nothing to stop";
 		session.phase = Phase::Idle;
+		if ( session.demo.camera.empty() ) return "stopped before its first frame (its save was still loading): nothing written";
 		session.demo.length = session.time.load();
 		session.demo.smooth = false;
 		{
 			std::lock_guard<std::mutex> lock( session.mutex );
 			if ( !limen::demo::save( session.demo, session.path ) ) return "error: could not write " + session.path;
 		}
-		return FMT_FORMAT( "recorded {:.2f} s ({} camera samples, {} input events, {} bodies) to {}", session.demo.length, session.demo.camera.size(), session.demo.input.size(), session.demo.entities.size(), session.path );
+		return FMT_FORMAT( "recorded {:.2f} s ({} frames in {} segments, {} input events, {} bodies) to {}", session.demo.length, session.demo.camera.size(), segmentCount(), session.demo.input.size(), session.demo.entities.size(), session.path );
 	}
 
 	if ( limen::demo::recording() || limen::demo::playing() ) return "error: a demo is " + limen::stl::string( limen::demo::recording() ? "being recorded" : "playing" ) + " (demo stop)";
@@ -788,10 +1166,25 @@ limen::stl::string limen::demo::command( const limen::stl::string& arguments ) {
 			session.demo.name = leaf.size() > 5 ? leaf.substr( 0, leaf.size() - 5 ) : leaf;
 		}
 		session.filter = options.count( "entities" ) ? options["entities"] : "dynamic";
+		session.demo.seed = (uint32_t) std::chrono::steady_clock::now().time_since_epoch().count();
+		session.sceneUid = limen::scene::current().uid();
+		session.between = false;
+		session.frame = 0;
+		// where it begins: a save a play loads first, written and loaded at once (so it begins from that load as its play will), or (load=0) saved at
+		// the end of this frame (limen::save::request) and begun from here
+		session.demo.save = "demo_" + session.demo.name;
+		const bool reload = !options.count( "load" ) || truthy( options["load"] );
+		if ( reload ) { session.begin = Session::Begin::Write; session.between = true; }
+		else { session.begin = Session::Begin::Now; limen::save::request( session.demo.save ); }
+		{
+			std::lock_guard<std::mutex> lock( session.mutex );
+			session.heldActions.clear();
+		}
+		limen::inputs::framed = &::framedBinds;
 		session.time = 0.0f;
 		session.last = std::chrono::steady_clock::now();
 		session.phase = Phase::Record;
-		return "recording to " + session.path + " (entities=" + session.filter + "); demo stop writes it";
+		return "recording to " + session.path + " (entities=" + session.filter + ", from the save " + session.demo.save + ( reload ? ", loaded first" : "" ) + "); demo stop writes it";
 	}
 
 	if ( verb == "play" || verb == "bench" ) {
@@ -800,7 +1193,8 @@ limen::stl::string limen::demo::command( const limen::stl::string& arguments ) {
 		limen::stl::string error;
 		if ( !limen::demo::load( demo, positional[0], &error ) ) return "error: " + error;
 		const bool bench = verb == "bench";
-		Mode mode = Mode::Camera;
+		// (a recording's, its input: what was played, played again; a path's or a benchmark's, its camera)
+		Mode mode = !bench && !demo.frames.empty() ? Mode::Input : Mode::Camera;
 		if ( options.count( "mode" ) ) {
 			auto& m = options["mode"];
 			if ( m == "camera" ) mode = Mode::Camera; else if ( m == "state" ) mode = Mode::State; else if ( m == "input" ) mode = Mode::Input; else return "error: mode is camera, state or input";
@@ -808,19 +1202,38 @@ limen::stl::string limen::demo::command( const limen::stl::string& arguments ) {
 		}
 		if ( mode == Mode::Camera && demo.camera.empty() ) return "error: the demo has no camera track (mode=state or input?)";
 		if ( mode == Mode::State && demo.entities.empty() && demo.camera.empty() ) return "error: the demo has no tracks to play as a state";
-		if ( mode == Mode::Input && demo.input.empty() ) return "error: the demo has no input track";
+		if ( mode == Mode::Input && demo.input.empty() && demo.frames.empty() ) return "error: the demo has no input track";
+		const size_t segment = options.count( "segment" ) ? (size_t) std::max( 0, std::atoi( options["segment"].c_str() ) ) : 0;
+		if ( segment > demo.segments.size() ) return FMT_FORMAT( "error: it has {} segments (0 to {})", demo.segments.size() + 1, demo.segments.size() );
+		if ( bench && segment ) return "error: a benchmark plays it whole";
 		if ( bench && demo.camera.size() < 2 ) return "error: a benchmark needs a camera track of two keyframes or more";
 
 		{
 			std::lock_guard<std::mutex> lock( session.mutex );
 			session.demo = std::move( demo );
-			session.cursor = 0; session.held = {};
+			session.cursor = 0; session.held = {}; session.actionCursor = 0; session.heldActions.clear();
 		}
+		limen::inputs::framed = &::framedBinds;
 		session.mode = mode;
+		{
+			auto& r = session.replay;
+			r.framed = mode == Mode::Input && !session.demo.frames.empty();
+			r.correct = !options.count( "correct" ) || truthy( options["correct"] );
+			r.trace = options.count( "trace" ) ? options["trace"] : limen::stl::string();
+		#if !LIMEN_ENV_DREAMCAST
+			if ( !r.trace.empty() ) std::ofstream( r.trace.c_str(), std::ios::trunc ) << "# frame t | played x y z yaw pitch | recorded x y z yaw pitch\n";
+		#endif
+			r.segment = r.next = segment; r.end = 0; r.waiting = false; r.sceneUid = 0;
+			r.from = segmentTime( segment ); r.to = segment + 1 < segmentCount() ? segmentTime( segment + 1 ) : 0.0f;
+			r.corrections = r.loads = 0; r.worst = r.worstAt = 0.0f; r.firstAt = -1.0f;
+			r.ids.clear(); r.idsAt = -1.0; r.apart.clear(); r.firstApart.clear(); r.firstApartAt = 0.0f;
+		}
+		session.frame = 0;
 		session.loop = options.count( "loop" ) && truthy( options["loop"] );
 		session.restore = !options.count( "restore" ) || truthy( options["restore"] );
 		session.step = bench ? session.demo.step : 0.0f;
 		if ( options.count( "step" ) ) session.step = std::max( 0.0f, float( std::atof( options["step"].c_str() ) ) );
+		session.until = options.count( "until" ) ? std::max( 0.0f, float( std::atof( options["until"].c_str() ) ) ) : 0.0f;
 		if ( bench && options.count( "warmup" ) ) session.demo.warmup = std::max( 0.0f, float( std::atof( options["warmup"].c_str() ) ) );
 		session.shots = options.count( "shots" ) ? options["shots"] : limen::stl::string();
 		session.shotCount = 0;
@@ -831,7 +1244,7 @@ limen::stl::string limen::demo::command( const limen::stl::string& arguments ) {
 		session.shots.clear();
 	#endif
 		session.first = true;
-		session.time = 0.0f;
+		session.time = session.replay.from;
 		session.last = std::chrono::steady_clock::now();
 		session.bench = bench; session.measuring = false; session.segment = -2; session.settling = false;
 		session.frames.clear(); session.segments.clear();
@@ -841,13 +1254,26 @@ limen::stl::string limen::demo::command( const limen::stl::string& arguments ) {
 			if ( !session.keepLimiter ) limen::frameLimiter = 0.0f;
 			session.profileWasOn = limen::profile::enabled;
 		}
-		savePlayer( *controller() );
-		if ( mode != Mode::Input ) detachPlayer( *controller() );
-		const auto current = sceneName();
+		// its save first (not a benchmark's camera, nor when asked not to): the player taken once it is in
+		session.loading = false;
 		limen::stl::string note;
-		if ( !session.demo.scene.empty() && session.demo.scene != current ) note = FMT_FORMAT( " (it was made in `{}`, this is `{}`)", session.demo.scene, current );
+		const auto& save = segmentSave( segment );
+		if ( !bench && !save.empty() && !( options.count( "load" ) && !truthy( options["load"] ) ) ) {
+			const auto from = limen::scene::current().uid();
+			const auto why = limen::save::load( save );
+			if ( !why.empty() ) return "error: its save " + save + ": " + why + " (load=0 plays it where this is)";
+			session.loading = true; session.loadingFrom = from; session.loadingSince = limen::time::current;
+			if ( !options.count( "restore" ) ) session.restore = false; // (where it ends is where its play left things: nothing to go back to)
+			note = FMT_FORMAT( " once its save {} is in", save );
+		} else {
+			savePlayer( *controller() );
+			if ( session.replay.framed ) startSegment( segment );
+			else if ( mode != Mode::Input ) detachPlayer( *controller() );
+			const auto current = sceneName();
+			if ( !session.demo.scene.empty() && session.demo.scene != current ) note = FMT_FORMAT( " (it was made in `{}`, this is `{}`)", session.demo.scene, current );
+		}
 		session.phase = Phase::Play;
-		return FMT_FORMAT( "{} {}: {:.1f} s{}{}", bench ? "benchmarking" : "playing", session.demo.name, limen::demo::duration( session.demo ), session.step > 0.0f ? FMT_FORMAT( ", {:.5f} s a frame", session.step ) : ", in real time", note );
+		return FMT_FORMAT( "{} {}: {:.1f} s{}{}{}", bench ? "benchmarking" : "playing", session.demo.name, limen::demo::duration( session.demo ), segment ? FMT_FORMAT( " from its segment {} ({:.1f} s in)", segment, session.replay.from ) : "", session.step > 0.0f ? FMT_FORMAT( ", {:.5f} s a frame", session.step ) : session.replay.framed ? ", its frames as long as they were" : ", in real time", note );
 	}
 	return "error: unknown demo command `" + verb + "` (demo with no arguments says what there is)";
 }

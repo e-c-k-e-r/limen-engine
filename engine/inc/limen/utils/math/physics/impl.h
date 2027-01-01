@@ -93,6 +93,9 @@ namespace limen {
 		// whether a body has this mesh for a collider; unknown while a step runs, it doesn't wait
 		bool LIMEN_API references( const limen::physics::World& world, const limen::Mesh& mesh, bool* unknown = NULL );
 
+		// moved by `offset` (the world's) with what its steps and its presentation had of it, so where it is shown goes on from there without a
+		// teleport's frame still (a demo's play putting its player back); one under another (a parent's) is set where it is instead
+		void LIMEN_API shift( pod::PhysicsBody& body, const pod::Vector3f& offset );
 		void LIMEN_API setVelocity( pod::PhysicsBody& body, const pod::Vector3f& velocity );
 		void LIMEN_API applyVelocity( pod::PhysicsBody& body, const pod::Vector3f& velocity );
 		// the velocity of what it stands on where it stands (a massless body its velocities move: a lift, a train, a door, and what carries that; what moves

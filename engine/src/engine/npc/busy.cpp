@@ -1,4 +1,5 @@
 #include "common.h"
+#include <limen/utils/math/random.h>
 #include <limen/engine/description/description.h>
 #include <limen/engine/io/io.h>
 #include <limen/engine/object/object.h>
@@ -60,7 +61,7 @@ namespace {
 		}
 		return spots;
 	}
-	float between( const pod::Vector2f& range ) { const float lo = std::max( 0.0f, range.x ), hi = std::max( lo, range.y ); return lo + ( hi - lo ) * ( (float) std::rand() / (float) RAND_MAX ); }
+	float between( const pod::Vector2f& range ) { const float lo = std::max( 0.0f, range.x ), hi = std::max( lo, range.y ); return limen::random::between( lo, hi ); }
 	limen::PerformBehavior::Step step( const char* kind, const limen::stl::string& what, const limen::stl::string& value = "" ) { limen::PerformBehavior::Step s; s.kind = kind; s.what = what; s.value = value; return s; }
 	// one set at a spot by a goal: its scene given it, its loop held for the spot's time (then what follows it, and it tells the spot it is
 	// done), the spot held
@@ -85,7 +86,7 @@ namespace {
 		step.parameter = limen::io::Parameter::of( (int32_t) ++m.run.generation );
 		step.caller = self.uid();
 		const float lo = std::max( 0.0f, m.every.x ), hi = std::max( lo, m.every.y );
-		limen::io::input( self, step, lo + ( hi - lo ) * ( (float) std::rand() / (float) RAND_MAX ) );
+		limen::io::input( self, step, limen::random::between( lo, hi ) );
 	}
 }
 bool limen::BusyBehavior::moveUp( limen::Object& self ) {
@@ -161,7 +162,7 @@ bool limen::BusyBehavior::leave( limen::Object& self, limen::Object& npc ) {
 	limen::stl::vector<limen::Object*> exits;
 	for ( auto* entity : limen::io::find( *io, "", "", common::placeOf( npc ), m.within > 0.0f ? m.within : -1.0f ) ) if ( entity && entity->hasComponent<Spot>() && entity->getComponent<Spot>().exit ) exits.emplace_back( &entity->as<limen::Object>() );
 	if ( exits.empty() ) return false;
-	auto& exit = *exits[(size_t) std::rand() % exits.size()];
+	auto& exit = *exits[limen::random::below( exits.size() )];
 	limen::PerformBehavior::Scene away;
 	away.name = "leave"; away.priority = 40.0f;
 	// (its way out of the busy it is at first: what follows its spot's loop)

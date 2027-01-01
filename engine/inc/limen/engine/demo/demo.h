@@ -22,12 +22,31 @@ namespace pod {
 		limen::stl::string name;
 		float settle = 0.0f;
 	};
+	// a recording's frame: its length (the frame's limen::time::delta, in whole microseconds, as the frame took it): a play takes each as long, so
+	// what its frames did, its play's do the same
+	struct DemoFrame {
+		uint32_t micros = 0;
+	};
+	// where a recording went on in another scene (a level change, a load): from its frame on, from the save it made there
+	struct DemoSegment {
+		uint32_t frame = 0;
+		float t = 0.0f;
+		limen::stl::string scene;
+		limen::stl::string save;
+	};
 	struct DemoInput {
 		float t = 0.0f;
 		pod::Vector2f movement = {};
 		pod::Vector2f look = {};
 		float magnitude = 1.0f;
 		uint32_t keys = 0; // DEMO_KEY_*: held until the next sample
+		uint32_t frame = ~0u; // the frame it was taken in (a recording's; none in a handwritten one, played by `t`)
+	};
+	// the binds as they changed: the actions held from then on (attack, reload: limen::inputs::action's), and the command lines presses ran (slot2)
+	struct DemoActions {
+		float t = 0.0f;
+		limen::stl::vector<limen::stl::string> held, run;
+		uint32_t frame = ~0u;
 	};
 	struct DemoEntityState {
 		float t = 0.0f;
@@ -37,6 +56,8 @@ namespace pod {
 	struct DemoEntity {
 		size_t uid = 0;
 		limen::stl::string name;
+		limen::stl::string id; // its persistent ID (limen::description::idOf): what it is after a save's load, whose uids are new
+		uint32_t segment = 0;
 		limen::stl::vector<pod::DemoEntityState> samples;
 	};
 	struct Demo {
@@ -49,7 +70,12 @@ namespace pod {
 		limen::stl::vector<pod::DemoPose> camera;
 		limen::stl::vector<pod::DemoMark> marks;
 		limen::stl::vector<pod::DemoInput> input;
+		limen::stl::vector<pod::DemoActions> actions;
 		limen::stl::vector<pod::DemoEntity> entities;
+		limen::stl::string save; // the save made as it began (limen::save's name): a play loads it first, so a recording plays from where it was made
+		limen::stl::vector<pod::DemoFrame> frames; // a recording's, one a camera sample
+		limen::stl::vector<pod::DemoSegment> segments; // after the first (`scene`, `save`, from frame 0)
+		uint32_t seed = 0; // limen::random's as it began; a segment's is it and its index
 	};
 	struct DemoStatistics {
 		size_t frames = 0;

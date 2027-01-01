@@ -2,6 +2,7 @@
 #include <limen/engine/graph/graph.h>
 #include <limen/engine/object/object.h>
 #include <limen/utils/memory/unordered_map.h>
+#include <limen/utils/math/random.h>
 #include <limen/utils/string/ext.h>
 #include <limen/engine/property/property.h>
 #include <limen/utils/audio/audio.h>
@@ -22,7 +23,7 @@ namespace {
 	// the listener's own entity: the player in control, whose sounds are heard as its own, before its ears (Source's: the view entity's, snd_dma.cpp's
 	// SND_Spatialize), not from its middle under them, left and right of them as it turns
 	bool listening( const limen::Entity& entity ) { return !limen::scene::scenes.empty() && &limen::scene::current().getController() == &entity; }
-	float pick( const pod::Vector2f& range ) { return range.x == range.y ? range.x : range.x + ( range.y - range.x ) * ( (float) std::rand() / (float) RAND_MAX ); }
+	float pick( const pod::Vector2f& range ) { return range.x == range.y ? range.x : limen::random::sound.between( range.x, range.y ); }
 }
 
 void limen::sound::resolver( const limen::stl::string& scheme, Resolver resolver ) {
@@ -54,7 +55,7 @@ bool limen::sound::resolve( const limen::stl::string& ref, limen::Entity* at, Re
 }
 limen::stl::string limen::sound::play( limen::Entity& entity, const Resolved& resolved, const Play& how ) {
 	if ( resolved.waves.empty() ) return "";
-	const auto& wave = resolved.waves[resolved.waves.size() == 1 ? 0 : (size_t) std::rand() % resolved.waves.size()];
+	const auto& wave = resolved.waves[limen::random::sound.below( resolved.waves.size() )];
 	limen::AudioEmitterBehavior::Emit emit;
 	emit.filename = entity.resolveURI( wave );
 	emit.volume.mix = "sfx";
@@ -142,7 +143,7 @@ limen::stl::string limen::sound::playAt( const pod::Vector3f& at, const limen::s
 	Resolved resolved;
 	if ( !resolve( ref, from, resolved ) && ( !also || !resolve( ref, also, resolved ) ) ) return "";
 	Wave wave;
-	wave.filename = resolved.waves[resolved.waves.size() == 1 ? 0 : (size_t) std::rand() % resolved.waves.size()];
+	wave.filename = resolved.waves[limen::random::sound.below( resolved.waves.size() )];
 	wave.volume = ::pick( resolved.volume ) * how.volume;
 	wave.pitch = ::pick( resolved.pitch ) * how.pitch;
 	return playAt( at, wave, !limen::property::isUnset( how.radius ) ? how.radius : resolved.radius );
@@ -185,11 +186,11 @@ limen::sound::Wave limen::sound::waveOf( int32_t materialID, const limen::stl::s
 	const auto& waves = sound->waves;
 	const size_t count = waves.size();
 	const auto at = surface + "/" + event;
-	size_t index = (size_t) std::rand() % count;
+	size_t index = limen::random::sound.below( count );
 	if ( count > 1 && last.count( at ) && index == last[at] ) index = ( index + 1 ) % count;
 	last[at] = index;
 	chosen.filename = waves[index];
-	const auto between = []( const pod::Vector2f& range ) { return range.x + ( range.y - range.x ) * ( (float) std::rand() / (float) RAND_MAX ); };
+	const auto between = []( const pod::Vector2f& range ) { return limen::random::sound.between( range.x, range.y ); };
 	chosen.volume = between( sound->volume );
 	chosen.pitch = between( sound->pitch );
 	return chosen;

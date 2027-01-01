@@ -308,5 +308,9 @@ namespace limen {
 		extern LIMEN_API bool wheelTaken;
 		// the cursor is over a Gui that is up (a menu, the paused game's): the wheel scrolls it, no bind (the binds the next frame runs read it)
 		extern LIMEN_API bool wheelOver;
+		// a frame's binds as they were read: the actions held (sorted) and the command lines their presses run; `framed` sees each (a demo records
+		// it), and what it returns true for is the frame's instead (a demo playing its own back)
+		struct BindsFrame { limen::stl::vector<limen::stl::string> held, run; };
+		extern LIMEN_API bool (*framed)( BindsFrame& );
 	}
 }

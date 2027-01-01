@@ -1,4 +1,5 @@
 #include <limen/engine/inventory/behavior.h>
+#include <limen/utils/math/random.h>
 #include <limen/engine/description/description.h>
 #include <limen/engine/sound/sound.h>
 
@@ -358,7 +359,7 @@ bool limen::inventory::animate( limen::Object& item, const limen::stl::string& w
 	const auto clipOf = [&]( const limen::stl::string& name ) {
 		const auto found = m.view.animations.find( name );
 		if ( found == m.view.animations.end() || found->second.empty() ) return name;
-		return found->second[found->second.size() == 1 ? 0 : (size_t) std::rand() % found->second.size()];
+		return found->second[limen::random::below( found->second.size() )];
 	};
 	const auto clip = clipOf( what );
 	// its sounds as it plays, from now (a clip played over another drops the other's)

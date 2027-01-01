@@ -106,6 +106,8 @@ TEST(Demo_AJsonOfADemoIsTheDemo, {
 	demo.camera = { pose( 0, 1.5f, 2.25f, -3.125f, 90, 5 ), pose( 1.5f, 2, 3, 4, -45.5f, -10 ) };
 	demo.marks = { { 0.0f, "corridor" }, { 6.0f, "yard" } };
 	demo.input = { pod::DemoInput{ 0.25f, { 1, 0 }, { 0.5f, -0.25f }, 1.0f, limen::demo::KEY_JUMP | limen::demo::KEY_RUN }, pod::DemoInput{ 0.5f, { 0, -1 }, {}, 0.5f, 0 } };
+	demo.actions = { pod::DemoActions{ 0.75f, { "attack", "use" }, { "slot2" } }, pod::DemoActions{ 1.0f, {}, {} } };
+	demo.save = "demo_round trip";
 	pod::DemoEntity entity;
 	entity.uid = 206; entity.name = "prop";
 	entity.samples = { { 0.0f, { 40.4f, 0.1f, -15.6f }, limen::demo::yawOrientation( 33.0f ) }, { 0.5f, { 40.5f, 0.0f, -15.5f }, limen::demo::yawOrientation( 60.0f ) } };
@@ -130,6 +132,12 @@ TEST(Demo_AJsonOfADemoIsTheDemo, {
 	EXPECT_EQ( back.marks.size(), (size_t) 2 ); EXPECT_EQ( back.marks[1].name, limen::stl::string( "yard" ) ); EXPECT_NEAR( back.marks[1].t, 6.0f, 1.0e-4f );
 	EXPECT_EQ( back.input.size(), (size_t) 2 );
 	EXPECT_EQ( back.input[0].keys, limen::demo::KEY_JUMP | limen::demo::KEY_RUN ); EXPECT_NEAR( back.input[0].look.x, 0.5f, 1.0e-5f ); EXPECT_NEAR( back.input[0].look.y, -0.25f, 1.0e-5f ); EXPECT_NEAR( back.input[1].magnitude, 0.5f, 1.0e-3f );
+	EXPECT_EQ( back.save, demo.save );
+	EXPECT_EQ( back.actions.size(), (size_t) 2 );
+	if ( back.actions.size() == 2 ) {
+		EXPECT_NEAR( back.actions[0].t, 0.75f, 1.0e-4f ); EXPECT_TRUE( back.actions[0].held == demo.actions[0].held ); EXPECT_TRUE( back.actions[0].run == demo.actions[0].run );
+		EXPECT_TRUE( back.actions[1].held.empty() && back.actions[1].run.empty() );
+	}
 	EXPECT_EQ( back.entities.size(), (size_t) 1 );
 	if ( back.entities.size() == 1 ) {
 		EXPECT_EQ( back.entities[0].uid, (size_t) 206 ); EXPECT_EQ( back.entities[0].name, limen::stl::string( "prop" ) ); EXPECT_EQ( back.entities[0].samples.size(), (size_t) 2 );
@@ -178,6 +186,49 @@ TEST(Demo_ACutAndASettleSurviveTheJson, {
 	EXPECT_TRUE( limen::demo::fromJson( back, text ) );
 	if ( back.camera.size() == 4 ) { EXPECT_FALSE( back.camera[1].cut ); EXPECT_TRUE( back.camera[2].cut ); EXPECT_TRUE( back.camera[3].cut ); }
 	EXPECT_NEAR( back.marks[1].settle, 1.5f, 1.0e-3f );
+})
+
+// a recording's frames (their lengths), its segments (where it went on after a level change), its seed, the frame each input and bind was taken
+// in and its bodies' persistent IDs come back from its JSON as they were; frames that are not its camera samples, or segments out of order, do not
+TEST(Demo_ARecordingsFramesAndSegmentsSurviveTheJson, {
+	pod::Demo demo;
+	demo.name = "chambers"; demo.scene = "testchmb_a_00"; demo.save = "demo_chambers"; demo.seed = 0xC0FFEEu;
+	demo.camera = { pose( 0, 0, 0, 0, 0, 0 ), pose( 0.016667f, 0, 0, 0.1f, 0, 0 ), pose( 0.023611f, 5, 0, 0, 90, 0 ) };
+	demo.frames = { { 16667 }, { 6944 }, { 33333 } };
+	demo.segments = { pod::DemoSegment{ 2, 0.023611f, "testchmb_a_01", "demo_chambers_1" } };
+	demo.input = { pod::DemoInput{ 0.0f, { 0, 1 }, { 0.0123457f, -0.0000371f }, 1.0f, 0, 1 } };
+	demo.actions = { pod::DemoActions{ 0.016667f, { "attack" }, {}, 2 } };
+	pod::DemoEntity entity;
+	entity.uid = 9; entity.name = "cube"; entity.id = "maps/testchmb_a_01.bsp#412"; entity.segment = 1;
+	entity.samples = { { 0.023611f, { 1, 2, 3 }, { 0, 0, 0, 1 } } };
+	demo.entities.emplace_back( entity );
+
+	pod::Demo back;
+	limen::stl::string error;
+	EXPECT_TRUE( limen::demo::fromJson( back, ext::json::decode( ext::json::encode( limen::demo::toJson( demo ) ) ), &error ) );
+	EXPECT_EQ( back.frames.size(), (size_t) 3 );
+	if ( back.frames.size() == 3 ) { EXPECT_EQ( back.frames[0].micros, 16667u ); EXPECT_EQ( back.frames[1].micros, 6944u ); }
+	EXPECT_EQ( back.seed, 0xC0FFEEu );
+	EXPECT_EQ( back.segments.size(), (size_t) 1 );
+	if ( back.segments.size() == 1 ) {
+		EXPECT_EQ( back.segments[0].frame, 2u ); EXPECT_EQ( back.segments[0].scene, limen::stl::string( "testchmb_a_01" ) ); EXPECT_EQ( back.segments[0].save, limen::stl::string( "demo_chambers_1" ) );
+		EXPECT_NEAR( back.segments[0].t, 0.023611f, 1.0e-4f );
+	}
+	EXPECT_EQ( back.input.size(), (size_t) 1 );
+	if ( back.input.size() == 1 ) { EXPECT_EQ( back.input[0].frame, 1u ); EXPECT_TRUE( back.input[0].look.x == 0.0123457f ); EXPECT_TRUE( back.input[0].look.y == -0.0000371f ); } // (the very floats)
+	EXPECT_EQ( back.actions.size(), (size_t) 1 );
+	if ( back.actions.size() == 1 ) EXPECT_EQ( back.actions[0].frame, 2u );
+	EXPECT_EQ( back.entities.size(), (size_t) 1 );
+	if ( back.entities.size() == 1 ) { EXPECT_EQ( back.entities[0].id, entity.id ); EXPECT_EQ( back.entities[0].segment, 1u ); }
+
+	// a handwritten input has no frame (it plays by its time)
+	EXPECT_TRUE( limen::demo::fromJson( back, ext::json::decode( limen::stl::string( R"({ "input": [ [ 0, 1, 0, 0, 0, 1, 0 ] ] })" ) ), &error ) );
+	EXPECT_EQ( back.input.size() == 1 ? back.input[0].frame : 0u, ~0u );
+	// frames that are not one a camera sample, a segment past its frames
+	EXPECT_FALSE( limen::demo::fromJson( back, ext::json::decode( limen::stl::string( R"({ "camera": [ [ 0, 0, 0, 0 ] ], "frames": [ 16667, 16667 ] })" ) ), &error ) );
+	EXPECT_TRUE( error.find( "frames" ) != limen::stl::string::npos );
+	EXPECT_FALSE( limen::demo::fromJson( back, ext::json::decode( limen::stl::string( R"({ "camera": [ [ 0, 0, 0, 0 ] ], "frames": [ 16667 ], "segments": [ { "frame": 5, "scene": "x" } ] })" ) ), &error ) );
+	EXPECT_TRUE( error.find( "segments[0]" ) != limen::stl::string::npos );
 })
 
 TEST(Demo_ADemoThatCannotBePlayedReportsWhy, {

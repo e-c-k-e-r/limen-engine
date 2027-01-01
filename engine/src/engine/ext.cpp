@@ -925,14 +925,14 @@ void LIMEN_API limen::tick() {
 			}
 		}
 	}
-	/* Demo: a playing demo poses the player and its bodies before the step */ {
-		LIMEN_PROFILE_ZONE("demo tick");
-		limen::demo::tick();
-	}
 	/* Update physics timer */ {
 		// to-do: add setting to either run in main thread or defer to a background thread
 		LIMEN_PROFILE_ZONE("physics tick");
 		limen::physics::tick();
+	}
+	/* Demo: after the frame's clocks (a recording's frame lengths are taken and played there), a playing demo poses the player and its bodies before the step */ {
+		LIMEN_PROFILE_ZONE("demo tick");
+		limen::demo::tick();
 	}
 	/* What the collisions sound like (the last steps': async ones were joined last frame, the next start after the scene tick) */ if ( !limen::scene::scenes.empty() ) {
 		LIMEN_PROFILE_ZONE("collision sounds");

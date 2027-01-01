@@ -1,4 +1,5 @@
 #include "behavior.h"
+#include <limen/utils/math/random.h>
 #include <limen/engine/description/description.h>
 
 #include <limen/engine/graph/visibility.h>
@@ -55,7 +56,7 @@ namespace {
 		if ( m.random ) {
 			if ( last < 1 ) return true;
 			int32_t to = run.frame;
-			while ( to == run.frame ) to = std::rand() % ( last + 1 );
+			while ( to == run.frame ) to = (int) limen::random::below( (size_t) last + 1 );
 			run.frame = to;
 			return true;
 		}

@@ -1,4 +1,5 @@
 #include "../../volume/behavior.h"
+#include <limen/utils/math/random.h>
 #include "behavior.h"
 #include <limen/engine/description/description.h>
 #include <limen/engine/settings/settings.h>
@@ -298,7 +299,7 @@ void limen::PlayerCameraBehavior::tick( limen::Object& self ) {
 		if ( shaking.start >= 0.0 && now < shaking.start + shaking.seconds && shaking.amplitude > 0.0f ) {
 			if ( now >= shaking.next ) {
 				shaking.next = now + ( shaking.frequency > 0.0f ? 1.0 / shaking.frequency : 1.0e9 );
-				const auto random = [&]( float most ) { return ( (float) std::rand() / (float) RAND_MAX * 2.0f - 1.0f ) * most; };
+				const auto random = [&]( float most ) { return limen::random::between( -1.0f, 1.0f ) * most; };
 				shaking.aim = { random( shaking.amplitude ), random( shaking.amplitude ), random( shaking.amplitude ) };
 				shaking.aimRoll = random( shaking.amplitude * 0.25f );
 			}

@@ -54,7 +54,10 @@ namespace limen {
 		limen::stl::vector<pod::Save> LIMEN_API list();
 		// what the last load still waits to give, or what it gave
 		limen::stl::string LIMEN_API status();
-		// a load's records given as their entities come in; each frame
+		// the current scene saved as `write` does, once this frame's I/O is done (Source's autosave: a map's own Save is the engine's at the end of
+		// the frame, after what its other outputs did with it: a launcher they turn off is off in it)
+		void LIMEN_API request( const limen::stl::string& name = "" );
+		// a load's records given as their entities come in, a requested save written; each frame
 		void LIMEN_API tick();
 		// a load not given yet (the player's record, its spawns, the records of what is in): its scene covered, the player held
 		bool LIMEN_API holding();

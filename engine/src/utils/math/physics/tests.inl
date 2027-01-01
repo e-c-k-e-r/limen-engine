@@ -1823,6 +1823,28 @@ TEST(PhysicsInterpolation_AdoptsExternalWrites, {
 	EXPECT_LT( entity.position.y, y );
 })
 
+// a shift moves a body with what it is presented between: on a tick with no step it goes on falling from where it was put (a place written is
+// taken as it is and shown still that tick)
+TEST(PhysicsInterpolation_AShiftKeepsItsMotion, {
+	SettingsGuard guard( true );
+	const float timestep = limen::physics::settings.timestep;
+
+	limen::physics::World world;
+	limen::Object obj;
+	auto& body = limen::physics::create( world, obj, pod::Sphere{1.0f}, 1.0f );
+	auto& entity = obj.getComponent<pod::Transform<>>();
+	entity.position = { 0, 10, 0 };
+
+	for ( int k = 0; k < 5; ++k ) limen::physics::tick( world, 0.6f * timestep );
+	const float y = entity.position.y;
+	limen::physics::shift( body, { 1.0f, 0.5f, 0.0f } );
+	limen::physics::tick( world, 0.3f * timestep ); // (no step: what is shown is between the last two)
+	EXPECT_NEAR( entity.position.x, 1.0f, 1.0e-6f );
+	EXPECT_LT( entity.position.y, y + 0.5f );
+	EXPECT_GT( entity.position.y, y + 0.4f );
+	EXPECT_NEAR( body.sim.position.x, 1.0f, 1.0e-6f );
+})
+
 // the sim never writes the entity's transform (that raced async physics): step() moves the pose, present() the transform
 TEST(PhysicsInterpolation_StepLeavesTheTransformAlone, {
 	SettingsGuard guard( true );
