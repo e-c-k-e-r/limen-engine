@@ -875,11 +875,13 @@ limen::renderer::ObjectId graphdetail::addObject( limen::Object& root, const pod
 #endif
 	return graphdetail::addObject( root, node, entity, object, graphdetail::follows( root, node, entity ) );
 }
-// ambient follows it as it moves: a body with mass, a skinned mesh, or the graph's `ambient.follow`
+// ambient follows it as it moves: a body with mass, a skinned mesh, one that says so (its drawable's `ambient.follow`: what a train carries), or all
+// with the graph's `ambient.follow`
 bool graphdetail::follows( const limen::Object& root, const pod::Node& node, limen::Object& entity ) {
 	const auto& body = limen::ObjectBehavior::physicsOf( entity );
 	const bool massive = body.type != limen::ObjectBehavior::NONE && body.mass > 0.0f;
-	return body.category == "dynamic" || ( body.category.empty() && massive ) || node.skin >= 0 || limen::graph::drawDefaultsOf( root ).ambientFollow;
+	const bool said = entity.hasComponent<pod::Drawable>() && entity.getComponent<pod::Drawable>().overrides.follows;
+	return body.category == "dynamic" || ( body.category.empty() && massive ) || node.skin >= 0 || said || limen::graph::drawDefaultsOf( root ).ambientFollow;
 }
 size_t limen::graph::updateFollowing( limen::Object& root ) {
 	const auto& model = limen::graph::modelOf( root );

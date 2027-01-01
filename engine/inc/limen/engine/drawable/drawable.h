@@ -25,6 +25,7 @@ namespace pod {
 		struct Overrides {
 			bool sky = false, still = false;
 			bool shadowless = false; // casts no shadow (Source's STATIC_PROP_NO_SHADOW, `disableshadows`: a lamp's fixture about its bulb)
+			bool follows = false; // its ambient follows it as it moves, whatever it is (Source lights a model by where it is: an elevator's cabin a train carries)
 			struct { bool enabled = false; pod::Vector3f color = {}; float start = 0, end = 0; } fog;
 			uint8_t face = 0xFF; // limen::graph::DrawDefaults::FrontFace; 0xFF: its graph's
 			uint8_t cull = 0xFF; // limen::renderer::Cull; 0xFF: its graph's

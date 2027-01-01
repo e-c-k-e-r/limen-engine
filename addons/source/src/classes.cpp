@@ -1210,6 +1210,9 @@ void ext::valve::describeEntity( limen::graph::ImportContext& import, int32_t in
 	};
 	const auto model = keys.text( "model" );
 	const bool dynamic = classname.starts_with( "prop_dynamic" ) && model.ends_with( ".mdl" );
+	// Source lights a model by where it is whatever moves it: an elevator's cabin (a prop_dynamic a func_tracktrain carries, with a static body) kept
+	// the light of the dark room it started in all the way up its bright shaft
+	if ( model.ends_with( ".mdl" ) && classname != "prop_static" ) b.set( "ambient.follow", true );
 	bool ownModel = false;
 	// a dynamic prop the map plays clips on (its DefaultAnim, what SetAnimation and SetDefaultAnimation ask) or shows other skins of (what Skin asks):
 	// the engine's AnimatedBehavior; one with clips its model imported on its own, skinned, with its body, skin and the skins it shows by turns

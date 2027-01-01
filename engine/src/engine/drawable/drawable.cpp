@@ -25,6 +25,7 @@ const limen::property::Table& pod::Drawable::Overrides::properties() {
 		LIMEN_PROPERTY( fog.end, "fog.end", "3D sky room fog end, metres" ),
 		LIMEN_PROPERTY( still, "gi.static", "part of the static GI world" ),
 		LIMEN_PROPERTY( shadowless, "shadow.none", "casts no shadow" ),
+		LIMEN_PROPERTY( follows, "ambient.follow", "its ambient follows it as it moves (what a body with mass or a skin has anyway)" ),
 		LIMEN_PROPERTY( color, "color", "colour its draws are multiplied by" ),
 		LIMEN_PROPERTY( ambient, "ambient", "light of its place, +x -x +y -y +z -z; none = where it stands" ),
 	#if !LIMEN_ENV_DREAMCAST

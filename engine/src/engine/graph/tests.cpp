@@ -1779,6 +1779,24 @@ TEST(GraphDrawn_AnAmbientFollowSetOnARootIsItsObjectsAtOnce, {
 	EXPECT_EQ( following(), size_t(0) );
 })
 
+// a mesh that says its ambient follows it (`ambient.follow` on its drawable: what a train carries, a Source model) follows, the rest as they were
+TEST(GraphDrawn_AMeshThatSaysItsAmbientFollowsItFollowsAlone, {
+	Fixture f;
+	auto& root = make( f, "lamp", 2 );
+	const auto followsOf = [&]( int32_t node ) {
+		auto& list = limen::drawable::current();
+		std::lock_guard<std::mutex> lock( *list.mutex );
+		for ( auto& item : list.items ) if ( item.object && item.object == limen::graph::objectOf( root, node ) ) return item.follows;
+		return false;
+	};
+	EXPECT_FALSE( followsOf( 0 ) ); EXPECT_FALSE( followsOf( 1 ) );
+	auto* carried = limen::graph::entityOf( root, 1 );
+	EXPECT_TRUE( carried != NULL );
+	if ( carried ) carried->getComponent<pod::Drawable>().overrides.follows = true;
+	limen::graph::updateFollowing( root );
+	EXPECT_FALSE( followsOf( 0 ) ); EXPECT_TRUE( followsOf( 1 ) );
+})
+
 // a bake's lightmap path is its baking.output, else under its own name, so two graphs in a folder do not share lightmaps; its export's (a scene pack holds
 // its map's pages beside the graph) under its source's name
 TEST(GraphLightmaps_AGraphsLightmapsAreAtItsBakingOutputElseUnderItsOwnName, {
