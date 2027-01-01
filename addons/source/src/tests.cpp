@@ -1383,9 +1383,14 @@ TEST(SourceClass_ASwitchedOrPatternedLightIsALightControl, {
 	auto dynamic = entity( R"({ "classname": "light_dynamic", "targetname": "d", "spawnflags": 1 })" );
 	::describeClass( dynamic );
 	EXPECT_TRUE( dynamic.description()["lightControl"]["on"].as<bool>( false ) ); // (its flag 1: it lights no world)
+	EXPECT_TRUE( dynamic.description()["light"]["dynamic"].as<bool>( false ) ); // (in no lightmap: it lights the lightmapped world itself)
+	auto unnamed = entity( R"({ "classname": "light_dynamic" })" );
+	::describeClass( unnamed );
+	EXPECT_TRUE( unnamed.description()["light"]["dynamic"].as<bool>( false ) );
 	auto plain = entity( R"({ "classname": "light", "style": 0 })" );
 	EXPECT_FALSE( ::describeClass( plain ) );
 	EXPECT_FALSE( plain.description().contains( "lightControl" ) );
+	EXPECT_FALSE( plain.description()["light"]["dynamic"].as<bool>( false ) );
 	auto sun = entity( R"({ "classname": "light_environment", "targetname": "sun" })" );
 	EXPECT_FALSE( ::describeClass( sun ) ); // (a sun only where it is switched: style 32 and up)
 })

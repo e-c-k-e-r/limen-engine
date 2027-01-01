@@ -39,6 +39,7 @@ namespace limen {
 			float coneOuter = 45.0f;
 			float coneInner = 33.75f;
 			float coneExponent = 1.0f;
+			bool coneCosine = false; // its light goes as the cosine of its angle from its axis as well (Source's spots)
 			// a sun's angular width in degrees, Source's SunSpreadAngle; softens its shadows
 			float spread = 0.0f;
 			// point or spot falloff, see pod::Light::attenuation; all 0 is the engine's own

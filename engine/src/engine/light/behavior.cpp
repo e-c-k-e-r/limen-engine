@@ -283,6 +283,7 @@ const limen::property::Table& limen::LightBehavior::State::properties() {
 		LIMEN_PROPERTY( coneOuter, "light.cone.outer", "spot outer cone, degrees from axis" ).range( 0, 180 ),
 		LIMEN_PROPERTY( coneInner, "light.cone.inner", "spot inner cone (full light), degrees" ).range( 0, 180 ),
 		LIMEN_PROPERTY( coneExponent, "light.cone.exponent", "spot falloff between cones" ).min( 0 ),
+		LIMEN_PROPERTY( coneCosine, "light.cone.cosine", "spot light goes as the cosine of its angle from its axis as well (Source's)" ),
 		LIMEN_PROPERTY( spread, "light.spread", "sun angular size, degrees (softer shadows)" ).range( 0, 45 ),
 		LIMEN_PROPERTY( shadows, "light.shadows", "casts shadows" ).effects( MAP ),
 		LIMEN_PROPERTY( cascades, "light.cascades", "sun shadow cascades, metres from the eye" ).effects( MAP ),

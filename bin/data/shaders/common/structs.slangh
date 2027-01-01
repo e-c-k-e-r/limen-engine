@@ -71,6 +71,11 @@ struct Light {
 	float attenuation0;
 	float attenuation1;
 	float attenuation2;
+	// 1: a spot's light goes as the cosine of its angle from its axis as well (Source's spots), 0 not (see pod::Light)
+	float lobe;
+	float padding0;
+	float padding1;
+	float padding2;
 };
 
 struct Material {

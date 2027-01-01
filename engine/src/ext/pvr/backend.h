@@ -153,7 +153,7 @@ namespace ext {
 				struct Key {
 					pod::Matrix4f model; pod::Vector3f center; float radius;
 					uint32_t count; uint32_t sources[LIGHTS];
-					struct Seen { pod::Vector3f position, color, direction; float range, intensity, cosOuter, cosInner, exponent, attenuation[3]; int32_t type; } seen[LIGHTS];
+					struct Seen { pod::Vector3f position, color, direction; float range, intensity, cosOuter, cosInner, exponent, lobe, attenuation[3]; int32_t type; } seen[LIGHTS];
 					alignas( 4 ) uint8_t ambient[sizeof( pod::Instance::Object::ambient )]; pod::Vector3f sceneAmbient;
 					int32_t shadow; uint8_t mode; bool moving;
 				} key;

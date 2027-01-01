@@ -101,7 +101,7 @@ void limen::mesh::Lighting::choose( const pod::Light* all, const size_t* chosen,
 		light.direction = limen::vector::normalize( limen::matrix::multiply( inverse, light.directional ? l.direction * -1.0f : l.direction, 0.0f ) );
 		light.color = l.color * l.intensity;
 		light.inverseRadius2 = l.range > 0.0f ? 1.0f / ( l.range * l.range ) : 0.0f;
-		light.cosOuter = l.cosOuter; light.cosInner = l.cosInner; light.exponent = l.exponent;
+		light.cosOuter = l.cosOuter; light.cosInner = l.cosInner; light.exponent = l.exponent; light.lobe = l.lobe > 0.0f;
 		light.falloff = l.attenuation[0] + l.attenuation[1] + l.attenuation[2] > 0.0f;
 		for ( int a = 0; a < 3; ++a ) light.attenuation[a] = l.attenuation[a];
 		light.source = (int32_t) chosen[k];
@@ -116,7 +116,7 @@ bool limen::mesh::Lighting::same( const Lighting& other ) const {
 		const auto& a = lights[k];
 		const auto& b = other.lights[k];
 		if ( a.position != b.position || a.direction != b.direction || a.color != b.color || a.inverseRadius2 != b.inverseRadius2 ) return false;
-		if ( a.cosOuter != b.cosOuter || a.cosInner != b.cosInner || a.exponent != b.exponent || a.directional != b.directional || a.falloff != b.falloff ) return false;
+		if ( a.cosOuter != b.cosOuter || a.cosInner != b.cosInner || a.exponent != b.exponent || a.lobe != b.lobe || a.directional != b.directional || a.falloff != b.falloff ) return false;
 		for ( int c = 0; c < 3; ++c ) if ( a.attenuation[c] != b.attenuation[c] ) return false;
 	}
 	return true;
@@ -161,7 +161,10 @@ void limen::mesh::Lighting::simplify( Mode mode ) {
 		if ( l.cosOuter > -1.0f ) {
 			const float cosAngle = -limen::mesh::lighting::dot( to, l.direction ) * inv;
 			if ( cosAngle <= l.cosOuter ) k = 0.0f;
-			else if ( cosAngle < l.cosInner ) k *= std::pow( ( cosAngle - l.cosOuter ) / ( l.cosInner - l.cosOuter ), l.exponent );
+			else {
+				if ( l.lobe ) k *= cosAngle;
+				if ( cosAngle < l.cosInner ) k *= std::pow( ( cosAngle - l.cosOuter ) / ( l.cosInner - l.cosOuter ), l.exponent );
+			}
 		}
 		l.color = l.color * k;
 		l.direction = o2 > 0.0f ? to * inv : pod::Vector3f{ 0, 1, 0 };

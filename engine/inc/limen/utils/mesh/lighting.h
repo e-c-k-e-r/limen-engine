@@ -49,6 +49,7 @@ namespace limen {
 				pod::Vector3f color = {};
 				float inverseRadius2 = 0.0f; // 1 / its window's radius squared, in the world's lengths (0: none)
 				float cosOuter = -1.0f, cosInner = -1.0f, exponent = 1.0f; // (cosOuter -1: no cone)
+				bool lobe = false; // (pod::Light::lobe: a Source spot's cosine from its axis)
 				float attenuation[3] = {};
 				bool directional = false, falloff = false; // (falloff: its own attenuation, else 1 / (1 + d^2))
 				int32_t source = -1; // (its place in the scene's LIGHTS)
@@ -130,6 +131,7 @@ namespace limen {
 						if ( l.cosOuter > -1.0f ) {
 							const float cosAngle = -dot( to, l.direction ) * inv; // (the way from it to the vertex against the way it shines)
 							if ( cosAngle <= l.cosOuter ) continue;
+							if ( l.lobe ) k *= cosAngle;
 							if ( cosAngle < l.cosInner ) k *= std::pow( ( cosAngle - l.cosOuter ) / ( l.cosInner - l.cosOuter ), l.exponent );
 						}
 					}

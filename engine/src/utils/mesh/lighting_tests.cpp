@@ -54,6 +54,19 @@ TEST(Lighting_ChoosesTheStrongestThatReach, {
 	EXPECT_EQ( lighting.at( { 1, 0, 0 }, { 0, 1, 0 } ).x, 0.0f );
 })
 
+// a Source spot's light goes as the cosine of the angle from its axis as well (pod::Light::lobe, VRAD's dot2): half at 60 degrees inside its cone
+TEST(Lighting_ASourceSpotsLightGoesAsTheCosineFromItsAxis, {
+	pod::Light spot = pointLight( { 0, 1, 0 }, 1.0f, 2 ); spot.direction = { 0, -1, 0 }; spot.cosOuter = -0.5f; spot.cosInner = 0.0f; // (inner cone 90 degrees)
+	limen::mesh::Lighting lighting;
+	const pod::Vector3f at = { 1.7320508f, 0, 0 }, toward = { -0.8660254f, 0.5f, 0 }; // (60 degrees off its axis, facing it)
+	lighting.choose( &spot, 1, limen::matrix::identity(), at, 0.0f, false, 4 );
+	const float plain = lighting.at( at, toward ).x;
+	spot.lobe = 1.0f;
+	lighting.choose( &spot, 1, limen::matrix::identity(), at, 0.0f, false, 4 );
+	EXPECT_NEAR( lighting.at( at, toward ).x, plain * 0.5f, 1.0e-4f );
+	EXPECT_TRUE( plain > 0.0f );
+})
+
 // what a display shows of a light is the lightmaps' own: x / (1 + x), then gamma 1 / 2.2
 TEST(Lighting_ALightIsDisplayedAsLightmapsAre, {
 	EXPECT_EQ( limen::mesh::displayed( 0.0f ), 0 );

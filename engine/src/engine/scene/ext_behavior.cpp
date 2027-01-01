@@ -326,6 +326,7 @@ namespace {
 		float cosOuter = -1.0f;
 		float cosInner = -1.0f;
 		float exponent = 1.0f;
+		float lobe = 0.0f; // pod::Light::lobe
 		float spread = 0.0f; // a sun's, radians
 		float attenuation[3] = { 0.0f, 0.0f, 0.0f }; // Source's point or spot falloff
 		bool map = false; // has a shadow map; `shadows`: read this frame
@@ -389,6 +390,7 @@ namespace {
 				info.cosOuter = outer >= 180.0f ? -1.0f : std::cos( outer * DEG_TO_RAD );
 				info.cosInner = std::cos( inner * DEG_TO_RAD );
 				info.exponent = metadata.coneExponent;
+				info.lobe = metadata.coneCosine ? 1.0f : 0.0f;
 			}
 			info.spread = std::clamp( metadata.spread, 0.0f, 45.0f ) * 3.14159265358979f / 180.0f;
 			for ( size_t i = 0; i < 3; ++i ) info.attenuation[i] = metadata.attenuation[i];
@@ -564,6 +566,7 @@ namespace {
 						.cosInner = info.cosInner,
 						.exponent = info.exponent,
 						.attenuation = { info.attenuation[0], info.attenuation[1], info.attenuation[2] },
+						.lobe = info.lobe,
 					});
 				} else {
 					// a cascaded sun has an entry per cascade, each lighting from its distance to the next; the last lights the rest
@@ -591,6 +594,7 @@ namespace {
 							.cascadeFar = cascadeFar,
 							.spread = info.spread,
 							.attenuation = { info.attenuation[0], info.attenuation[1], info.attenuation[2] },
+							.lobe = info.lobe,
 						});
 					}
 				}

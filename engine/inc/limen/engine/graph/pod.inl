@@ -29,8 +29,12 @@ namespace pod {
 		alignas(4) float spread = 0.0f;
 		// light falloff 1 / (a0 + a1 d + a2 d^2), d in metres (min 1 cm), all 0 is 1 / (1 + d^2)
 		alignas(4) float attenuation[3] = {};
+		// 1: a spot's light goes as the cosine of its angle from its axis as well, within its inner cone too (Source's: VRAD's and its engine's dot2);
+		// 0 not
+		alignas(4) float lobe = 0.0f;
+		alignas(4) float padding[3] = {};
 	};
-	static_assert( sizeof(pod::Light) == 224, "the light buffer is read by the shaders (structs.slangh): change both" );
+	static_assert( sizeof(pod::Light) == 240, "the light buffer is read by the shaders (structs.slangh): change both" );
 	//
 	struct LIMEN_API Skin {
 		limen::stl::string name = "";

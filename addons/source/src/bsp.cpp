@@ -2987,7 +2987,8 @@ namespace impl {
 					color = { 255.0f, 255.0f, 255.0f };
 
 					stream >> color.x >> color.y >> color.z;
-					color /= 255.0f;
+					// linear, as VRAD takes it (LightForString: pow( c / 255, 2.2 )) and as the sun's and `_ambient` are read
+					color = { std::pow( color.x / 255.0f, 2.2f ), std::pow( color.y / 255.0f, 2.2f ), std::pow( color.z / 255.0f, 2.2f ) };
 
 					if (!(stream >> intensity)) intensity = 200.0f;
 				}

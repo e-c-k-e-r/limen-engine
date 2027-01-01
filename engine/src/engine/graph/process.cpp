@@ -787,6 +787,8 @@ bool limen::graph::make( limen::Object& root, int32_t index, limen::Object& enti
 		float range = 0.0f, outer = 180.0f, inner = 180.0f, exponent = 1.0f, spread = 0.0f;
 		float attenuation[3] = {};
 		pod::Vector3f color = { 1, 1, 1 };
+		bool moves = false; // what its importer says: a light that is in no lightmap lights the lightmapped world itself (Source's light_dynamic)
+		limen::description::read( layers, "light.dynamic", moves );
 		limen::description::read( layers, "light.type", type );
 		limen::description::read( layers, "light.color", color );
 		limen::description::read( layers, "light.range", range );
@@ -811,7 +813,7 @@ bool limen::graph::make( limen::Object& root, int32_t index, limen::Object& enti
 		if ( attenuation[0] + attenuation[1] + attenuation[2] > 0.0f ) light.set( "light.attenuation", attenuation );
 		light.set( "light.color", color );
 		light.set( "light.shadows", lights.shadows );
-		light.set( "light.dynamic", false );
+		light.set( "light.dynamic", moves );
 
 		if ( type == SPOT && outer < 180.0f ) {
 			light.set( "light.type", SPOT );

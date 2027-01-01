@@ -2046,7 +2046,7 @@ void ext::pvr::encode( State& s, const View& view, Frame& frame, const pod::Matr
 							auto& taken = key.seen[k];
 							key.sources[k] = (uint32_t) picked[k];
 							taken.position = l.position; taken.color = l.color; taken.direction = l.direction; taken.range = l.range; taken.intensity = l.intensity;
-							taken.cosOuter = l.cosOuter; taken.cosInner = l.cosInner; taken.exponent = l.exponent; taken.type = l.type;
+							taken.cosOuter = l.cosOuter; taken.cosInner = l.cosInner; taken.exponent = l.exponent; taken.lobe = l.lobe; taken.type = l.type;
 							for ( int a = 0; a < 3; ++a ) taken.attenuation[a] = l.attenuation[a];
 						}
 						if ( !lightmap ) { std::memcpy( key.ambient, (const void*) object->ambient, sizeof( key.ambient ) ); key.sceneAmbient = view.settings.ambient; }

@@ -8,8 +8,11 @@ float spotFactor( Light light, float3 position ) {
 	if ( distance < 0.00001 ) return 1.0;
 	const float cosAngle = dot( toPoint / distance, light.direction );
 	if ( cosAngle <= light.cosOuter ) return 0.0;
-	if ( cosAngle >= light.cosInner ) return 1.0;
-	return pow( saturate( (cosAngle - light.cosOuter) / (light.cosInner - light.cosOuter) ), light.exponent );
+	// (a Source spot's light goes as the cosine of the angle from its axis throughout, VRAD's and its engine's dot2: walls at 60-85 degrees from
+	// cs_office's ceiling spots took 2-5 times what its lightmaps have)
+	const float lobe = light.lobe > 0.0 ? max( cosAngle, 0.0 ) : 1.0;
+	if ( cosAngle >= light.cosInner ) return lobe;
+	return lobe * pow( saturate( (cosAngle - light.cosOuter) / (light.cosInner - light.cosOuter) ), light.exponent );
 }
 
 // falloff 1 / (c + l*d + q*d^2) at squared distance, or 1 / (1 + d^2) when it carries none

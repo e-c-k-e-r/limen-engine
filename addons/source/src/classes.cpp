@@ -374,6 +374,7 @@ bool ext::valve::describeClass( limen::graph::ImportContext& import, const pod::
 	// a named light's lightmap layer is its style from 32. light_dynamic starts lit, its flag 1 is not `Initially Dark`, and is in no lightmap
 	if ( classname == "light" || classname == "light_spot" || classname == "light_dynamic" || classname == "light_environment" ) {
 		const bool dynamic = classname == "light_dynamic";
+		if ( dynamic ) b.set( "light.dynamic", true ); // (in no lightmap: it lights the lightmapped world itself, as a light that moves does)
 		const int style = (int) keys.number( "style", 0.0 );
 		const auto pattern = limen::string::lowercase( keys.text( "pattern" ) );
 		const bool dark = !dynamic && ( flags & 1 );
@@ -1396,6 +1397,8 @@ void ext::valve::describeEntity( limen::graph::ImportContext& import, int32_t in
 			b.set( "light.cone.outer", outer );
 			b.set( "light.cone.inner", inner );
 			b.set( "light.cone.exponent", (float) keys.number( "_exponent", 1.0 ) );
+			// and its light goes as the cosine of its angle from its axis throughout, as VRAD lit the map by it and Source lights models by it
+			b.set( "light.cone.cosine", true );
 		} else {
 			int32_t first = -1;
 			for ( size_t i = 0; first < 0 && i < nodes.size(); ++i ) if ( limen::graph::nameOf( import, (int32_t) i ) == "light_environment" ) first = (int32_t) i;
