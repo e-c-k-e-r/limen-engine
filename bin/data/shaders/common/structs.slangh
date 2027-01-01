@@ -117,8 +117,12 @@ struct Material {
 	float factorDetailScale;
 	float factorDetail;
 	int modeDetail;
+
+	// its tinted reflection's tint, and how far toward its square (see pod::Material::Flags::TINTED_REFLECTION)
+	float4 colorReflection;
 };
 static const int MATERIAL_UNLIT = 1;
+static const int MATERIAL_TINTED_REFLECTION = 4;
 
 struct Texture {
 	int index;

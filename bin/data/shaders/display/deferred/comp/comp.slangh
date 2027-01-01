@@ -500,8 +500,9 @@ void tileLights() {}
 
 #include "../../../common/ambient.slangh"
 
-// its reflection is its probe's (indirectLighting)
+// its reflection is its probe's (indirectLighting), and that reflection, which an unlit one shows over its colour (Source's UnlitGeneric's envmap)
 static bool probeReflected = false;
+static float3 probeReflection = float3( 0 );
 
 void directLighting() {
 
@@ -533,7 +534,7 @@ void directLighting() {
 	phong();
 #endif
 
-	surface.fragment.rgb += surfaceUnlit ? unlit : surface.light.rgb;
+	surface.fragment.rgb += surfaceUnlit ? unlit + probeReflection : surface.light.rgb;
 
 	if ( surface.object.flags.x == 1u && ( surface.object.flags.y & 0x1000000u ) != 0 ) {
 		const float fogStart = asfloat( surface.object.flags.z ), fogEnd = asfloat( surface.object.flags.w );
@@ -545,6 +546,7 @@ void directLighting() {
 
 void indirectLighting() {
 	probeReflected = false;
+	probeReflection = float3( 0 );
 	// sky and undrawn pixels are not in the world
 	if ( surface.object.flags.x == 1u || USE_SKYBOX_ON_DIVERGENCE ) return;
 	GIResult gi = giSum();
@@ -562,25 +564,31 @@ void indirectLighting() {
 		giAccumulate( gi, field );
 	}
 #endif
-	// what none of them covers reflects what the frame shows of it (with the GI), else its probe, which stands for the light about it
-	if ( gi.weight <= 0.0 && surface.material.roughness < 1.0 ) {
+	// a surface with a probe reflects it (a Source map's env_cubemaps), a physical one what the frame shows of it over that, in place of the GI's
+	// reflection (the GI's light is its diffuse); what has none reflects the frame where the GI covers nothing; a path's reflection is its own
+	const bool probed = !covered && reflectsProbe();
+	if ( probed || ( gi.weight <= 0.0 && surface.material.roughness < 1.0 ) ) {
 		const float3 P = surface.position.world, N = surface.normal.world, V = normalize( surface.ray.origin - P );
 		const float3 R = reflectionDirection( N, V );
 		float shown = 0.0;
 		float3 screen = float3( 0 );
 	#if GI && !MULTISAMPLING
-		screen = giScreenReflection( P, N, R, surface.material.roughness, shown );
+		if ( surfaceReflection.w < 0.0 ) screen = giScreenReflection( P, N, R, surface.material.roughness, shown ); // (a tinted one is its cube's alone, as Source's)
 	#endif
-		if ( surfaceProbe >= 0 || shown > 0.0 ) {
-			const float3 F0 = lerp( float3( surface.material.f0 ), surface.material.albedo.rgb, surface.material.metallic );
-			GIResult reflected = giNothing();
-			reflected.weight = 1.0;
-			reflected.specular = lerp( probeRadiance( surfaceProbe, R, surface.material.roughness ) * surface.material.occlusion, screen, shown ) * reflectionWeight( F0, surface.material.roughness, max( dot( N, V ), 0.0 ) );
-			giAccumulate( gi, reflected );
-			probeReflected = surfaceProbe >= 0;
+		if ( probed || shown > 0.0 ) {
+			const float3 specular = probed ? reflectedLight( R, max( dot( N, V ), 0.0 ), screen, shown ) : screen * shown * reflectionWeight( lerp( float3( surface.material.f0 ), surface.material.albedo.rgb, surface.material.metallic ), surface.material.roughness, max( dot( N, V ), 0.0 ) );
+			if ( gi.weight > 0.0 ) gi.specular = specular * gi.weight;
+			else {
+				GIResult reflected = giNothing();
+				reflected.weight = 1.0;
+				reflected.specular = specular;
+				giAccumulate( gi, reflected );
+			}
+			probeReflected = probed;
+			if ( probed ) probeReflection = specular;
 		}
 	}
-	gi.specular *= surfaceReflects;
+	if ( !probeReflected ) gi.specular *= surfaceReflects; // (a probe's is masked already)
 	giApply( gi );
 }
 

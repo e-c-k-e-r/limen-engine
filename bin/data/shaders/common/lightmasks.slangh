@@ -32,13 +32,13 @@ uint giLightMaskOfVoxel( uint voxelIndex ) {
 	const uint base = LIGHT_MASK_HEADER + voxelIndex * ( words + 1u );
 	return giLightMask[base] == ubo.settings.proxies.lightEpoch ? base + 1u : LIGHT_NO_MASK;
 }
-// which lights see the surface is worked out once, by whichever asks first
+// which lights see the surface, worked out once by whichever asks first: a view model's are the eye's, a voxel back from what it looks at (what of it
+// reaches past the eye, into a wall or a portal, is not in there). A surface has none: a voxel's mask is what its nearest static surface sees through
+// the static world, props and all, not what a prop or a lift beside it is lit by (a lift's light in its tube went dark to all about it); shadows say that
 static bool lightMaskPrepared = false;
 void lightMaskPrepare() {
 	lightMaskBase = LIGHT_NO_MASK;
-	// (a view model's are the eye's, where it is held from, a voxel back from what it looks at: what of it reaches past the eye, into a wall or a portal
-	// before it, is not in there)
-	if ( !surface.material.lightmapped && surface.object.flags.x != 1u && giStaticPresent() ) lightMaskBase = giLightMaskAt( surface.object.flags.x == 2u ? surface.ray.origin - surface.ray.direction * giStaticVoxelSize() : surface.position.world + surface.normal.world * ( giStaticVoxelSize() * 0.75 ) );
+	if ( surface.object.flags.x == 2u && giStaticPresent() ) lightMaskBase = giLightMaskAt( surface.ray.origin - surface.ray.direction * giStaticVoxelSize() );
 	lightMaskPrepared = true;
 }
 #else

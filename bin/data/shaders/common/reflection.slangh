@@ -1,6 +1,6 @@
 #pragma once
 
-// what a surface reflects where the GI gives nothing: a cube map, its probe (needs `textures`, `samplerCubemaps` and CUBEMAPS)
+// what a surface reflects of its cube map, its probe, the GI on or off (needs `textures`, `samplerCubemaps` and CUBEMAPS)
 
 // split sum weight of the specular lobe, with what a rough one loses to scattering more than once
 float3 reflectionWeight( float3 F0, float roughness, float NdotV ) {
@@ -25,9 +25,25 @@ float3 reflectionDirection( float3 N, float3 V ) {
 	return R;
 }
 
-// the specular light a surface takes from its probe (surfaceProbe), already weighted; none without one
-float3 probeSpecular( float3 P, float3 N, float3 V ) {
-	if ( surfaceProbe < 0 || surface.material.roughness >= 1.0 ) return float3( 0 );
+// its probe's light along R as it reflects it, where its mask lets it (surfaceReflects): a tinted reflection (surfaceReflection, Source's $envmap)
+// its cube's sharpest level times its mask and tint, as far toward its square as its contrast says, whatever its roughness and the angle; else
+// its levels blurred by its roughness, weighted as the split sum weights its specular lobe (none for a wholly rough one). `light`: what it
+// reflects there instead (the frame's), as much as `shown`
+float3 reflectedLight( float3 R, float NdotV, float3 light, float shown ) {
+	if ( surfaceReflection.w >= 0.0 ) {
+		const float3 tinted = lerp( probeRadiance( surfaceProbe, R, 0.0 ) * surface.material.occlusion, light, shown ) * surfaceReflects * surfaceReflection.rgb;
+		return lerp( tinted, tinted * tinted, surfaceReflection.w );
+	}
+	if ( surface.material.roughness >= 1.0 ) return float3( 0 );
 	const float3 F0 = lerp( float3( surface.material.f0 ), surface.material.albedo.rgb, surface.material.metallic );
-	return probeRadiance( surfaceProbe, reflectionDirection( N, V ), surface.material.roughness ) * reflectionWeight( F0, surface.material.roughness, max( dot( N, V ), 0.0 ) );
+	return lerp( probeRadiance( surfaceProbe, R, surface.material.roughness ) * surface.material.occlusion, light, shown ) * reflectionWeight( F0, surface.material.roughness, NdotV ) * surfaceReflects;
+}
+
+// whether it reflects its probe: it has one, and is tinted or not wholly rough
+bool reflectsProbe() { return surfaceProbe >= 0 && ( surfaceReflection.w >= 0.0 || surface.material.roughness < 1.0 ); }
+
+// the specular light a surface takes from its probe (surfaceProbe), already weighted and masked; none without one
+float3 probeSpecular( float3 P, float3 N, float3 V ) {
+	if ( !reflectsProbe() ) return float3( 0 );
+	return reflectedLight( reflectionDirection( N, V ), max( dot( N, V ), 0.0 ), float3( 0 ), 0.0 );
 }

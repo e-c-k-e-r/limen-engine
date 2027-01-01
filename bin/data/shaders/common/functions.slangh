@@ -235,6 +235,8 @@ float gaSchlickGGX(float cosLi, float cosLo, float roughness) {
 	return gaSchlickG1(cosLi, k) * gaSchlickG1(cosLo, k);
 }
 float3 fresnelSchlick(float3 F0, float cosTheta) { return F0 + (1.0 - F0) * pow(1.0 - cosTheta, 5.0); }
+// light from all about (a lightmap, the GI's): Schlick's by roughness, so a rough surface keeps its diffuse share at grazing angles
+float3 fresnelSchlickRoughness(float3 F0, float cosTheta, float roughness) { return F0 + (max(float3(1.0 - roughness), F0) - F0) * pow(clamp(1.0 - cosTheta, 0.0, 1.0), 5.0); }
 //
 void tangentBitangent(in float3 N, out float3 Nt, out float3 Nb) {
 	if(abs(N.x) > abs(N.y)) Nt = float3(N.z, 0, -N.x) / sqrt(N.x * N.x + N.z * N.z);
@@ -432,6 +434,8 @@ static bool surfaceMapsNormals = true;
 static float3 surfaceEmission = float3( 0 );
 static int surfaceProbe = -1;
 static float surfaceReflects = 1.0;
+// its tinted reflection's tint and contrast (MATERIAL_TINTED_REFLECTION), else w < 0: its probe's light weighted by its Fresnel
+static float4 surfaceReflection = float4( 0, 0, 0, -1 );
 // its material takes no light: its light is its colour (an emissive one's, its glow), the shading adds none to it
 static bool surfaceUnlit = false;
 void populateSurfaceMaterial() {
@@ -493,6 +497,7 @@ void populateSurfaceMaterial() {
 	// its cube map to reflect where nothing better is (common/reflection.slangh): its material's own, else its instance's probe; where it reflects
 	surfaceProbe = 0 <= material.indexCubemap ? material.indexCubemap : surface.instance.cubemapID;
 	surfaceReflects = maskOf( material, material.maskReflection, sampled );
+	surfaceReflection = ( material.flags & MATERIAL_TINTED_REFLECTION ) != 0 ? float4( material.colorReflection.rgb, saturate( material.colorReflection.a ) ) : float4( 0, 0, 0, -1 );
 	if ( validTextureIndex( material.indexMetallicRoughness ) ) {
 		float4 samp = sampleTexture( material.indexMetallicRoughness );
 
@@ -543,7 +548,7 @@ void populateSurfaceMaterial() {
 		const float3 F0 = lerp(float3(surface.material.f0), surface.material.albedo.rgb, surface.material.metallic);
 		const float3 Lo = normalize(-surface.position.eye);
 		const float cosLo = max(0.0, dot(surface.normal.eye, Lo));
-		const float3 F = F0 + (max(float3(1.0 - surface.material.roughness), F0) - F0) * pow(clamp(1.0 - cosLo, 0.0, 1.0), 5.0);
+		const float3 F = fresnelSchlickRoughness(F0, cosLo, surface.material.roughness);
 		const float3 kD = (float3(1.0) - F) * (1.0 - surface.material.metallic);
 
 		surface.light.rgb += (kD * surface.material.albedo.rgb * light.rgb) * surface.material.occlusion;

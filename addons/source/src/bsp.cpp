@@ -35,19 +35,13 @@
 #include <optional>
 
 namespace {
-	// engine.ext.valve settings for the map importer: the water shader, and how reflective materials gain gloss
+	// engine.ext.valve settings for the map importer: the water shader
 	struct ValveSettings {
 		limen::stl::string water = "/graph/water/frag.spv";
-		// reflective materials of these shaders made glossier
-		struct { bool enabled = false; float roughness = 0.35f, metallic = 2.0f; limen::stl::vector<limen::stl::string> shaders = { "vertexlitgeneric" }; } envmap;
 		static const limen::property::Table& properties() {
 			using Self = ValveSettings;
 			static const auto table = limen::property::table<Self>( "valve", {
 				LIMEN_PROPERTY( water, "water.shader", "water fragment shader" ),
-				LIMEN_PROPERTY( envmap.enabled, "envmap.enabled", "$envmap gloss" ),
-				LIMEN_PROPERTY( envmap.roughness, "envmap.roughness", "$envmap gloss: roughness" ),
-				LIMEN_PROPERTY( envmap.metallic, "envmap.metallic", "$envmap gloss: metallic" ),
-				LIMEN_PROPERTY( envmap.shaders, "envmap.shaders", "$envmap gloss: the vmt shaders it is for" ),
 			} );
 			return table;
 		}
@@ -1549,7 +1543,8 @@ namespace impl {
 			auto n = basis[0] * x + basis[1] * y + basis[2] * z;
 			const float length = limen::vector::norm( n );
 			n = length > 1.0e-6f ? n / length : pod::Vector3f{ 0, 0, 1 };
-			normals[i * 4 + 0] = byte( n.x * 0.5f + 0.5f ); normals[i * 4 + 1] = byte( n.y * 0.5f + 0.5f ); normals[i * 4 + 2] = byte( n.z * 0.5f + 0.5f ); normals[i * 4 + 3] = 255;
+			normals[i * 4 + 0] = byte( n.x * 0.5f + 0.5f ); normals[i * 4 + 1] = byte( n.y * 0.5f + 0.5f ); normals[i * 4 + 2] = byte( n.z * 0.5f + 0.5f );
+			normals[i * 4 + 3] = ssbump.pixels[i * 4 + 3]; // (its alpha, which $normalmapalphaenvmapmask makes its reflection's mask)
 			const uint8_t open = byte( ( x + y + z ) / 1.7320508f );
 			lets[i * 4 + 0] = lets[i * 4 + 1] = lets[i * 4 + 2] = open; lets[i * 4 + 3] = 255;
 			sum += x + y + z;
@@ -3123,12 +3118,11 @@ namespace impl {
 			if ( material.modeAlpha == pod::Material::AlphaMode::EMISSIVE ) material.colorEmissive = { 1.0f, 1.0f, 1.0f, 1.0f };
 			// cubemap
 			if ( !vmt.text( "$envmap" ).empty() ) {
-				// reflective materials are glossier, `engine.ext.valve.envmap`
-				const auto& envmap = ::valveSettings.envmap;
-				if ( envmap.enabled && std::find( envmap.shaders.begin(), envmap.shaders.end(), vmt.text( "shader" ) ) != envmap.shaders.end() ) {
-					const auto glossy = ext::valve::envmapMaterial( ext::valve::envmapTint( vmt.text( "$envmaptint" ) ), envmap.roughness, envmap.metallic, material.factorRoughness, material.factorMetallic );
-					material.factorRoughness = glossy.roughness;
-					material.factorMetallic = glossy.metallic;
+				// its light added at its tint, whatever its roughness, as Source's envmap term (a liquid's is the water's own)
+				if ( !liquid ) {
+					const auto envmap = ext::valve::envmapOf( vmt.text( "shader" ), vmt.text( "$envmaptint" ), vmt.number( "$envmapcontrast", 0.0f ) );
+					material.colorReflection = { envmap.tint[0], envmap.tint[1], envmap.tint[2], envmap.contrast };
+					material.flags |= pod::Material::Flags::TINTED_REFLECTION;
 				}
 				// env_cubemap: the nearest reflection probe, a world face's own (findClosestCubemap), a model's its object's (limen::renderer::setProbe)
 				const auto envmapName = vmt.text( "$envmap" );
@@ -3178,9 +3172,10 @@ namespace impl {
 			}
 			// metallic/roughness/occlusion map
 			if ( !vmt.text( "$mrao" ).empty() ) material.indexMetallicRoughness = impl::vtfTexture( import, resources, vmt.text( "$mrao" ) );
-			// effect masks: reflection in the base's or normal map's alpha, or $envmapmask's red; tint by base alpha, a model's $blendtintbybasealpha
+			// effect masks: reflection in the base's or normal map's alpha (Refract's always), or $envmapmask's red; tint by base alpha, a model's
+			// $blendtintbybasealpha
 			if ( vmt.number( "$basealphaenvmapmask" ) == 1 ) material.maskReflection = pod::Material::Mask::ALBEDO_A;
-			else if ( vmt.number( "$normalmapalphaenvmapmask" ) == 1 && material.indexNormal >= 0 ) material.maskReflection = pod::Material::Mask::NORMAL_A;
+			else if ( ( vmt.number( "$normalmapalphaenvmapmask" ) == 1 || refract ) && material.indexNormal >= 0 ) material.maskReflection = pod::Material::Mask::NORMAL_A;
 			else if ( !vmt.text( "$envmapmask" ).empty() ) {
 				material.indexMask = impl::vtfTexture( import, resources, vmt.text( "$envmapmask" ) );
 				if ( material.indexMask >= 0 ) material.maskReflection = pod::Material::Mask::R;

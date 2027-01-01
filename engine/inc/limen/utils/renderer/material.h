@@ -66,9 +66,12 @@ namespace pod {
 		int32_t maskBlend = Mask::NONE;
 		// UNLIT: takes no light (Source's UnlitGeneric, Dark's unlit and wholly self-lit): shows its colour, an emissive one its glow
 		// NO_PORTAL: no portal is put on it (Source's SURF_NOPORTAL faces, Portal's black walls, and its models): limen::portal::takes
+		// TINTED_REFLECTION: its cube map's light added times `colorReflection`, whatever its roughness and the angle (Source's $envmap), not by its
+		// Fresnel
 		struct Flags {
 			static constexpr int32_t UNLIT = 1;
 			static constexpr int32_t NO_PORTAL = 2;
+			static constexpr int32_t TINTED_REFLECTION = 4;
 		};
 		int32_t flags = 0;
 		// its detail (Source's $detail): a texture over its albedo at `factorDetailScale` times its coordinates, as much as `factorDetail`, by `modeDetail`
@@ -82,6 +85,9 @@ namespace pod {
 		float factorDetailScale = 4.0f;
 		float factorDetail = 1.0f;
 		int32_t modeDetail = DetailMode::MOD2X;
+		// its tinted reflection (Flags::TINTED_REFLECTION): the tint, and in its alpha how far toward its square it goes (Source's $envmaptint,
+		// $envmapcontrast)
+		pod::Vector4f colorReflection = { 1, 1, 1, 0 };
 	};
 
 	struct LIMEN_API Texture {

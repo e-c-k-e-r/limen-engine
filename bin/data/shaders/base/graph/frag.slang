@@ -5,7 +5,7 @@
 #define PBR 1
 #define GI 1
 #define LIGHT_TILES 1
-// the grid's reflection: 1 has it (the probe's where the grid has none, as the deferred pass), 0 the probe's alone; compiled in, used or not, its registers cost
+// the grid's reflection: 1 has it (where it has no probe, whose reflection is in its place, as the deferred pass), 0 the probe's alone; compiled in, used or not, its registers cost
 // the pass ten times all the rest of its light
 #define GI_REFLECTIONS 0
 
@@ -68,12 +68,12 @@ float4x4 surfaceView() { return surface.portal > 0u && surface.portal < GHOST_TA
 
 #include "../../common/portalclip.slangh"
 
-// its probe's reflection (its material's cube map, else its object's nearest probe) where its mask lets it, where the grid gives none (GI_REFLECTIONS)
+// its probe's reflection (its material's cube map, else its object's nearest probe) where its mask lets it, in place of the grid's (GI_REFLECTIONS)
 // (true: it reflects a probe, which is a metal's ambient)
 bool forwardReflection() {
-	if ( surfaceProbe < 0 || surface.material.roughness >= 1.0 ) return false;
+	if ( !reflectsProbe() ) return false;
 	const float3 P = surface.position.world, N = surface.normal.world, V = normalize( surface.ray.origin - P );
-	const float3 reflected = probeSpecular( P, N, V ) * surface.material.occlusion * surfaceReflects;
+	const float3 reflected = probeSpecular( P, N, V );
 	surface.light.rgb += reflected;
 	pbrSpecular += reflected;
 	return true;
@@ -142,6 +142,7 @@ float4 main( FragmentInput input, float4 fragCoord : SV_Position, uint primitive
 	const bool additive = material.modeAlpha == 4;
 	if ( additive ) {
 		if ( !surface.material.lightmapped ) surface.light.rgb += surface.material.albedo.rgb * surface.material.occlusion;
+		forwardReflection(); // (added with it, by its alpha, as Source adds its envmap)
 	// lit as the deferred shading lights it (directLighting, indirectLighting), an unlit one as its colour
 	} else if ( !surfaceUnlit ) {
 		const bool sky = surface.object.flags.x == 1u;
@@ -149,9 +150,11 @@ float4 main( FragmentInput input, float4 fragCoord : SV_Position, uint primitive
 		if ( !sky && giStaticPresent() ) {
 			giDynBegin();
 			GIResult gi = giSum();
-			giAccumulate( gi, giStaticGI() );
+			GIResult field = giStaticGI();
+			if ( reflectsProbe() ) field.specular = float3( 0 ); // (its probe's reflection is in place of the grid's)
+			giAccumulate( gi, field );
 			gi.specular *= surfaceReflects;
-			reflects = GI_REFLECTIONS && gi.weight > 0.0 && surface.material.roughness < 1.0;
+			reflects = GI_REFLECTIONS && gi.weight > 0.0 && surface.material.roughness < 1.0 && !reflectsProbe();
 			pbrSpecular += gi.specular / max( gi.weight, 1.0 );
 			giApply( gi );
 		}
@@ -160,7 +163,8 @@ float4 main( FragmentInput input, float4 fragCoord : SV_Position, uint primitive
 		surface.light.rgb += surface.material.indirect.rgb;
 		tileBuild( 0u, !sky, sky, !surface.material.lightmapped, surface.position.world, length( surface.position.world - surface.ray.origin ) );
 		pbr();
-	}
+	// an unlit one is its colour and its probe's reflection (Source's UnlitGeneric's envmap, Refract's)
+	} else forwardReflection();
 
 	float4 outFragColor = float4( surface.light.rgb, surface.material.albedo.a );
 	// fogged by its distance as the deferred pass fogs what is behind it (a map's fog), but the sky's; what is added fades to nothing
