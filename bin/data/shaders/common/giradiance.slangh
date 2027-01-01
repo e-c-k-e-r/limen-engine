@@ -1366,6 +1366,11 @@ void giCascadeDebug() {
 	} else if ( what == 16 ) {
 		// its vertices' baked light where its object has it (a static prop's VRAD lighting)
 		color = surfaceVertexLit ? surfaceVertexLight : float3( 0, 0, 0.25 );
+	} else if ( what == 17 ) {
+		// the light its material sends as a light (a Source texture light's colorLight) over 64, where it has one; else its material's number
+		// over 1024 in red
+		const Material m = materials[surface.instance.materialID];
+		color = any( m.colorLight.rgb > 0.0 ) ? float3( 0, 1, 0 ) * 0.5 + m.colorLight.rgb / 64.0 : float3( float( surface.instance.materialID ) / 1024.0, 0, 0 );
 	} else if ( what == 10 ) {
 		const uint3 v = giProbeVotes( P + N * 0.5, 1.0 );
 		color = float3( float( v.x ), float( v.y ), float( v.z ) ) / 6.0;
