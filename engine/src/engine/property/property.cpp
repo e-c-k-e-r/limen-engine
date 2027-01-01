@@ -10,6 +10,9 @@
 #include <cstring>
 #include <new>
 #include <atomic>
+#include <memory>
+#include <mutex>
+#include <limen/utils/memory/unordered_map.h>
 
 namespace {
 	// the value at a path, null if missing: indexing json would insert it
@@ -186,6 +189,38 @@ void limen::property::erase( ext::json::Value& json, const limen::stl::string& p
 namespace {
 	limen::stl::vector<limen::property::Binding>& bindings() { static limen::stl::vector<limen::property::Binding> list; return list; }
 	std::atomic<size_t> bindingsRevision{ 1 };
+
+	// the bound tables' properties by name (a former name too), each name's in the order their tables were bound, a table's property of that name before
+	// one it was a former name of: what find() reads instead of every table's every name, which was ~2 ms a frame of the Dreamcast's dctest (a script's
+	// few reads a frame). Made again when a table is bound or let go; the ones before it kept (few: tables are bound at start and as add-ons load)
+	struct Index {
+		size_t revision = 0;
+		limen::stl::unordered_map<limen::stl::string, limen::stl::vector<std::pair<size_t, const limen::property::Property*>>> byName;
+	};
+	std::atomic<const Index*> published{ nullptr };
+	std::mutex indexMutex;
+	const Index& indexed() {
+		const size_t revision = ::bindingsRevision.load();
+		const Index* current = ::published.load( std::memory_order_acquire );
+		if ( current && current->revision == revision ) return *current;
+		std::lock_guard<std::mutex> lock( ::indexMutex );
+		current = ::published.load( std::memory_order_acquire );
+		if ( current && current->revision == revision ) return *current;
+		static limen::stl::vector<std::unique_ptr<Index>> kept;
+		auto made = std::make_unique<Index>();
+		made->revision = revision;
+		const auto& list = ::bindings();
+		for ( size_t b = 0; b < list.size(); ++b ) {
+			if ( !list[b].table ) continue;
+			limen::stl::unordered_map<limen::stl::string, const limen::property::Property*> own; // (its first of a name, then of a former name not one of its names)
+			for ( const auto& property : list[b].table->properties ) own.emplace( property.name, &property );
+			for ( const auto& property : list[b].table->properties ) for ( const auto& older : property.formerly ) own.emplace( older, &property );
+			for ( const auto& [ name, property ] : own ) made->byName[name].emplace_back( b, property );
+		}
+		::published.store( made.get(), std::memory_order_release );
+		kept.emplace_back( std::move( made ) );
+		return *kept.back();
+	}
 }
 const limen::stl::vector<limen::property::Binding>& limen::property::bindings() { return ::bindings(); }
 size_t limen::property::bindingsRevision() { return ::bindingsRevision.load(); }
@@ -193,8 +228,10 @@ bool limen::property::read( const limen::property::Property& property, void* obj
 ext::json::Value limen::property::write( const limen::property::Property& property, const void* object ) { return ::written( property, object ); }
 void limen::property::bind( const limen::property::Binding& binding ) {
 	++::bindingsRevision;
-	for ( auto& b : ::bindings() ) if ( b.table == binding.table ) { b = binding; return; }
-	::bindings().emplace_back( binding );
+	bool found = false;
+	for ( auto& b : ::bindings() ) if ( b.table == binding.table ) { b = binding; found = true; break; }
+	if ( !found ) ::bindings().emplace_back( binding );
+	++::bindingsRevision; // (again after: an index made meanwhile is of the list as it was)
 }
 bool limen::property::unbind( const limen::property::Table* table ) {
 	if ( !table ) return false;
@@ -203,6 +240,7 @@ bool limen::property::unbind( const limen::property::Table* table ) {
 	if ( it == list.end() ) return false;
 	list.erase( it );
 	++::bindingsRevision;
+	++::bindingsRevision; // (as bind's)
 	return true;
 }
 limen::stl::vector<limen::property::Bound> limen::property::of( limen::Entity& entity ) {
@@ -212,10 +250,11 @@ limen::stl::vector<limen::property::Bound> limen::property::of( limen::Entity& e
 	return out;
 }
 limen::property::Bound limen::property::find( limen::Entity& entity, const limen::stl::string& name ) {
-	for ( const auto& b : ::bindings() ) {
-		const auto* property = b.table->find( name );
-		if ( !property ) continue;
-		if ( void* object = b.of( entity ) ) return { &b, object, property };
+	const auto& index = ::indexed();
+	const auto& list = ::bindings();
+	if ( auto found = index.byName.find( name ); found != index.byName.end() ) for ( const auto& [ b, property ] : found->second ) {
+		if ( b >= list.size() ) continue;
+		if ( void* object = list[b].of( entity ) ) return { &list[b], object, property };
 	}
 	if ( auto* declarations = limen::property::declarationsOf( entity ) ) for ( auto& values : declarations->tables ) {
 		if ( !values.declared ) continue;
