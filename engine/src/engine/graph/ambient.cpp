@@ -1,4 +1,6 @@
 // ambient light where an object stands, as common/ambient.slangh reads it
+#include <algorithm>
+#include <cmath>
 #include <limen/engine/graph/graph.h>
 #include <limen/engine/asset/asset.h>
 #include <limen/utils/math/quant.h>
@@ -44,12 +46,14 @@ namespace limen {
 				probe.position = position;
 				for ( size_t i = 0; i < 6; ++i ) probe.cube[i] = cube[i];
 				probes.grid[key( probes, position )].push_back( index );
+				++probes.revision;
 			}
 			bool empty( const pod::AmbientProbes& probes ) { return probes.probes.empty(); }
 			void clear( pod::AmbientProbes& probes ) {
 				probes.probes.clear();
 				probes.owners.clear();
 				probes.grid.clear();
+				++probes.revision;
 			}
 			uint32_t ownerOf( const pod::AmbientProbes& probes, size_t index ) {
 				return index < probes.owners.size() ? probes.owners[index] : 0;
@@ -77,6 +81,7 @@ namespace limen {
 				probes.owners = std::move( remainingOwners );
 				probes.grid.clear();
 				for ( uint32_t i = 0; i < (uint32_t) probes.probes.size(); ++i ) probes.grid[key( probes, probes.probes[i].position )].push_back( i );
+				++probes.revision;
 				return gone;
 			}
 			bool sample( const pod::AmbientProbes& probes, const pod::Vector3f& position, pod::Vector3f* cube, float radius ) {
@@ -106,17 +111,33 @@ namespace limen {
 	}
 }
 
-bool limen::graph::followAmbient( const pod::AmbientProbes& probes, const pod::Vector3f& position, pod::Vector3f& at, bool& valid, pod::Instance::Object& object, float step ) {
+bool limen::graph::followAmbient( const pod::AmbientProbes& probes, const pod::Vector3f& position, pod::Vector3f& at, bool& valid, pod::Vector3f cube[6], float step ) {
 	if ( limen::graph::ambient::empty( probes ) ) return false;
 	if ( valid ) {
 		const pod::Vector3f delta = position - at;
 		if ( limen::vector::dot( delta, delta ) < step * step ) return false;
 	}
-	pod::Vector3f cube[6];
 	if ( !limen::graph::ambient::sample( probes, position, cube ) ) return false;
-	limen::graph::setAmbient( object, cube );
 	at = position;
 	valid = true;
+	return true;
+}
+bool limen::graph::easeAmbient( pod::Vector3f now[6], const pod::Vector3f to[6], float rate, float dt ) {
+	const float k = rate > 0.0f ? 1.0f - std::exp( -rate * std::max( 0.0f, dt ) ) : 1.0f;
+	float far = 0.0f;
+	for ( size_t c = 0; c < 6; ++c ) {
+		now[c] = now[c] + ( to[c] - now[c] ) * k;
+		const pod::Vector3f left = to[c] - now[c];
+		far = std::max( { far, std::fabs( left.x ), std::fabs( left.y ), std::fabs( left.z ) } );
+	}
+	if ( far >= 1.0e-3f ) return true;
+	std::copy( to, to + 6, now );
+	return false;
+}
+bool limen::graph::followAmbient( const pod::AmbientProbes& probes, const pod::Vector3f& position, pod::Vector3f& at, bool& valid, pod::Instance::Object& object, float step ) {
+	pod::Vector3f cube[6];
+	if ( !limen::graph::followAmbient( probes, position, at, valid, cube, step ) ) return false;
+	limen::graph::setAmbient( object, cube );
 	return true;
 }
 

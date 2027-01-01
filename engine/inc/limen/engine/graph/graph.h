@@ -569,6 +569,10 @@ namespace limen {
 		limen::stl::string LIMEN_API exportFrom( const limen::stl::string& source, const limen::stl::vector<std::shared_ptr<const limen::description::Description>>& layers, limen::graph::Exporter exporter );
 		// gives a mover the ambient light of its place once it is `step` metres from where it last sampled
 		bool LIMEN_API followAmbient( const pod::AmbientProbes& probes, const pod::Vector3f& position, pod::Vector3f& at, bool& valid, pod::Instance::Object& object, float step = 0.5f );
+		// a cube eased a step toward another, `rate` of the way a second over `dt` (Source's r_lightinterp); true while it is not there yet
+		bool LIMEN_API easeAmbient( pod::Vector3f now[6], const pod::Vector3f to[6], float rate, float dt );
+		// ... the cube of its place (`cube`), not given: true once there is a new one (eased into by its caller)
+		bool LIMEN_API followAmbient( const pod::AmbientProbes& probes, const pod::Vector3f& position, pod::Vector3f& at, bool& valid, pod::Vector3f cube[6], float step = 0.5f );
 		// probes from baked lightmaps, Dark's way: each surface's light half a metre off it, added to its probe cell on the cube sides facing it
 		// a side nothing faced gets the cell's mean
 		struct LIMEN_API AmbientBake {

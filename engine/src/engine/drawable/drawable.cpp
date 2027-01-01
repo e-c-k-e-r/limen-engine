@@ -4,6 +4,12 @@
 #include <limen/utils/debug/profile.h>
 #include <limen/utils/thread/thread.h>
 #include <limen/utils/math/transform.h>
+#include <limen/utils/time/time.h>
+#include <limen/utils/init/init.h>
+#include <limen/engine/settings/settings.h>
+#include <limen/engine/property/property.h>
+#include <algorithm>
+#include <cmath>
 
 #include <atomic>
 #include <cstring>
@@ -86,7 +92,7 @@ void limen::drawable::follow( limen::renderer::ObjectId object, bool follows ) {
 	if ( !object ) return;
 	auto& list = limen::drawable::current();
 	std::lock_guard<std::mutex> lock( *list.mutex );
-	for ( auto& item : list.items ) if ( item.object == object ) { item.follows = follows; item.ambientValid = false; }
+	for ( auto& item : list.items ) if ( item.object == object ) { item.follows = follows; item.ambientValid = false; item.ambientRevision = ~0u; }
 }
 void limen::drawable::color( limen::Object& entity, const pod::Vector4f& color ) {
 	if ( !entity.hasComponent<pod::Drawable>() ) return;
@@ -111,6 +117,20 @@ void limen::drawable::remove( limen::Object& entity ) {
 	drawable.drawn = false;
 }
 
+namespace {
+	// limen::settings block engine.scenes.ambient: how fast what moves takes its new place's ambient light (Source's r_lightinterp, 5)
+	struct AmbientSettings {
+		float interp = 5.0f;
+		static const limen::property::Table& properties() {
+			using Self = AmbientSettings;
+			static const auto table = limen::property::table<Self>( "ambient", {
+				LIMEN_PROPERTY( interp, "interp", "how fast a mover's ambient light eases to its new place's, of the way a second; 0 at once" ).min( 0 ),
+			} );
+			return table;
+		}
+	} ambientSettings;
+	static limen::init::Registration ambientBlock( []{ limen::settings::add( "engine.scenes.ambient", ::ambientSettings ); } );
+}
 void limen::drawable::tick( const pod::AmbientProbes* probes, const pod::ReflectionProbes* reflections ) {
 	LIMEN_PROFILE_ZONE("drawables tick");
 	auto& list = limen::drawable::current();
@@ -137,13 +157,29 @@ void limen::drawable::tick( const pod::AmbientProbes* probes, const pod::Reflect
 			item.probeValid = true;
 			if ( probe != item.probe ) { item.probe = probe; item.probeDirty = true; }
 		}
-		if ( !moved && !item.prevStale ) return;
+		// (probes that came or went since it took its light, as a map's that arrive after what stands still in it: it takes it again where it is. Only a
+		// move took it before: a turret standing still from the start had none until it fell)
+		const bool probed = item.follows && probes && item.ambientRevision != probes->revision;
+		if ( !moved && !item.prevStale && !item.ambientEasing && !probed ) return;
 		auto& object = item.value;
 		object.previous = object.model;
-		if ( moved ) {
-			object.model = limen::transform::model( *item.transform );
-			item.flat = flat; item.flatValid = true;
-			if ( item.follows && probes ) limen::graph::followAmbient( *probes, flat.position, item.ambientAt, item.ambientValid, object );
+		if ( moved || probed ) {
+			if ( moved ) {
+				object.model = limen::transform::model( *item.transform );
+				item.flat = flat; item.flatValid = true;
+			}
+			if ( probed ) { item.ambientRevision = probes->revision; item.ambientValid = false; }
+			// its place's ambient: at once the first time (or with easing off), else eased into
+			const bool first = !item.ambientValid;
+			if ( item.follows && probes && limen::graph::followAmbient( *probes, flat.position, item.ambientAt, item.ambientValid, item.ambientTo ) ) {
+				if ( first || ::ambientSettings.interp <= 0.0f ) { std::copy( item.ambientTo, item.ambientTo + 6, item.ambientNow ); limen::graph::setAmbient( object, item.ambientNow ); item.ambientEasing = false; }
+				else item.ambientEasing = true;
+			}
+		}
+		// (a step toward it a frame: Source's lighting state moves r_lightinterp of the way a second)
+		if ( item.ambientEasing ) {
+			item.ambientEasing = limen::graph::easeAmbient( item.ambientNow, item.ambientTo, ::ambientSettings.interp, limen::time::delta );
+			limen::graph::setAmbient( object, item.ambientNow );
 		}
 		item.prevStale = moved;
 		item.dirty = true;

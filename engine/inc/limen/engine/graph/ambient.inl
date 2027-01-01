@@ -12,6 +12,7 @@ namespace pod {
 		limen::stl::vector<uint32_t> owners;
 		float cell = 4.0f;
 		limen::stl::unordered_map<uint64_t, limen::stl::vector<uint32_t>> grid;
+		uint32_t revision = 0; // one more each time probes are added or taken away (what takes its light from them takes it again)
 	};
 }
 

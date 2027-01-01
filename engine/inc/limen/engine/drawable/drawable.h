@@ -58,6 +58,10 @@ namespace limen {
 				bool follows = false; // given its place's ambient light as it moves
 				pod::Vector3f ambientAt = {};
 				bool ambientValid = false;
+				uint32_t ambientRevision = ~0u; // (the probes' revision it took its light of: probes that came later, as a map's after what stands still in it, are taken)
+				// the ambient it is drawn with, eased toward the one where it is (Source's r_lightinterp), and whether it is still on its way
+				pod::Vector3f ambientNow[6] = {}, ambientTo[6] = {};
+				bool ambientEasing = false;
 				// the reflection probe it takes, where it was when it took it, and of which of the probes' revisions
 				int32_t probe = -1;
 				pod::Vector3f probeAt = {};

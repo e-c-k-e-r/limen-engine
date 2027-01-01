@@ -1,5 +1,6 @@
 // an entity's object put where the entity is (`test Drawable`)
 #include <limen/engine/drawable/drawable.h>
+#include <limen/engine/graph/graph.h>
 #include <limen/utils/math/transform.h>
 #include <limen/utils/tests/tests.h>
 
@@ -19,16 +20,16 @@ namespace {
 			limen::renderer::setDraws( scene, id, draws );
 		}
 		~Bench() { limen::drawable::forget( scene ); limen::renderer::destroyScene( scene ); limen::renderer::destroyMesh( id ); }
-		limen::Object& entity( float red ) {
+		limen::Object& entity( float red, bool follows = false ) {
 			auto& entity = entities.emplace_back();
 			pod::Instance::Object value;
 			value.color = { red, 0, 0, 1 };
-			limen::drawable::add( entity, scene, id, value, false );
+			limen::drawable::add( entity, scene, id, value, follows );
 			return entity;
 		}
-		// its object as the renderer has it after a tick and an update
-		pod::Instance::Object objectOf( float red ) {
-			limen::drawable::tick( NULL );
+		// its object as the renderer has it after a tick (with the scene's ambient probes) and an update
+		pod::Instance::Object objectOf( float red, const pod::AmbientProbes* probes = NULL ) {
+			limen::drawable::tick( probes );
 			limen::renderer::updateScene( scene );
 			for ( auto& object : limen::renderer::sceneArrays( scene ).objects ) if ( object.color.x == red ) return object;
 			return {};
@@ -66,3 +67,22 @@ TEST(Drawable_AnEntityRemovedOrOfAForgottenSceneIsReadNoLonger, {
 	limen::drawable::tick( NULL );
 	EXPECT_EQ( count( remaining ), size_t(0) );
 })
+
+
+#if !LIMEN_ENV_DREAMCAST
+// what stands still takes the ambient light of probes that came after it (a map's, after what stands in it): a turret standing from the start had none
+// until it fell
+TEST(Drawable_WhatStandsStillTakesTheLightOfProbesThatCameAfterIt, {
+	Bench bench;
+	auto& entity = bench.entity( 303.0f, true );
+	entity.getComponent<pod::Transform<>>().position = { 1, 0, 0 };
+	pod::AmbientProbes probes;
+	EXPECT_FLOAT_EQ( bench.objectOf( 303.0f, &probes ).ambient[0].w, 0.0f ); // (none yet)
+	EXPECT_FLOAT_EQ( bench.objectOf( 303.0f, &probes ).ambient[0].w, 0.0f );
+	const pod::Vector3f cube[6] = { { 2, 2, 2 }, { 2, 2, 2 }, { 2, 2, 2 }, { 2, 2, 2 }, { 2, 2, 2 }, { 2, 2, 2 } };
+	limen::graph::ambient::add( probes, { 0, 0, 0 }, cube );
+	const auto lit = bench.objectOf( 303.0f, &probes );
+	EXPECT_FLOAT_EQ( lit.ambient[0].w, 1.0f );
+	EXPECT_NEAR( lit.ambient[0].x, 2.0f, 1.0e-4f );
+})
+#endif

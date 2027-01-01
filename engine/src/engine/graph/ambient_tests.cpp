@@ -98,6 +98,21 @@ TEST(Ambient_AnObjectThatMovesTakesTheLightOfWhereItGoes, {
 	EXPECT_FLOAT_EQ( other.ambient[0].w, 0.0f );
 })
 
+// a mover's light eased into its new place's (Source's r_lightinterp 5): a step of the way a frame, there in the end; none at once
+TEST(Ambient_AMoversLightIsEasedIntoItsNewPlaces, {
+	pod::Vector3f now[6], to[6];
+	for ( size_t c = 0; c < 6; ++c ) { now[c] = { 1, 1, 1 }; to[c] = { 5, 5, 5 }; }
+	EXPECT_TRUE( limen::graph::easeAmbient( now, to, 5.0f, 1.0f / 60.0f ) );
+	EXPECT_TRUE( now[0].x > 1.2f && now[0].x < 1.5f );
+	bool easing = true;
+	for ( int i = 0; i < 240 && easing; ++i ) easing = limen::graph::easeAmbient( now, to, 5.0f, 1.0f / 60.0f );
+	EXPECT_FALSE( easing );
+	EXPECT_NEAR( now[3].y, 5.0f, 1.0e-6f );
+	for ( size_t c = 0; c < 6; ++c ) now[c] = { 1, 1, 1 };
+	EXPECT_FALSE( limen::graph::easeAmbient( now, to, 0.0f, 1.0f / 60.0f ) ); // (none: at once)
+	EXPECT_NEAR( now[0].z, 5.0f, 1.0e-6f );
+})
+
 TEST(Ambient_TheProbesOfAnOwnerAreTakenAwayAndTheOthersAreStillFoundWhereTheyAre, {
 	pod::AmbientProbes probes;
 	pod::Vector3f cube[6];
