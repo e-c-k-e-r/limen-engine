@@ -99,6 +99,17 @@ void ext::vulkan::destroyScene( limen::renderer::SceneId id ) {
 	::generations[slot] = ( ::generations[slot] + 1 ) & ( ~0u >> SLOT_BITS ) ? ( ::generations[slot] + 1 ) & ( ~0u >> SLOT_BITS ) : 1;
 	::unused.emplace_back( slot );
 }
+namespace {
+	// the arrays of what is drawn, which grow as things come: their draws, the moving ones the GI voxelizes, what glows (what reads them goes by the
+	// counts it is given or their first entry's, not their lengths)
+	bool grows( limen::renderer::SceneArray array ) {
+		using A = limen::renderer::SceneArray;
+		switch ( array ) {
+			case A::DRAW_COMMANDS: case A::INSTANCES: case A::ADDRESSES: case A::LOD_METADATA: case A::JOINTS: case A::JOINTS_PREVIOUS: case A::OBJECTS: case A::VERTEX_LIGHTS: case A::GI_DYN_DRAWS: case A::PT_EMITTERS: return true;
+			default: return false;
+		}
+	}
+}
 bool ext::vulkan::uploadArray( limen::renderer::SceneId id, limen::renderer::SceneArray array, const void* data, size_t bytes, const limen::stl::vector<limen::renderer::ByteRange>& changed ) {
 	std::lock_guard<std::mutex> lock( ::scenesMutex );
 	auto* scene = ::sceneOf( id );
@@ -126,6 +137,14 @@ bool ext::vulkan::uploadArray( limen::renderer::SceneId id, limen::renderer::Sce
 		if ( whole ) std::memcpy( traced.data(), data, bytes );
 		else for ( auto& range : changed ) if ( range.offset < bytes ) std::memcpy( traced.data() + range.offset, (const uint8_t*) data + range.offset, std::min<size_t>( range.length, bytes - range.offset ) );
 		++scene->tracedVersion;
+	}
+	// an array of what is drawn that grows is made half as large again, the room zeros: a draw or an instance more each time something was made
+	// made the buffer again to its size, and every mode rebuilt (30 ms hitches as a_01's cubes and pellets came)
+	if ( ::grows( array ) && buffer.buffer && bytes > buffer.allocationInfo.size ) {
+		static thread_local limen::stl::vector<uint8_t> room;
+		room.assign( bytes + bytes / 2, 0 );
+		if ( data ) std::memcpy( room.data(), data, bytes );
+		return buffer.update( room.data(), room.size() );
 	}
 	if ( changed.empty() ) return buffer.update( data, bytes );
 	static thread_local limen::stl::vector<std::pair<size_t, size_t>> ranges;
