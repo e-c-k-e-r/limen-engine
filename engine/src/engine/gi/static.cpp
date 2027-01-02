@@ -297,11 +297,13 @@ namespace {
 		return uint32_t( hash ) ^ uint32_t( hash >> 32 );
 	}
 	constexpr uint32_t MASK_MAGIC = 0x4B53414D;
-	limen::stl::string maskPath( const limen::stl::string& name ) { return FMT_FORMAT( "user://cache/gi/masks.{:016x}.lz4", limen::algo::fnv1a<uint64_t>( name ) ); }
-	bool readMasks( const limen::stl::string& name, MaskFile& out ) {
+	// a file for each grid a map's world has been: its doors shut and open are two, and one file for both was the other's as the map began
+	// (masks made again each time it was loaded, a few ms a frame for half a minute)
+	limen::stl::string maskPath( const limen::stl::string& name, uint32_t grid ) { return FMT_FORMAT( "user://cache/gi/masks.{:016x}.{:08x}.lz4", limen::algo::fnv1a<uint64_t>( name ), grid ); }
+	bool readMasks( const limen::stl::string& name, uint32_t grid, MaskFile& out ) {
 	#if LIMEN_USE_LZ4
 		if ( name.empty() ) return false;
-		const auto path = maskPath( name );
+		const auto path = maskPath( name, grid );
 		if ( !limen::io::exists( path ) ) return false;
 		limen::stl::vector<uint8_t> bytes;
 		if ( !ext::lz4::decompressFromFile( bytes, path ) || bytes.size() < sizeof(MaskHeader) ) return false;
@@ -326,7 +328,7 @@ namespace {
 		std::memcpy( bytes.data() + sizeof(header), keys.data(), keys.size() * sizeof(uint64_t) );
 		std::memcpy( bytes.data() + sizeof(header) + keys.size() * sizeof(uint64_t), masks.data() + limen::gi::GI_LIGHT_MASK_HEADER, keys.size() * block * sizeof(uint32_t) );
 		limen::io::mkdir( "user://cache/gi" );
-		ext::lz4::compressToFile( maskPath( name ), bytes.data(), bytes.size() );
+		ext::lz4::compressToFile( maskPath( name, header.grid ), bytes.data(), bytes.size() );
 	#endif
 	}
 }
@@ -459,7 +461,8 @@ bool limen::gi::upload( limen::gi::SceneGrid& grid, limen::renderer::SceneId sce
 		if ( words && reach() <= 0.0f && !grid.world->name.empty() ) {
 			grid.brickKeys.resize( bricks.size() );
 			for ( size_t b = 0; b < bricks.size(); ++b ) grid.brickKeys[b] = brickKeyOf( bricks[b] );
-			if ( readMasks( grid.world->name, cached ) && cached.grid == gridKeyOf( grid.brickKeys ) ) words = std::max( words, cached.words );
+			const uint32_t gridKey = gridKeyOf( grid.brickKeys );
+			if ( readMasks( grid.world->name, gridKey, cached ) && cached.grid == gridKey ) words = std::max( words, cached.words );
 			else cached = {};
 			grid.maskState = 1; // saved once built
 		}
@@ -467,20 +470,29 @@ bool limen::gi::upload( limen::gi::SceneGrid& grid, limen::renderer::SceneId sce
 		if ( words == 1 && lightMaskBytes( bricks.size(), words ) > limit ) words = 0;
 		grid.lightWords = words;
 		limen::stl::vector<uint32_t> masks( words ? lightMaskBytes( bricks.size(), words ) / sizeof(uint32_t) : 4, 0u );
-		if ( words && cached.words == words ) {
+		// (a file of fewer words than the grid has, its words made for the map before's lights, is widened: the lights past it, none where its
+		// epoch is the scene's, seen)
+		if ( words && cached.words && cached.words <= words ) {
 			limen::stl::unordered_map<uint64_t, uint32_t> where;
 			for ( size_t i = 0; i < cached.keys.size(); ++i ) where.emplace( cached.keys[i], uint32_t( i ) );
-			const size_t block = size_t( BRICK_VOXELS ) * ( words + 1 );
+			const size_t block = size_t( BRICK_VOXELS ) * ( words + 1 ), kept = size_t( BRICK_VOXELS ) * ( cached.words + 1 );
 			size_t found = 0;
 			for ( size_t b = 0; b < bricks.size(); ++b ) {
 				auto it = where.find( grid.brickKeys[b] );
 				if ( it == where.end() ) continue;
-				std::memcpy( &masks[GI_LIGHT_MASK_HEADER + b * block], &cached.blocks[size_t( it->second ) * block], block * sizeof(uint32_t) ); ++found;
+				const uint32_t* from = &cached.blocks[size_t( it->second ) * kept];
+				uint32_t* to = &masks[GI_LIGHT_MASK_HEADER + b * block];
+				if ( cached.words == words ) std::memcpy( to, from, block * sizeof(uint32_t) );
+				else for ( uint32_t v = 0; v < BRICK_VOXELS; ++v ) {
+					std::copy( from + v * ( cached.words + 1 ), from + ( v + 1 ) * ( cached.words + 1 ), to + v * ( words + 1 ) );
+					std::fill( to + v * ( words + 1 ) + cached.words + 1, to + ( v + 1 ) * ( words + 1 ), 0xFFFFFFFFu );
+				}
+				++found;
 			}
 			if ( found == bricks.size() ) grid.maskEpoch = cached.epoch; // all of them: saved again only if built for other lights
 			// masks hold the epoch they were built for, wait for the scene's lights
 			if ( found ) { cachedEpoch.store( cached.epoch, std::memory_order_relaxed ); cachedUntil.store( limen::time::frame + CACHE_WAIT_FRAMES, std::memory_order_relaxed ); }
-			LIMEN_MSG_INFO( "GI static: {} of {} bricks have their masks of the lights from the cache (made for the lights' epoch {:08X})", found, bricks.size(), cached.epoch );
+			LIMEN_MSG_INFO( "GI static: {} of {} bricks have their masks of the lights from the cache (made for the lights' epoch {:08X}, {} words of {})", found, bricks.size(), cached.epoch, cached.words, words );
 		}
 		masks[0] = words;
 		rebuild = limen::renderer::uploadArray( scene, limen::renderer::SceneArray::GI_LIGHT_MASK, (const void*) masks.data(), masks.size() * sizeof(uint32_t) ) || rebuild;
