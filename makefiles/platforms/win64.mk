@@ -9,7 +9,7 @@ ifneq (,$(findstring LIMEN_DEV_ENV,$(FLAGS)))
 	endif
 endif
 
-REQ_DEPS 			+= $(if $(RENDERER),$(RENDERER),vulkan opengl pvr) json:nlohmann zlib lz4 luajit simd ctti gltf imgui fmt ttf openal ogg wav adp pcm
+REQ_DEPS 			+= $(if $(RENDERER),$(RENDERER),vulkan opengl pvr) json:nlohmann zlib lz4 luajit simd ctti gltf imgui fmt ttf openal ogg wav mp3 adp pcm
 FLAGS 				+= -DLIMEN_ENV_WINDOWS -DLIMEN_ENV_WIN64 -DWIN32_LEAN_AND_MEAN
 DEPS 				+= -lgdi32 -ldwmapi -lws2_32 # ws2_32: the io::socket winsock backend
 LINKS 				+= #-Wl,-subsystem,windows

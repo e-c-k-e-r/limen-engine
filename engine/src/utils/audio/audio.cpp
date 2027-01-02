@@ -18,6 +18,7 @@
 
 #include <limen/ext/audio/vorbis.h>
 #include <limen/ext/audio/wav.h>
+#include <limen/ext/audio/mp3.h>
 #include <limen/ext/audio/pcm.h>
 #include <limen/ext/audio/adp.h>
 
@@ -158,6 +159,7 @@ bool limen::audio::load( limen::audio::Clip& clip, const limen::stl::string& fil
 
 	LIMEN_AUDIO_DISPATCH( clip.extension, ogg, load, clip );
 	LIMEN_AUDIO_DISPATCH( clip.extension, wav, load, clip );
+	LIMEN_AUDIO_DISPATCH( clip.extension, mp3, load, clip );
 	LIMEN_AUDIO_DISPATCH( clip.extension, adp, load, clip );
 	LIMEN_AUDIO_DISPATCH( clip.extension, pcm, load, clip );
 
@@ -197,6 +199,7 @@ void limen::audio::bind( limen::audio::Source& source, limen::audio::Clip* clip 
 
 		LIMEN_AUDIO_DISPATCH( clip->extension, ogg, open, source );
 		LIMEN_AUDIO_DISPATCH( clip->extension, wav, open, source );
+		LIMEN_AUDIO_DISPATCH( clip->extension, mp3, open, source );
 		LIMEN_AUDIO_DISPATCH( clip->extension, adp, open, source );
 		LIMEN_AUDIO_DISPATCH( clip->extension, pcm, open, source );
 	}
@@ -240,6 +243,7 @@ void limen::audio::update( limen::audio::Source& source ) {
 	auto update = [&]{
 		LIMEN_AUDIO_DISPATCH( source.clip->extension, ogg, update, source );
 		LIMEN_AUDIO_DISPATCH( source.clip->extension, wav, update, source );
+		LIMEN_AUDIO_DISPATCH( source.clip->extension, mp3, update, source );
 		LIMEN_AUDIO_DISPATCH( source.clip->extension, adp, update, source );
 		LIMEN_AUDIO_DISPATCH( source.clip->extension, pcm, update, source );
 	};
@@ -265,6 +269,7 @@ void limen::audio::destroy( limen::audio::Source& source ) {
 		if ( !limen::audio::muted && source.clip && source.clip->streamed ) {
 			LIMEN_AUDIO_DISPATCH( source.clip->extension, ogg, close, source );
 			LIMEN_AUDIO_DISPATCH( source.clip->extension, wav, close, source );
+			LIMEN_AUDIO_DISPATCH( source.clip->extension, mp3, close, source );
 			LIMEN_AUDIO_DISPATCH( source.clip->extension, adp, close, source );
 			LIMEN_AUDIO_DISPATCH( source.clip->extension, pcm, close, source );
 		}
@@ -286,6 +291,7 @@ bool limen::audio::decode( const limen::stl::string& filename, pod::PCM& pcm ) {
 	LIMEN_AUDIO_DISPATCH_SET( extension, adp, success, decode, filename, pcm );
 	LIMEN_AUDIO_DISPATCH_SET( extension, ogg, success, decode, filename, pcm );
 	LIMEN_AUDIO_DISPATCH_SET( extension, wav, success, decode, filename, pcm );
+	LIMEN_AUDIO_DISPATCH_SET( extension, mp3, success, decode, filename, pcm );
 	return success;
 }
 

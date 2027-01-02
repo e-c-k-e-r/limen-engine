@@ -97,6 +97,10 @@ ifneq (,$(findstring wav,$(REQ_DEPS)))
 	endif
 endif
 
+ifneq (,$(findstring mp3,$(REQ_DEPS)))
+	FLAGS += -DLIMEN_USE_MP3
+endif
+
 ifneq (,$(findstring pcm,$(REQ_DEPS)))
 	FLAGS += -DLIMEN_USE_PCM
 endif
