@@ -45,8 +45,13 @@ namespace limen {
 		constexpr uint32_t GI_LIGHT_BUDGET = 1024;
 		inline uint32_t lightMaskFrames( uint32_t bricks ) { return ( bricks * 512u + GI_LIGHT_BUDGET - 1 ) / GI_LIGHT_BUDGET; }
 		bool LIMEN_API lightMasksOn();
-		// words per mask, 32 lights a word, the buffer is remade bigger when the scene has more lights
-		constexpr uint32_t GI_LIGHT_MASK_HEADER = 1;
+		// words per mask, 32 lights a word, the buffer is remade bigger when the scene has more lights; before the masks, the words and a ring of
+		// the voxels whose masks a surface asked for (lightmasks.slangh), GI_LIGHT_ASK_FRAME of them made a frame
+		constexpr uint32_t GI_LIGHT_ASK_RING = 8192;
+		constexpr uint32_t GI_LIGHT_ASK_FRAME = 2048;
+		constexpr uint32_t GI_LIGHT_MASK_HEADER = 8 + GI_LIGHT_ASK_RING;
+		// a voxel's epoch word while it is asked for, never an epoch
+		constexpr uint32_t GI_LIGHT_MASK_ASKED = 0xFFFFFFFEu;
 		uint32_t LIMEN_API lightWordsMax();
 		uint32_t LIMEN_API lightWordsFor( size_t lights );
 		void LIMEN_API wantLightWords( size_t lights );

@@ -342,8 +342,9 @@ bool giLightVisible( Light light, float3 surfacePoint, float3 normal ) {
 	// sun is seen if a ray from the voxel (or 4 points a voxel across) leaves the static world
 	if ( isDirectional( light ) ) {
 		const float3 toSun = -normalize( light.direction );
-		const float3 sideSun = normalize( orthogonal( normal ) ) * voxelSize;
-		const float3 upSun = cross( normalize( normal ), normalize( sideSun ) ) * voxelSize;
+		const float3 axisSun = dot( normal, normal ) > 0.0 ? normal : toSun; // (a voxel of the open's: none, across the sun's way)
+		const float3 sideSun = normalize( orthogonal( axisSun ) ) * voxelSize;
+		const float3 upSun = cross( normalize( axisSun ), normalize( sideSun ) ) * voxelSize;
 		for ( uint k = 0u; k < 5u; ++k ) {
 			const float3 o = centre + ( k == 1u ? sideSun : ( k == 2u ? -sideSun : ( k == 3u ? upSun : ( k == 4u ? -upSun : float3( 0 ) ) ) ) );
 			if ( giLightRay( o, toSun, 1000.0, GI_SUN_STOP ) < 0.0 ) return true;
@@ -367,8 +368,9 @@ bool giLightVisible( Light light, float3 surfacePoint, float3 normal ) {
 	if ( reach < 1.0e-3 ) return true;
 	if ( light.radius > 0.0 && reach > light.radius * 1.02 + 1.0 ) return false;
 	if ( light.cosOuter > -1.0 && reach > 1.0 && dot( -toLight / reach, light.direction ) < light.cosOuter - 0.05 ) return false;
-	const float3 side = normalize( orthogonal( normal ) ) * voxelSize;
-	const float3 up = cross( normalize( normal ), normalize( side ) ) * voxelSize;
+	const float3 axis = dot( normal, normal ) > 0.0 ? normal : toLight / reach; // (a voxel of the open's: none, across the way to the light)
+	const float3 side = normalize( orthogonal( axis ) ) * voxelSize;
+	const float3 up = cross( normalize( axis ), normalize( side ) ) * voxelSize;
 	for ( uint k = 0u; k < 5u; ++k ) {
 		const float3 o = centre + ( k == 1u ? side : ( k == 2u ? -side : ( k == 3u ? up : ( k == 4u ? -up : float3( 0 ) ) ) ) );
 		const float3 to = target - o;
@@ -380,33 +382,52 @@ bool giLightVisible( Light light, float3 surfacePoint, float3 normal ) {
 	}
 	return false;
 }
-// voxel for this thread and whether it has a mask (within a voxel of a surface)
-// (the voxels have their turns GI_LIGHT_BUDGET a frame, across the bricks and then along them, whatever the size of the grid: a voxel of every
-// brick a frame was ~30 ms a frame for seconds as a large map began)
-bool giLightMaskVoxel( uint slot, out uint voxelIndex, out float3 origin, out float3 normal ) {
-	voxelIndex = 0u; origin = float3( 0 ); normal = float3( 0, 1, 0 );
-	const uint bricks = giPages[10];
-	if ( slot >= GI_LIGHT_BUDGET || bricks == 0u ) return false;
-	const uint turn = ubo.settings.proxies.lightTick * GI_LIGHT_BUDGET + slot;
-	const uint brick = turn % bricks, local = ( turn / bricks ) % 512u;
-	voxelIndex = brick * 512u + local;
+// where a voxel's mask is seen from: one within the reach of a surface, the surface's nearest point; another (asked for: the open that what moves
+// is in) its centre, with no normal
+bool giLightMaskOrigin( uint voxelIndex, bool asked, out float3 origin, out float3 normal ) {
 	const float voxelSize = giStaticVoxelSize();
-	const uint3 packed = giVoxelWords( voxelIndex );
-	const int word = int( packed.x << 16 ) >> 16;
-	if ( word == 32767 || abs( float( word ) / 32766.0 * giStaticBand() ) > voxelSize * GI_LIGHT_REACH ) return false;
-	normal = giStaticDecodeNormal( packed.y & 0xFFFFu );
+	const uint brick = voxelIndex / 512u, local = voxelIndex % 512u;
 	const int3 cell = giBrickCell( brick );
 	const int3 l = int3( int( local & 7u ), int( ( local >> 3 ) & 7u ), int( local >> 6 ) );
-	origin = ( float3( cell * 8 + l ) + 0.5 ) * voxelSize - normal * ( float( word ) / 32766.0 * giStaticBand() ); // the nearest point of the surface
+	origin = ( float3( cell * 8 + l ) + 0.5 ) * voxelSize;
+	normal = float3( 0 );
+	const uint3 packed = giVoxelWords( voxelIndex );
+	const int word = int( packed.x << 16 ) >> 16;
+	const float distance = float( word ) / 32766.0 * giStaticBand();
+	if ( word == 32767 || abs( distance ) > voxelSize * GI_LIGHT_REACH ) return asked;
+	normal = giStaticDecodeNormal( packed.y & 0xFFFFu );
+	origin -= normal * distance;
 	return true;
+}
+// voxel for a thread's slot and whether it has a mask: the first GI_LIGHT_BUDGET those of the surfaces in their turn, the rest the ring's of
+// those asked for from `from` to `to`
+// (the voxels have their turns GI_LIGHT_BUDGET a frame, across the bricks and then along them, whatever the size of the grid: a voxel of every
+// brick a frame was ~30 ms a frame for seconds as a large map began)
+bool giLightMaskVoxel( uint slot, uint from, uint to, out uint voxelIndex, out float3 origin, out float3 normal ) {
+	voxelIndex = 0u; origin = float3( 0 ); normal = float3( 0, 1, 0 );
+	const uint bricks = giPages[10];
+	if ( bricks == 0u ) return false;
+	if ( slot < GI_LIGHT_BUDGET ) {
+		const uint turn = ubo.settings.proxies.lightTick * GI_LIGHT_BUDGET + slot;
+		voxelIndex = ( turn % bricks ) * 512u + ( turn / bricks ) % 512u;
+		return giLightMaskOrigin( voxelIndex, false, origin, normal );
+	}
+	if ( slot - GI_LIGHT_BUDGET >= to - from ) return false;
+	voxelIndex = giLightMask[LIGHT_ASK_QUEUE + ( ( from + slot - GI_LIGHT_BUDGET ) & ( LIGHT_ASK_RING - 1u ) )];
+	return voxelIndex < bricks * 512u && giLightMaskOrigin( voxelIndex, true, origin, normal );
 }
 // pass 22: a thread is 4 lights of a voxel, a nibble of a mask word that only it writes
 void giLightMaskPass( uint index ) {
 	const uint words = giLightMask[0], epoch = ubo.settings.proxies.lightEpoch;
 	if ( words == 0u || epoch == 0u || !giStaticPresent() ) return;
+	// the ring's voxels asked for, LIGHT_ASK_FRAME of them at most (a burst, a map's first sight with no masks cached, is made over frames: all of
+	// the ring at once was 27 ms), kept for pass 23, which reads them while the done one moves on
+	const uint done = giLightMask[LIGHT_ASK_DONE], asked = giLightMask[LIGHT_ASK_COUNT];
+	const uint to = done + min( asked - done, LIGHT_ASK_FRAME );
+	if ( index == 0u ) { giLightMask[LIGHT_ASK_FROM] = done; giLightMask[LIGHT_ASK_TO] = to; }
 	const uint groups = words * 8u;
 	uint voxelIndex; float3 origin, normal;
-	if ( !giLightMaskVoxel( index / groups, voxelIndex, origin, normal ) ) return;
+	if ( !giLightMaskVoxel( index / groups, done, to, voxelIndex, origin, normal ) ) return;
 	const uint base = LIGHT_MASK_HEADER + voxelIndex * ( words + 1u );
 	if ( giLightMask[base] == epoch ) return;
 	const uint g = index % groups, w = g >> 3u, first = ( g & 7u ) * 4u;
@@ -422,12 +443,16 @@ void giLightMaskPass( uint index ) {
 	InterlockedAnd( giLightMask[base + 1u + w], ~( 0xFu << first ) );
 	InterlockedOr( giLightMask[base + 1u + w], bits );
 }
-// voxels that had their turn are good for this epoch's lights once all lights had it
+// voxels that had their turn, and those asked for, are good for this epoch's lights once all lights had it
 void giLightMaskDone( uint index ) {
 	const uint words = giLightMask[0], epoch = ubo.settings.proxies.lightEpoch;
 	if ( words == 0u || epoch == 0u || !giStaticPresent() ) return;
+	const uint from = giLightMask[LIGHT_ASK_FROM], to = giLightMask[LIGHT_ASK_TO];
+	if ( index == 0u ) giLightMask[LIGHT_ASK_DONE] = to;
 	uint voxelIndex; float3 origin, normal;
-	if ( giLightMaskVoxel( index, voxelIndex, origin, normal ) ) giLightMask[LIGHT_MASK_HEADER + voxelIndex * ( words + 1u )] = epoch;
+	if ( giLightMaskVoxel( index, from, to, voxelIndex, origin, normal ) ) giLightMask[LIGHT_MASK_HEADER + voxelIndex * ( words + 1u )] = epoch;
+	// (its slot of the ring emptied: one counted and then turned away is never written, and is passed over)
+	if ( index >= GI_LIGHT_BUDGET && index - GI_LIGHT_BUDGET < to - from ) giLightMask[LIGHT_ASK_QUEUE + ( ( from + index - GI_LIGHT_BUDGET ) & ( LIGHT_ASK_RING - 1u ) )] = LIGHT_NO_MASK;
 }
 
 void giBrickLevels( uint index, uint tick ) {

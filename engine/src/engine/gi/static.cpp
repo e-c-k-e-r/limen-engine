@@ -343,7 +343,10 @@ void limen::gi::maskTick( limen::gi::SceneGrid& grid, limen::renderer::SceneId s
 	if ( !limen::renderer::downloadArray( scene, limen::renderer::SceneArray::GI_LIGHT_MASK, masks.data(), masks.size() * sizeof(uint32_t) ) ) { grid.maskState = 0; return; }
 	const uint32_t words = grid.lightWords;
 	size_t ready = 0;
-	for ( size_t base = GI_LIGHT_MASK_HEADER; base < masks.size(); base += words + 1 ) ready += masks[base] == epoch;
+	for ( size_t base = GI_LIGHT_MASK_HEADER; base < masks.size(); base += words + 1 ) {
+		if ( masks[base] == GI_LIGHT_MASK_ASKED ) masks[base] = 0; // (asked for as it was read: asked again in the next session)
+		ready += masks[base] == epoch;
+	}
 	if ( ready < grid.pass.surface ) {
 		if ( ++grid.maskTries >= 3 ) grid.maskState = 0; // never completes: not cached
 		return;
@@ -546,7 +549,7 @@ uint32_t limen::gi::lightEpoch( const pod::Light* lights, size_t count ) {
 	}
 	hash ^= hash >> 33; hash *= 0xFF51AFD7ED558CCDull; hash ^= hash >> 33;
 	const uint32_t epoch = uint32_t( hash ) ^ uint32_t( hash >> 32 );
-	return epoch ? epoch : 1u;
+	return epoch && epoch != GI_LIGHT_MASK_ASKED ? epoch : 1u;
 }
 uint32_t limen::gi::LightEpochGuard::update( uint32_t raw ) {
 	if ( raw != epoch ) {

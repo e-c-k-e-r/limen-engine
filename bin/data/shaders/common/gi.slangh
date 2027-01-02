@@ -69,6 +69,9 @@ float giShadow( Light light, float def ) {
 	if ( !shadowMaskGathered ) shadowMaskGather( surface.position.world, surface.normal.world );
 	const float masked = giShadowLight != 0xFFFFFFFFu ? shadowMaskSeen( giShadowLight ) : -1.0;
 	if ( masked >= 0.0 ) return masked;
+	// (the voxels about it have their masks still to come: unshadowed until they do, not a ray through the grid for each of the lights a pixel
+	// has, a hundred area lights in a Portal chamber: 30-40 ms a frame for the seconds a map's masks took to come or be made)
+	if ( giLightMaskPending ) return 1.0;
 	// (where no voxel about it has a mask, what moves: one ray, to an area light's point nearest it in its opening's mouth)
 	// (an area light's: both ends off the surfaces about them, giLightVisible's)
 	const float clearance = giStaticVoxelSize() * 0.6;

@@ -475,6 +475,8 @@ void giScreenPass( uint2 at ) {
 	giDynBegin();
 	populateSurface();
 	const uint2 id = IMAGE_LOAD(samplerId).xy;
+	// the masks its shadows read asked for where they are to come, made before the shading (passes 22 and 23 follow this one)
+	if ( id.x != 0 && id.y != 0 && surface.object.flags.x != 1u && giStaticPresent() ) shadowMaskGather( surface.position.world, surface.normal.world );
 	if ( id.x != 0 && id.y != 0 && !surface.material.lightmapped && giStaticCovers( surface.position.world ) ) {
 		const float3 P = surface.position.world, N = surface.normal.world;
 		const float4 d = giDiffuseAt( P, N, P + N * ( giStaticVoxelSize() * 1.5 ) );

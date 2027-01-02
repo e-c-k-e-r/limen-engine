@@ -1,8 +1,16 @@
 #pragma once
 
-// which lights a static-grid voxel can see, one bit per light, after an epoch word
+// which lights a static-grid voxel can see, one bit per light, after an epoch word; before the voxels' masks, the words count and the voxels
+// asked for (limen::gi::GI_LIGHT_MASK_HEADER)
 static const uint LIGHT_NO_MASK = 0xFFFFFFFFu;
-static const uint LIGHT_MASK_HEADER = 1u;
+// the voxels whose masks a surface looked for and found to come: a ring, LIGHT_ASK_FRAME of it made a frame (giLightMaskPass), before the shading
+// where a pass before it asked (giScreenPass): asked, done, the range of the ring being made, the ring (an empty slot LIGHT_NO_MASK)
+static const uint LIGHT_ASK_RING = 8192u; // limen::gi::GI_LIGHT_ASK_RING
+static const uint LIGHT_ASK_FRAME = 2048u; // limen::gi::GI_LIGHT_ASK_FRAME
+static const uint LIGHT_ASK_COUNT = 1u, LIGHT_ASK_DONE = 2u, LIGHT_ASK_FROM = 3u, LIGHT_ASK_TO = 4u, LIGHT_ASK_QUEUE = 8u;
+static const uint LIGHT_MASK_HEADER = LIGHT_ASK_QUEUE + LIGHT_ASK_RING;
+// a voxel's epoch word while it is in the ring (never an epoch: limen::gi::lightEpoch)
+static const uint LIGHT_MASK_ASKED = 0xFFFFFFFEu;
 // the masks a surface reads, a light left out only when none of them sees it
 static uint lightMaskBases[8];
 static uint lightMaskCount = 0u;
@@ -16,19 +24,39 @@ bool lightMasked( uint light ) {
 	}
 	return true;
 }
-// mask of the voxel a point is in, LIGHT_NO_MASK if none
+// whether a voxel's mask is to come: the masks not made yet (a grid's first build, a light's change, a load's first seconds while cached ones
+// wait for their epoch, a voxel no surface had asked for), where a voxel is
+static bool giLightMaskPending = false;
+// a voxel's mask asked for: the voxel put in the ring, its epoch word LIGHT_MASK_ASKED until it is made; a full ring leaves it to be asked again
+void giLightMaskAsk( uint voxelIndex, uint base, uint epochWord ) {
+	if ( giLightMask[LIGHT_ASK_COUNT] - giLightMask[LIGHT_ASK_DONE] >= LIGHT_ASK_RING ) return;
+	uint was;
+	InterlockedCompareExchange( giLightMask[base], epochWord, LIGHT_MASK_ASKED, was );
+	if ( was != epochWord ) return;
+	uint at;
+	InterlockedAdd( giLightMask[LIGHT_ASK_COUNT], 1u, at );
+	if ( at - giLightMask[LIGHT_ASK_DONE] >= LIGHT_ASK_RING ) { giLightMask[base] = epochWord; return; }
+	giLightMask[LIGHT_ASK_QUEUE + ( at & ( LIGHT_ASK_RING - 1u ) )] = voxelIndex;
+}
+// mask of the voxel a point is in, LIGHT_NO_MASK if none (and giLightMaskPending where there is a voxel whose mask is still to come: asked for)
+// (a voxel of no surface has one as a surface asks: what moves, in a lift's shaft, reads the masks of the open it is in; it had none, and a
+// ray through the grid for each light a pixel has, the hundred area lights of a Portal chamber, was 90 ms a frame in a_01's lift)
 uint giLightMaskAt( float3 p ) {
-	const uint words = giLightMask[0];
-	if ( giPages[0] == 0u || words == 0u || ubo.settings.proxies.lightEpoch == 0u ) return LIGHT_NO_MASK;
+	const uint words = giLightMask[0], epoch = ubo.settings.proxies.lightEpoch;
+	if ( giPages[0] == 0u ) return LIGHT_NO_MASK;
+	if ( words == 0u || epoch == 0u ) { giLightMaskPending = true; return LIGHT_NO_MASK; }
 	const float brickSize = giStaticBrickSize(), voxelSize = giStaticVoxelSize();
 	const int3 cell = int3( floor( p / brickSize ) );
 	const uint brick = giStaticBrickAt( cell );
 	if ( brick == GI_STATIC_NO_BRICK ) return LIGHT_NO_MASK;
 	const int3 local = clamp( int3( floor( p / voxelSize ) ) - cell * 8, int3( 0 ), int3( 7 ) );
 	const uint voxelIndex = brick * 512u + uint( local.x ) + 8u * ( uint( local.y ) + 8u * uint( local.z ) );
-	if ( ( int( giVoxels[voxelIndex * 3u] << 16 ) >> 16 ) == 32767 ) return LIGHT_NO_MASK;
 	const uint base = LIGHT_MASK_HEADER + voxelIndex * ( words + 1u );
-	return giLightMask[base] == ubo.settings.proxies.lightEpoch ? base + 1u : LIGHT_NO_MASK;
+	const uint epochWord = giLightMask[base];
+	if ( epochWord == epoch ) return base + 1u;
+	giLightMaskPending = true;
+	if ( epochWord != LIGHT_MASK_ASKED ) giLightMaskAsk( voxelIndex, base, epochWord );
+	return LIGHT_NO_MASK;
 }
 // the mask of a voxel by its place in the bricks
 uint giLightMaskOfVoxel( uint voxelIndex ) {
@@ -71,13 +99,14 @@ void shadowMaskGatherAt( float3 P, float3 N, float off ) {
 		for ( uint k = 0u; k < words; ++k ) shadowMaskAny[k] |= giLightMask[base + k];
 	}
 }
-// a voxel off it, else (what moves, the static world's surfaces further off: a lift's inside) three
+// a voxel off it, else (no brick there: what moves further off the static world) three
 void shadowMaskGather( float3 P, float3 N ) {
 	shadowMaskCount = 0u;
 	shadowMaskGathered = true;
+	giLightMaskPending = false;
 	[unroll] for ( uint w = 0u; w < 8u; ++w ) shadowMaskAny[w] = 0u;
 	shadowMaskGatherAt( P, N, 1.0 );
-	if ( shadowMaskCount == 0u ) shadowMaskGatherAt( P, N, 3.0 );
+	if ( shadowMaskCount == 0u && !giLightMaskPending ) shadowMaskGatherAt( P, N, 3.0 );
 }
 // whether the masks about the surface (shadowMaskGather) all say light number `light` is not seen: false where they say nothing
 bool shadowMaskNone( uint light ) {
