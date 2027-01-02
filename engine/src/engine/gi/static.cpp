@@ -10,6 +10,7 @@
 #include <limen/utils/math/transform.h>
 #include <limen/utils/math/matrix.h>
 #include <limen/engine/ext.h>
+#include <limen/utils/thread/thread.h>
 #include <limen/ext/json/json.h>
 #include <limen/utils/math/physics.h>
 #include <limen/utils/math/physics/common.h>
@@ -354,9 +355,12 @@ void limen::gi::maskTick( limen::gi::SceneGrid& grid, limen::renderer::SceneId s
 		if ( ++grid.maskTries >= 3 ) grid.maskState = 0; // never completes: not cached
 		return;
 	}
-	writeMasks( grid.world->name, words, epoch, grid.brickKeys, masks );
+	// (compressed and written off the main thread: on it, a 23 ms frame for a_00's 32 MiB)
+	const double mib = double( masks.size() * sizeof(uint32_t) ) / ( 1024.0 * 1024.0 );
+	auto kept = std::make_shared<limen::stl::vector<uint32_t>>( std::move( masks ) );
+	limen::thread::queue( limen::thread::asyncThreadName, [name = grid.world->name, words, epoch, keys = grid.brickKeys, kept]() { writeMasks( name, words, epoch, keys, *kept ); } );
 	grid.maskState = 2; grid.maskEpoch = epoch;
-	LIMEN_MSG_INFO( "GI static: the masks of the lights were saved to the cache ({} voxels of {} at the surface made, {:.1f} MiB)", ready, grid.pass.surface, double( masks.size() * sizeof(uint32_t) ) / ( 1024.0 * 1024.0 ) );
+	LIMEN_MSG_INFO( "GI static: the masks of the lights are saved to the cache ({} voxels of {} at the surface made, {:.1f} MiB)", ready, grid.pass.surface, mib );
 #endif
 }
 
