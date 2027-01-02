@@ -70,8 +70,11 @@ float giShadow( Light light, float def ) {
 	const float masked = giShadowLight != 0xFFFFFFFFu ? shadowMaskSeen( giShadowLight ) : -1.0;
 	if ( masked >= 0.0 ) return masked;
 	// (where no voxel about it has a mask, what moves: one ray, to an area light's point nearest it in its opening's mouth)
-	const float3 origin = surface.position.world + surface.normal.world * ( giStaticVoxelSize() * 0.6 );
-	return giShadowRay( origin, lightPoint( light, surface.position.world ) );
+	// (an area light's: both ends off the surfaces about them, giLightVisible's)
+	const float clearance = giStaticVoxelSize() * 0.6;
+	const float3 origin = surface.position.world + surface.normal.world * clearance;
+	if ( !isArea( light ) ) return giShadowRay( origin, lightPoint( light, surface.position.world ) );
+	return giShadowRay( giStaticClear( origin, clearance ), giStaticClear( lightPoint( light, surface.position.world ) + ( light.direction + surface.normal.world ) * clearance, clearance ) );
 }
 // whether the grid's shadow of light number i leaves nothing of it here (the masks about the surface say none of it reaches it), before what it
 // gives is worked out

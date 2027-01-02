@@ -338,7 +338,7 @@ float giLightRay( float3 origin, float3 direction, float tMax, float stop ) {
 bool giLightVisible( Light light, float3 surfacePoint, float3 normal ) {
 	if ( light.type <= 0 ) return true;
 	const float voxelSize = giStaticVoxelSize();
-	const float3 centre = surfacePoint + normal * ( voxelSize * 0.6 );
+	float3 centre = surfacePoint + normal * ( voxelSize * 0.6 );
 	// sun is seen if a ray from the voxel (or 4 points a voxel across) leaves the static world
 	if ( isDirectional( light ) ) {
 		const float3 toSun = -normalize( light.direction );
@@ -356,7 +356,11 @@ bool giLightVisible( Light light, float3 surfacePoint, float3 normal ) {
 		float2 lo, hi;
 		// (where the band of the wall beside it is all it gives, that is seen: the light and the band are one light's, one mask)
 		if ( !areaSeen( light, surfacePoint, lo, hi ) && !areaGlows( light, surfacePoint ) ) return areaWallSeen( light, surfacePoint );
-		target = lightPoint( light, surfacePoint );
+		// (both ends off the surfaces they are by, as far as the rays begin off this one, the light's out of its opening the way it sends: a light at
+		// the edge of the surface's own plane, a strip up a slot against the wall it lights, had every ray run into that wall as it came to the light,
+		// and the wall under it was dark from two metres down; in a corner, into the other wall)
+		target = giStaticClear( lightPoint( light, surfacePoint ) + ( light.direction + normal ) * ( voxelSize * 0.6 ), voxelSize * 0.6 );
+		centre = giStaticClear( centre, voxelSize * 0.6 );
 	}
 	const float3 toLight = target - centre;
 	const float reach = length( toLight );

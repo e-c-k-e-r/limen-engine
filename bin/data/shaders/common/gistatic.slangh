@@ -291,6 +291,22 @@ float giStaticWorldDistance( float3 p ) {
 	return sum;
 }
 
+// a point moved out of what is nearer it than `clearance`, along the field's gradient (a shadow ray's ends off the surfaces they are at: an area
+// light in a wall's corner is in both walls' planes, and a ray to it along either ran into that wall)
+float3 giStaticClear( float3 p, float clearance ) {
+	const float e = giStaticVoxelSize() * 0.5;
+	[loop] for ( uint i = 0u; i < 2u; ++i ) {
+		const float d = giStaticWorldDistance( p );
+		// (only out of what it is before: from inside a thin wall its gradient may point through it, to the other side)
+		if ( d >= clearance || d < 0.0 ) break;
+		const float3 g = float3( giStaticWorldDistance( p + float3( e, 0, 0 ) ) - giStaticWorldDistance( p - float3( e, 0, 0 ) ), giStaticWorldDistance( p + float3( 0, e, 0 ) ) - giStaticWorldDistance( p - float3( 0, e, 0 ) ), giStaticWorldDistance( p + float3( 0, 0, e ) ) - giStaticWorldDistance( p - float3( 0, 0, e ) ) );
+		const float l = length( g );
+		if ( l < 1.0e-4 ) break;
+		p += g / l * ( clearance - d );
+	}
+	return p;
+}
+
 // sphere trace, crossing missing bricks a brick at a time
 // a trace through the static field alone (a debug view's: what VRAD's rays, which pass through every model, meet)
 static bool giTraceStaticOnly = false;
