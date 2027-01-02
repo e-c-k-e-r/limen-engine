@@ -83,8 +83,10 @@ static uint shadowMaskBases[8];
 static float shadowMaskWeights[8];
 static uint shadowMaskCount = 0u;
 static bool shadowMaskGathered = false;
-// which lights any of them sees, a bit each (up to 256: a tile's lights), read once: a light none sees is left at one bit's test
+// which lights any of them sees and which all of them do, a bit each (up to 256: a tile's lights), read once: a light none sees is left at one
+// bit's test, one all see is all there without the voxels' masks read again
 static uint shadowMaskAny[8];
+static uint shadowMaskAll[8];
 void shadowMaskGatherAt( float3 P, float3 N, float off ) {
 	const float voxelSize = giStaticVoxelSize();
 	const float3 q = ( P + N * ( voxelSize * off ) ) / voxelSize - 0.5;
@@ -96,7 +98,7 @@ void shadowMaskGatherAt( float3 P, float3 N, float off ) {
 		const float3 w = lerp( 1.0 - f, f, corner );
 		shadowMaskBases[shadowMaskCount] = base; shadowMaskWeights[shadowMaskCount] = w.x * w.y * w.z; ++shadowMaskCount;
 		const uint words = min( giLightMask[0], 8u );
-		for ( uint k = 0u; k < words; ++k ) shadowMaskAny[k] |= giLightMask[base + k];
+		for ( uint k = 0u; k < words; ++k ) { const uint bits = giLightMask[base + k]; shadowMaskAny[k] |= bits; shadowMaskAll[k] &= bits; }
 	}
 }
 // a voxel off it, else (no brick there: what moves further off the static world) three
@@ -104,7 +106,7 @@ void shadowMaskGather( float3 P, float3 N ) {
 	shadowMaskCount = 0u;
 	shadowMaskGathered = true;
 	giLightMaskPending = false;
-	[unroll] for ( uint w = 0u; w < 8u; ++w ) shadowMaskAny[w] = 0u;
+	[unroll] for ( uint w = 0u; w < 8u; ++w ) { shadowMaskAny[w] = 0u; shadowMaskAll[w] = 0xFFFFFFFFu; }
 	shadowMaskGatherAt( P, N, 1.0 );
 	if ( shadowMaskCount == 0u && !giLightMaskPending ) shadowMaskGatherAt( P, N, 3.0 );
 }
@@ -115,6 +117,7 @@ bool shadowMaskNone( uint light ) {
 // how much of light number `light` reaches the surface by the masks about it (shadowMaskGather), -1 where none of them says
 float shadowMaskSeen( uint light ) {
 	if ( shadowMaskCount == 0u || light >= giLightMask[0] * 32u ) return -1.0;
+	if ( light < 256u && ( ( shadowMaskAll[light >> 5u] >> ( light & 31u ) ) & 1u ) != 0u ) return 1.0;
 	float seen = 0.0, total = 0.0;
 	for ( uint k = 0u; k < shadowMaskCount; ++k ) {
 		total += shadowMaskWeights[k];
