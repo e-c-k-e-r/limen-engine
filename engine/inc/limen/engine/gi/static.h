@@ -85,7 +85,8 @@ namespace limen {
 		constexpr uint32_t GI_DYNAMIC_RADIANCE = GI_DYNAMIC_VOXELS + ( GI_DYNAMIC_VOXELS >> 3 ) + ( GI_DYNAMIC_VOXELS >> 6 ) + ( GI_DYNAMIC_VOXELS >> 9 ) + ( GI_DYNAMIC_VOXELS >> 12 ) + ( GI_DYNAMIC_VOXELS >> 15 ) + ( GI_DYNAMIC_VOXELS >> 18 );
 		bool LIMEN_API dynamicOn();
 		extern LIMEN_API bool dynamicActive;
-		// triangles of the moving world, shared out among threads
+		// triangles of the moving world shared out among threads: the power of two at or over them (the pass reads how many there are, a count that
+		// changes as a thing comes or goes does not record the frames again)
 		extern LIMEN_API uint32_t dynamicTriangles;
 		constexpr uint32_t GI_DYNAMIC_LANES = 16;
 		// whether the moving volume is the last frame's, so its build passes can be skipped

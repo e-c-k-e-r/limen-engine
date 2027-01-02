@@ -18,6 +18,7 @@
 #include <climits>
 #include <cmath>
 #include <algorithm>
+#include <bit>
 #include <chrono>
 #include <atomic>
 #include <limen/utils/time/time.h>
@@ -669,9 +670,10 @@ bool limen::gi::dynamics( limen::renderer::SceneId scene, const limen::stl::vect
 	list[0] = count; list[1] = total;
 	if ( ( 0 < count ) != dynamicActive ) LIMEN_MSG_DEBUG( "gi: what moves: {} instances, {} triangles", count, total );
 	rebuild = ( 0 < count ) != dynamicActive || rebuild;
-	rebuild = total != dynamicTriangles || rebuild;
+	const uint32_t room = total ? std::min( std::bit_ceil( total ), GI_DYNAMIC_TRIANGLES ) : 0u;
+	rebuild = room != dynamicTriangles || rebuild;
 	dynamicActive = 0 < count;
-	dynamicTriangles = total;
+	dynamicTriangles = room;
 	rebuild = limen::renderer::uploadArray( scene, limen::renderer::SceneArray::GI_DYN_DRAWS, (const void*) list.data(), list.size() * sizeof(uint32_t) ) || rebuild;
 	static limen::stl::vector<uint32_t> field;
 	if ( limen::renderer::arrayBytes( scene, limen::renderer::SceneArray::GI_DYNAMIC ) < GI_DYNAMIC_FIELD_WORDS * sizeof(uint32_t) ) {
