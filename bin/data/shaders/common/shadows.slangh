@@ -143,6 +143,16 @@ float omniShadowMap( Light light, float def ) {
 	return eyeDepth < sampled - bias ? 0.0 : factor;
 }
 #endif
+// whether a light is read through a shadow map of its own (its map is what hides it where it is hidden, not a voxel's mask: a mask sees through no
+// grille thinner than a voxel, Portal's observation vents, and left the floors behind them dark in the grid)
+bool shadowMapped( Light light ) {
+#if RT
+	return false;
+#else
+	if ( light.typeMap != 0 ) return light.typeMap == 1 ? ( light.indexMap >= 0 && light.indexMap < int(CUBEMAPS) ) : validTextureIndex( light.indexMap );
+	return validTextureIndex( light.indexMap );
+#endif
+}
 float shadowFactor( Light light, float def ) {
 #if RT
 	return shadowFactorRT( light, def );

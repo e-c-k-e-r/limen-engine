@@ -101,7 +101,7 @@ float4 giBounceCones( float3 origin, float3 normal ) {
 void giLitPass( uint index, uint kind, uint tick ) {
 	float3 world = float3( 0 ), normal = float3( 0, 1, 0 );
 	float3 albedo = float3( 0.7 ), emissive = float3( 0 );
-	float metallic = 0.0, roughness = 1.0, lightShare = 1.0;
+	float metallic = 0.0, roughness = 1.0;
 	uint material = 0xFFFFFFFFu, lightmap = 0u, brick = 0u, local = 0u;
 	float2 st = float2( 0 );
 	const float voxelSize = giStaticVoxelSize();
@@ -117,8 +117,6 @@ void giLitPass( uint index, uint kind, uint tick ) {
 		normal = giStaticDecodeNormal( packed.y & 0xFFFFu );
 		lightmap = packed.y >> 16; // the index of its texture plus one
 		st = float2( float( packed.z & 0xFFFFu ), float( packed.z >> 16 ) ) / 65535.0;
-		// a light's voxel: how much of its footprint the light covers (BrickGrid::add), in its st
-		if ( lightmap == 0u && ( packed.z >> 16 ) == 0xFFFFu ) lightShare = st.x;
 		const int3 cell = giBrickCell( brick );
 		const int3 l = int3( int( local & 7u ), int( ( local >> 3 ) & 7u ), int( local >> 6 ) );
 		world = ( float3( cell * 8 + l ) + 0.5 ) * voxelSize - normal * distance; // the voxel's centre, put on the surface
@@ -185,8 +183,6 @@ void giLitPass( uint index, uint kind, uint tick ) {
 		// an unlit one sends its colour whatever lights it
 		unlit = ( m.flags & MATERIAL_UNLIT ) != 0;
 		if ( unlit && m.modeAlpha != 3 ) emissive += albedo;
-		// what it sends as a light, where it is one (a Source texture light: as bright as VRAD lit the room by it, not as its texture is drawn)
-		if ( any( m.colorLight.rgb > 0.0 ) ) emissive = m.colorLight.rgb * lightShare;
 		metallic = m.factorMetallic;
 		roughness = m.factorRoughness;
 	}
@@ -228,6 +224,7 @@ void giLitPass( uint index, uint kind, uint tick ) {
 	lightMaskCount = 0u;
 	if ( kind == 0u ) { const uint mask = giLightMaskOfVoxel( brick * 512u + local ); if ( mask != LIGHT_NO_MASK ) { lightMaskBases[0] = mask; lightMaskCount = 1u; } }
 	else if ( kind == 1u ) lightMaskGather( world, normal );
+	lambertFootprint = kind == 0u ? voxelSize : 0.0; // (what a static voxel stands for: BrickGrid's voxel of a surface)
 	if ( !unlit ) lambert();
 	// the part of it from the lights that move alone, for what a lightmap lights to gather (its own light has the rest): a lightmapped voxel's
 	// lambert took only those already
@@ -255,6 +252,11 @@ void giLitPass( uint index, uint kind, uint tick ) {
 	// clamp to what the cones can use, a voxel next to a light overflows half floats
 	float3 radiance = surface.light.rgb + emissive;
 	radiance = any( isnan( radiance ) ) ? float3( 0 ) : clamp( radiance, float3( 0 ), float3( GI_MAX_RADIANCE ) );
+#if defined( GI_DEBUG ) && GI_DEBUG
+	// (a debug, the view's third parameter n.0007 (n its scale: the fourth is the time): every surface sends 1, where a closed room's gather is 1
+	// everywhere, what the gather loses of what is there)
+	if ( abs( frac( ubo.settings.mode.parameters.z ) - 0.0007 ) < 1.0e-5 ) radiance = float3( 1.0 );
+#endif
 	if ( kind == 0u ) {
 		giRadiance[brick * GI_ENTRIES + local] = giPack( float4( radiance, 1.0 ) );
 		giRadianceMoving[brick * GI_ENTRIES + local] = giPack( float4( any( isnan( moving ) ) ? float3( 0 ) : clamp( moving, float3( 0 ), float3( GI_MAX_RADIANCE ) ), 1.0 ) );
@@ -348,7 +350,15 @@ bool giLightVisible( Light light, float3 surfacePoint, float3 normal ) {
 		}
 		return false;
 	}
-	const float3 toLight = light.position - centre;
+	// (an area light's point nearest the surface of what the surface sees of it through its opening, none: nothing behind it, or it all hidden)
+	float3 target = light.position;
+	if ( isArea( light ) ) {
+		float2 lo, hi;
+		// (where the band of the wall beside it is all it gives, that is seen: the light and the band are one light's, one mask)
+		if ( !areaSeen( light, surfacePoint, lo, hi ) && !areaGlows( light, surfacePoint ) ) return areaWallSeen( light, surfacePoint );
+		target = lightPoint( light, surfacePoint );
+	}
+	const float3 toLight = target - centre;
 	const float reach = length( toLight );
 	if ( reach < 1.0e-3 ) return true;
 	if ( light.radius > 0.0 && reach > light.radius * 1.02 + 1.0 ) return false;
@@ -357,7 +367,7 @@ bool giLightVisible( Light light, float3 surfacePoint, float3 normal ) {
 	const float3 up = cross( normalize( normal ), normalize( side ) ) * voxelSize;
 	for ( uint k = 0u; k < 5u; ++k ) {
 		const float3 o = centre + ( k == 1u ? side : ( k == 2u ? -side : ( k == 3u ? up : ( k == 4u ? -up : float3( 0 ) ) ) ) );
-		const float3 to = light.position - o;
+		const float3 to = target - o;
 		const float distance = length( to );
 		if ( distance - 0.5 <= 0.0 ) return true;
 		const float stopped = giLightRay( o, to / distance, distance - 0.5, GI_LAMP_STOP );
@@ -1353,12 +1363,13 @@ void giCascadeDebug() {
 		color = sum / 256.0;
 		giTraceStaticOnly = false;
 	} else if ( what == 12 || what == 13 ) {
-		// 12 what VRAD's rays read at a lightmapped surface (its lightmap times its texture's mean: its texdata's reflectivity), 13 what the grid's do
-		color = float3( 0, 0, 0.25 );
-		if ( surface.material.lightmapped && validTextureIndex( surface.instance.lightmapID ) && surface.instance.materialID < ubo.settings.lengths.materials ) {
+		// 12 what VRAD's rays read at a surface with a lightmap (its lightmap times its texture's mean: its texdata's reflectivity; drawn with
+		// it or not), 13 what the grid's do (anywhere: with the lightmaps off, the voxels' own light)
+		color = what == 13 ? giCascadeHitRadiance( P, N, 0u ) : float3( 0, 0, 0.25 );
+		if ( what == 12 && validTextureIndex( surface.instance.lightmapID ) && surface.instance.materialID < ubo.settings.lengths.materials ) {
 			const Material m = materials[surface.instance.materialID];
 			const float3 mean = m.colorBase.rgb * ( validTextureIndex( m.indexAlbedo ) ? sampleTexture( uint( m.indexAlbedo ), float2( 0.5 ), 16.0 ).rgb : float3( 1 ) );
-			color = what == 12 ? mean * decodeRGBE( sampleTexture( surface.instance.lightmapID, surface.st.xy, 0.0 ) ).rgb : giCascadeHitRadiance( P, N, 0u );
+			color = mean * decodeRGBE( sampleTexture( surface.instance.lightmapID, surface.st.xy, 0.0 ) ).rgb;
 		}
 	} else if ( what == 14 ) {
 		// what VRAD's ambient cube gives it, where it has one (its object's, from the map's leaf samples)
@@ -1366,11 +1377,90 @@ void giCascadeDebug() {
 	} else if ( what == 16 ) {
 		// its vertices' baked light where its object has it (a static prop's VRAD lighting)
 		color = surfaceVertexLit ? surfaceVertexLight : float3( 0, 0, 0.25 );
-	} else if ( what == 17 ) {
-		// the light its material sends as a light (a Source texture light's colorLight) over 64, where it has one; else its material's number
-		// over 1024 in red
-		const Material m = materials[surface.instance.materialID];
-		color = any( m.colorLight.rgb > 0.0 ) ? float3( 0, 1, 0 ) * 0.5 + m.colorLight.rgb / 64.0 : float3( float( surface.instance.materialID ) / 1024.0, 0, 0 );
+	} else if ( what == 19 ) {
+		// what share of the light its lights would give it with no shadows the masks of the voxels about it leave out (theirs is what the voxels
+		// are lit by)
+		lightMaskCount = 0u; lightMaskGather( P, N );
+		float masked = 0.0, all = 0.0;
+		for ( uint i = 0u; i < MAX_LIGHTS; ++i ) {
+			if ( lights[i].power <= 0.0 || isDirectional( lights[i] ) ) continue;
+			const float3 to = lights[i].position - P;
+			const float d2 = dot( to, to );
+			float window = 1.0;
+			if ( lights[i].radius > 0.0 ) { const float over = d2 / ( lights[i].radius * lights[i].radius ); window = max( 0.0, 1.0 - over * over ); window *= window; }
+			const float gives = window * lightFalloff( lights[i], d2 ) * lightWindow( lights[i], P ) * max( dot( N, to * rsqrt( max( d2, 1.0e-8 ) ) ), 0.0 ) * lights[i].power * luma( lights[i].color );
+			all += gives;
+			if ( lightMasked( i ) ) masked += gives;
+		}
+		color = float3( masked / max( all, 1.0e-6 ) );
+		lightMaskCount = 0u;
+	} else if ( what == 21 || what == 22 || what == 24 ) {
+		// 21: light number z (of the parameters, not a scale): red where the masks about it leave it out, green where giLightVisible sees it from
+		// here, blue how far along the way to it (of the way less half a metre) the ray from a voxel off here stops (0: it does not)
+		const uint i = uint( ubo.settings.mode.parameters.z );
+		lightMaskCount = 0u; lightMaskGather( P, N );
+		if ( i < MAX_LIGHTS ) {
+			if ( lightMasked( i ) ) color.r = 1.0;
+			if ( giLightVisible( lights[i], P, N ) ) color.g = 1.0;
+			const float3 o = P + N * ( giStaticVoxelSize() * 0.6 ), to = lights[i].position - o;
+			const float d = length( to );
+			const float stopped = d > 0.5 ? giLightRay( o, to / d, d - 0.5, GI_LAMP_STOP ) : -1.0;
+			color.b = stopped < 0.0 ? 0.0 : 0.2 + 0.8 * stopped / max( d - 0.5, 1.0e-3 );
+			// 22: the material of the voxel the ray stopped at, its place's low and high bytes in red and green (255: it did not stop), the field
+			// there in blue (0.5 + its distance in voxels / 4)
+			// 24: where it stopped, as 23 shows a place (white: it did not)
+			if ( what == 24 ) color = stopped >= 0.0 ? saturate( ( o + to / d * stopped ) / 64.0 + 0.5 ) : float3( 1, 1, 1 );
+			if ( what == 22 ) {
+				color = float3( 1, 1, 0 );
+				if ( stopped >= 0.0 ) {
+					const float3 at = o + to / d * stopped;
+					const float brickSize = giStaticBrickSize(), voxelSize = giStaticVoxelSize();
+					const int3 cell = int3( floor( at / brickSize ) );
+					const uint brick = giStaticBrickAt( cell );
+					if ( brick != GI_STATIC_NO_BRICK ) {
+						const int3 l = clamp( int3( floor( at / voxelSize ) ) - cell * 8, int3( 0 ), int3( 7 ) );
+						const uint3 packed = giVoxelWords( brick * 512u + uint( l.x ) + 8u * ( uint( l.y ) + 8u * uint( l.z ) ) );
+						const uint material = packed.x >> 16;
+						color = float3( float( material & 255u ) / 255.0, float( ( material >> 8u ) & 255u ) / 255.0, saturate( 0.5 + giStaticWorldDistance( at ) / voxelSize / 4.0 ) );
+					}
+				}
+			}
+		}
+		lightMaskCount = 0u;
+	} else if ( what == 25 || what == 26 ) {
+		// the light the area lights give it (what the shading's lights are weighed by: colour, power and what reaches it, before its albedo), green
+		// channel's: 25 with their shadows (giShadow), 26 without
+		giShadowsTraced = what == 25;
+		for ( uint i = 0u; i < MAX_LIGHTS; ++i ) {
+			if ( lights[i].power <= 0.0 || !isArea( lights[i] ) ) continue;
+			float3 toward; float reach;
+			const float gives = areaIncidence( lights[i], P, N, toward, reach );
+			if ( gives <= 0.0 ) continue;
+			color += lights[i].color * lights[i].power * gives * ( what == 25 ? giShadow( lights[i], 1.0 ) : 1.0 );
+		}
+		giShadowsTraced = false;
+	} else if ( what == 28 ) {
+		// the grid's shadows' masks here: red how many of the eight voxels about it have one (of 8), green the share of the area lights that would
+		// light it that they leave out, blue how many area lights would light it (of 64)
+		shadowMaskGather( P, N );
+		float lit = 0.0, hidden = 0.0;
+		for ( uint i = 0u; i < MAX_LIGHTS; ++i ) {
+			if ( lights[i].power <= 0.0 || !isArea( lights[i] ) ) continue;
+			float3 toward; float reach;
+			if ( areaIncidence( lights[i], P, N, toward, reach ) <= 0.0 ) continue;
+			lit += 1.0;
+			if ( shadowMaskNone( i ) ) hidden += 1.0;
+		}
+		color = float3( float( shadowMaskCount ) / 8.0, hidden / max( lit, 1.0 ), lit / 64.0 );
+	} else if ( what == 29 ) {
+		// the bounce a voxel here would take (giLitPass's four cones, off the surface as there): against 11, what its cones lose
+		giConeKeepsOffSurfaces = true;
+		color = giBounceCones( P + N * ( giStaticVoxelSize() * 1.5 ), N ).rgb;
+		giConeKeepsOffSurfaces = false;
+	} else if ( what == 23 || what == 27 ) {
+		// where it is: each axis of the world over 64 metres about the middle (0.5: 0); 27 finer, where it is in its 2 metres (with 23's, to a
+		// centimetre)
+		color = what == 23 ? saturate( P / 64.0 + 0.5 ) : frac( P / 2.0 );
 	} else if ( what == 10 ) {
 		const uint3 v = giProbeVotes( P + N * 0.5, 1.0 );
 		color = float3( float( v.x ), float( v.y ), float( v.z ) ) / 6.0;
@@ -1463,7 +1553,7 @@ void giCascadeDebug() {
 			}
 		}
 	}
-	if ( ubo.settings.mode.parameters.z > 0.0 && what != 7 && what != 8 ) color *= ubo.settings.mode.parameters.z; // (a scale to read it by)
+	if ( ubo.settings.mode.parameters.z > 0.0 && what != 7 && what != 8 && what != 21 && what != 22 && what != 23 && what != 24 && what != 27 && what != 28 ) color *= ubo.settings.mode.parameters.z; // (a scale to read it by)
 	surface.material.albedo.rgb = color;
 	surface.material.indirect.rgb = float3( 0 );
 	surface.fragment.rgb = color;

@@ -400,9 +400,7 @@ namespace impl {
 		// the lights VRAD lit it by (the low range's: its lightmaps are read from LIGHTING)
 		limen::stl::vector<impl::BspWorldLight> worldLights;
 		// its texture lights: each texinfo's material where it is a copy of its texdata's (-1: that one), and each material's light
-		limen::stl::vector<int32_t> texinfoMaterial;
-		struct TextureLight { limen::stl::string name, base; pod::Vector3f light; };
-		limen::stl::vector<TextureLight> textureLights;
+		limen::stl::vector<ext::valve::LightRectangle> lightRectangles; // its texture lights, see readTextureLights
 		// other
 
 		// the map's infodecals: position in source units and material
@@ -1049,19 +1047,15 @@ namespace impl {
 		}
 	}
 
-	constexpr const char* LIGHTED = "|light:"; // a texture light's copy for its faces that send another light than its others (its texture scaled otherwise)
 	// VRAD's texture lights (lights.rad, and whatever .rad the map was compiled with: only their patches say how bright): the faces VRAD made
-	// emit_surface lights of (those it marked as lit, SURF_LIGHT) send as much as their patches do, as their material's light
-	// (pod::Material::colorLight), for the GI to light what has no lightmap by, as Source's ambient cubes and model lighting took them. A
-	// patch sends its texture light per tile of its texture, so a face of a texture scaled otherwise sends another: its texinfo's faces take a
-	// copy of the material with theirs (the light sent over the most of it is the material's own)
+	// emit_surface lights of (those it marked as lit, SURF_LIGHT) send as much as their patches do (ext::valve::textureLights), as area lights
+	// of their faces (ext::valve::lightRectangles): VRAD lit the map by their patches as lights, Source's models by the bright ones
 	void readTextureLights( limen::graph::ImportContext& import, impl::BspContext& context ) {
 		limen::stl::vector<ext::valve::SurfaceEmitter> emitters;
 		for ( const auto& light : context.worldLights ) if ( light.type == impl::BspWorldLight::EMIT_SURFACE ) emitters.push_back( { light.origin, light.normal, light.intensity } );
 		if ( emitters.empty() ) return;
 		constexpr int32_t SURF_LIGHT = 0x1;
 		limen::stl::vector<ext::valve::EmittingFace> faces;
-		limen::stl::unordered_map<int32_t, float> areas; // by texinfo
 		for ( const auto& face : context.faces ) {
 			if ( face.texinfo < 0 || face.texinfo >= (int32_t) context.texinfos.size() || face.planenum >= context.planes.size() ) continue;
 			const auto& texinfo = context.texinfos[face.texinfo];
@@ -1071,7 +1065,6 @@ namespace impl {
 			out.normal = context.planes[face.planenum].normal; // (a face's plane faces as it does, whichever side of its node it is on: VRAD's patch normal)
 			out.area = face.area;
 			out.key = face.texinfo;
-			areas[face.texinfo] += face.area;
 			for ( int32_t i = 0; i < face.numedges; ++i ) {
 				const int32_t edge = context.surfedges[face.firstedge + i];
 				const size_t at = (size_t) std::abs( edge );
@@ -1083,54 +1076,111 @@ namespace impl {
 		}
 		size_t unplaced = 0;
 		const auto lights = ext::valve::textureLights( faces, emitters, &unplaced );
-		// by texdata: its texinfos grouped by the light they send (within 5%), each group's power
-		struct Group { pod::Vector3f light; float power = 0.0f; limen::stl::vector<int32_t> texinfos; };
-		limen::stl::map<int32_t, limen::stl::vector<Group>> byData;
-		const auto same = []( const pod::Vector3f& a, const pod::Vector3f& b ) {
-			const float most = std::max( { a.x, a.y, a.z, b.x, b.y, b.z, 1.0e-6f } );
-			return std::max( { std::abs( a.x - b.x ), std::abs( a.y - b.y ), std::abs( a.z - b.z ) } ) <= 0.05f * most;
-		};
-		limen::stl::vector<int32_t> lit;
-		for ( const auto& pair : lights ) lit.emplace_back( pair.first );
-		std::sort( lit.begin(), lit.end() ); // (the copies' names the same each time)
-		for ( const int32_t texinfo : lit ) {
-			const auto& light = lights.at( texinfo );
-			auto& groups = byData[context.texinfos[texinfo].texData];
-			auto found = std::find_if( groups.begin(), groups.end(), [&]( const Group& g ) { return same( g.light, light ); } );
-			if ( found == groups.end() ) found = groups.insert( groups.end(), Group{ light } );
-			found->power += ( light.x + light.y + light.z ) * areas[texinfo];
-			found->texinfos.emplace_back( texinfo );
-		}
-		auto& model = limen::graph::ownModel( import );
-		context.texinfoMaterial.assign( context.texinfos.size(), -1 );
-		size_t copies = 0;
-		for ( auto& [texData, groups] : byData ) {
-			std::stable_sort( groups.begin(), groups.end(), []( const Group& a, const Group& b ) { return a.power > b.power; } );
-			const auto base = model.materials[context.texdataToMaterial[texData]];
-			for ( size_t g = 0; g < groups.size(); ++g ) {
-				auto name = base;
-				if ( g > 0 ) {
-					name = base + LIGHTED + std::to_string( g );
-					const int32_t id = (int32_t) model.materials.size();
-					model.materials.emplace_back( name );
-					for ( const int32_t texinfo : groups[g].texinfos ) context.texinfoMaterial[texinfo] = id;
-					++copies;
-				}
-				context.textureLights.push_back( { name, base, groups[g].light } );
-			}
-		}
-		LIMEN_MSG_INFO( "Texture lights: {} materials ({} copies for faces scaled otherwise) from {} patches ({} on no face of theirs)", byData.size(), copies, emitters.size(), unplaced );
+		context.lightRectangles = ext::valve::lightRectangles( faces, lights );
+		LIMEN_MSG_INFO( "Texture lights: {} faces, {} patches ({} on no face of theirs)", faces.size(), emitters.size(), unplaced );
 	}
-	// the materials' lights, once they are read (a copy is its material with its own)
-	void finishTextureLights( limen::graph::ImportContext& import, limen::graph::Resources& resources, const impl::BspContext& context ) {
-		auto& surfaces = limen::graph::ofHolder<limen::sound::Surfaces>( import ).byMaterial;
-		for ( const auto& light : context.textureLights ) {
-			if ( light.name != light.base ) {
-				resources.materials[light.name] = resources.materials[light.base];
-				if ( auto found = surfaces.find( light.base ); found != surfaces.end() ) { const auto surface = found->second; surfaces[light.name] = surface; }
+	// the texture lights as area lights, a light of the map's each (after its entities' nodes, which are theirs by place). A patch's intensity I
+	// lights as I cos cos / d^2 with d in map units, in a lightmap's units: a face of radiance L (pi times its patches' intensity over its area) is
+	// an area light of L / pi, made a point light's power as the entities' lights are (their `_light` of brightness b is I = b 10000 / 255 at
+	// quadratic falloff); its reach where a point of its power and area would give a thousandth of a lightmap's unit, as theirs
+	// how deep a texture light is in an opening of its shape (limen::LightBehavior::State::recess), in map units: the depth in front of it at which
+	// the map stops being solid just beside one of its long sides (a unit off it, at its middle and near its ends). A strip up a slot in a ceiling
+	// (Portal's recessed lights) is as deep as the slot; one on a wall or along a floor's edge, none
+	float recessOf( const impl::BspContext& context, const ext::valve::LightRectangle& light ) {
+		const auto solid = [&]( const pod::Vector3f& at ) {
+			const int32_t leaf = impl::findLeaf( context, at );
+			return 0 <= leaf && leaf < (int32_t) context.leafs.size() && ( context.leafs[leaf].contents & 0x1 ) != 0; // CONTENTS_SOLID
+		};
+		const float length = limen::vector::norm( light.across ), width = limen::vector::norm( light.along );
+		if ( !( length > 0.0f ) || !( width > 0.0f ) ) return 0.0f;
+		const pod::Vector3f u = light.across / length, v = light.along / width;
+		constexpr float deepest = 64.0f;
+		for ( float depth = 0.5f; depth < deepest; depth += 1.0f ) {
+			for ( const float side : { 1.0f, -1.0f } ) {
+				bool open = true;
+				for ( const float t : { -0.8f, 0.0f, 0.8f } ) if ( solid( light.centre + light.normal * depth + v * ( side * ( width + 1.0f ) ) + u * ( t * length ) ) ) open = false;
+				if ( open ) return depth - 0.5f;
 			}
-			resources.materials[light.name].colorLight = { light.light.x, light.light.y, light.light.z, 0.0f };
 		}
+		return 0.0f; // (solid all about it that deep: not an opening)
+	}
+	// the long side of a texture light that is not up an opening that a wall is beside, reaching out in front of it (a strip in a wall's corner:
+	// limen::LightBehavior::State::wallEdge), +1 its `along`'s, -1 the other, 0 none: solid just past the side all the way out
+	float wallOf( const impl::BspContext& context, const ext::valve::LightRectangle& light ) {
+		const auto solid = [&]( const pod::Vector3f& at ) {
+			const int32_t leaf = impl::findLeaf( context, at );
+			return 0 <= leaf && leaf < (int32_t) context.leafs.size() && ( context.leafs[leaf].contents & 0x1 ) != 0; // CONTENTS_SOLID
+		};
+		const float length = limen::vector::norm( light.across ), width = limen::vector::norm( light.along );
+		if ( !( length > 0.0f ) || !( width > 0.0f ) ) return 0.0f;
+		const pod::Vector3f u = light.across / length, v = light.along / width;
+		const float band = 2.5f * 2.0f * width; // (limen::LightBehavior::reached's band: out to there)
+		for ( const float side : { 1.0f, -1.0f } ) {
+			bool wall = true;
+			for ( const float out : { 2.0f, 0.25f * band, 0.5f * band, band - 1.0f } ) for ( const float t : { -0.8f, 0.0f, 0.8f } ) if ( !solid( light.centre + light.normal * std::max( out, 1.0f ) + v * ( side * ( width + 1.0f ) ) + u * ( t * length ) ) ) wall = false;
+			if ( wall ) return side;
+		}
+		return 0.0f;
+	}
+	// what the faces of the map in the planes just beside a texture light's long sides (`sides` of them: +1 its `along`'s, -1 the other's) send back
+	// `out` in front of it: the sides of the opening it is up (limen::LightBehavior::State::recessAlbedo), the wall beside it (::wallAlbedo); their
+	// reflectivity (VRAD's, its textures' mean), 0.5 where none is found
+	float sideAlbedo( const impl::BspContext& context, const ext::valve::LightRectangle& light, std::initializer_list<float> sides, float out ) {
+		const float width = limen::vector::norm( light.along );
+		if ( !( width > 0.0f ) ) return 0.5f;
+		const pod::Vector3f v = light.along / width;
+		float sum = 0.0f; size_t found = 0;
+		for ( const float side : sides ) {
+			const pod::Vector3f at = light.centre + light.normal * out + v * ( side * width );
+			for ( const auto& face : context.faces ) {
+				if ( face.planenum >= context.planes.size() || face.texinfo < 0 || face.texinfo >= (int32_t) context.texinfos.size() ) continue;
+				const auto& plane = context.planes[face.planenum];
+				// (a side faces into the opening: against the way out to it from the middle)
+				if ( limen::vector::dot( plane.normal, v ) > -0.99f * side && limen::vector::dot( plane.normal, v ) < 0.99f * side ) continue;
+				if ( std::abs( limen::vector::dot( plane.normal, at ) - plane.dist ) > 0.5f ) continue;
+				pod::Vector3f lo = { 1e30f, 1e30f, 1e30f }, hi = { -1e30f, -1e30f, -1e30f };
+				for ( int32_t i = 0; i < face.numedges && (size_t) face.firstedge + i < context.surfedges.size(); ++i ) {
+					const int32_t edge = context.surfedges[face.firstedge + i];
+					const size_t e = (size_t) std::abs( edge );
+					if ( e >= context.edges.size() ) continue;
+					const uint16_t vertex = edge >= 0 ? (uint16_t) context.edges[e].x : (uint16_t) context.edges[e].y;
+					if ( vertex >= context.vertices.size() ) continue;
+					lo = limen::vector::min( lo, context.vertices[vertex] ); hi = limen::vector::max( hi, context.vertices[vertex] );
+				}
+				if ( at.x < lo.x - 0.5f || at.y < lo.y - 0.5f || at.z < lo.z - 0.5f || at.x > hi.x + 0.5f || at.y > hi.y + 0.5f || at.z > hi.z + 0.5f ) continue;
+				const int32_t data = context.texinfos[face.texinfo].texData;
+				if ( data < 0 || data >= (int32_t) context.texdatas.size() ) continue;
+				const auto& r = context.texdatas[data].reflectivity;
+				sum += ( r.x + r.y + r.z ) / 3.0f; ++found;
+				break;
+			}
+		}
+		return found ? sum / float( found ) : 0.5f;
+	}
+	void placeTextureLights( limen::graph::ImportContext& import, impl::BspContext& context ) {
+		auto& model = limen::graph::ownModel( import );
+		size_t recessed = 0, walled = 0;
+		const float found = 0.07f, toPower = 0.2f / ( found * found ) * 255.0f / 10000.0f, cutoff = 0.005f; // (see the entities' lights in processNodes)
+		for ( const auto& rectangle : context.lightRectangles ) {
+			const float brightest = std::max( { rectangle.radiance.x, rectangle.radiance.y, rectangle.radiance.z } );
+			if ( !( brightest > 0.0f ) ) continue;
+			const float width = 2.0f * limen::vector::norm( rectangle.across ) * impl::sourceToMeters, height = 2.0f * limen::vector::norm( rectangle.along ) * impl::sourceToMeters;
+			const float power = brightest / 3.14159265f * toPower;
+			const float range = std::min( std::sqrt( power * width * height / cutoff ), 4000.0f * impl::sourceToMeters );
+			const float recess = impl::recessOf( context, rectangle ), wall = recess > 0.0f ? 0.0f : impl::wallOf( context, rectangle );
+			recessed += recess > 0.0f; walled += wall != 0.0f;
+			const auto nodeID = model.nodes.size();
+			auto& node = model.nodes.emplace_back();
+			model.root.children.emplace_back( nodeID );
+			// facing its normal, its width along its longer side (the engine's axes mirror Source's: convertPos)
+			const pod::Vector3f normal = impl::convertPos( rectangle.normal, 1.0f ), along = limen::vector::normalize( impl::convertPos( rectangle.along, 1.0f ) );
+			limen::graph::builderOf( import, node ).name( "texture_light" ).prefab( "/light.json" ).position( impl::convertPos( rectangle.centre ) ).orientation( limen::quaternion::lookAt( normal, along ) )
+				.set( "light.type", limen::LightBehavior::AREA ).set( "light.size", pod::Vector2f{ width, height } ).set( "light.color", rectangle.radiance / brightest ).set( "light.power", power ).set( "light.range", range ).set( "light.opening.depth", recess * impl::sourceToMeters ).set( "light.opening.albedo", recess > 0.0f ? impl::sideAlbedo( context, rectangle, { 1.0f, -1.0f }, recess * 0.5f ) : 0.5f )
+				// (its `along` is its up: that side's wall is at its top)
+				.set( "light.wall.edge", wall > 0.0f ? limen::LightBehavior::TOP_EDGE : ( wall < 0.0f ? limen::LightBehavior::BOTTOM_EDGE : limen::LightBehavior::NO_EDGE ) )
+				.set( "light.wall.albedo", wall != 0.0f ? impl::sideAlbedo( context, rectangle, { wall }, 2.5f * limen::vector::norm( rectangle.along ) ) : 0.5f );
+		}
+		LIMEN_MSG_INFO( "Texture lights: {} area lights, {} of them at the back of an opening, {} beside a wall", context.lightRectangles.size(), recessed, walled );
 	}
 
 	impl::Lightmaps readLightmaps( impl::BspContext& context ) {
@@ -1469,7 +1519,7 @@ namespace impl {
 			int32_t texDataID = context.texinfos[face.texinfo].texData;
 			if ( texDataID < 0 || texDataID >= context.texdatas.size() ) continue;
 
-			size_t materialID = face.texinfo < (int32_t) context.texinfoMaterial.size() && context.texinfoMaterial[face.texinfo] >= 0 ? context.texinfoMaterial[face.texinfo] : context.texdataToMaterial[texDataID];
+			size_t materialID = context.texdataToMaterial[texDataID];
 			auto& matName = graphModel.materials[materialID];
 
 			// deduce which group to use
@@ -3222,7 +3272,7 @@ namespace impl {
 		const size_t materialCount = model.materials.size();
 		for ( size_t materialIndex = 0; materialIndex < materialCount; ++materialIndex ) {
 			const auto matName = model.materials[materialIndex];
-			if ( matName.ends_with( impl::FULLBRIGHT ) || matName.find( impl::TOGGLED ) != limen::stl::string::npos || matName.find( impl::LIGHTED ) != limen::stl::string::npos ) continue; // a copy, finished later by fullbrightMaterials, toggledMaterials, finishTextureLights
+			if ( matName.ends_with( impl::FULLBRIGHT ) || matName.find( impl::TOGGLED ) != limen::stl::string::npos ) continue; // a copy, finished later by fullbrightMaterials, toggledMaterials
 			auto vtfPath = FMT_FORMAT("materials/{}.vtf", matName);
 			auto& image = resources.images[matName].data;
 			auto& material = resources.materials[matName];
@@ -3623,11 +3673,11 @@ void ext::valve::loadBsp( limen::graph::ImportContext& import, const limen::stl:
 	impl::compileWaterVolumes( import, context );
 	impl::readStaticProps( import, context, buffer );
 	impl::processNodes( import, context );
+	impl::placeTextureLights( import, context );
 	ext::valve::gatherTemplates( import, context.nodeEntities ); // (once every entity is described)
 	impl::tagRegions( import, context );
 	impl::toggleOverlays( import, resources, context );
 	impl::loadMaterialImages( import, resources, context.vmts, &context.water );
-	impl::finishTextureLights( import, resources, context );
 	impl::describeTextureFrames( import, context );
 	if ( 0 <= context.water.node && context.water.node < (int32_t) import.model->nodes.size() ) limen::graph::builderOf( import, context.water.node ).set( "medium", context.water.media );
 	impl::compileDecals( import, resources, context, faceLightmaps );

@@ -144,41 +144,6 @@ TEST(Brick_AVoxelHasTheMaterialAndNormalOfTheNearestSurface, {
 	EXPECT_TRUE( grid.voxelAt( { 0.0f, 1.0f, 0.0f } ) == NULL ); // nothing near that
 })
 
-TEST(Brick_ALightInASlotIsWhatTheVoxelsAtTheSlotsMouthAreOf, {
-	// a light 0.4 up a ceiling at 0 (facing down), the ceiling's edge at x 0: the voxels under the ceiling in front of the light, to the band,
-	// are of it, their distance the ceiling's (a slot narrower than a voxel, Portal's recessed strips 16 units up: the voxels within a voxel of the
-	// light are inside the ceiling, where no ray reads them). (What covers a light is not known to them: it is a slot to them as well.)
-	for ( int order = 0; order < 2; ++order ) {
-		limen::gi::BrickGrid grid( 0.25f, 3 );
-		auto a = tri( { -2, 0, -2 }, { 0, 0, -2 }, { 0, 0, 2 }, { 0, -1, 0 } ), b = tri( { -2, 0, -2 }, { 0, 0, 2 }, { -2, 0, 2 }, { 0, -1, 0 } );
-		a.material = b.material = 5;
-		auto c = tri( { -2, 0.4f, -2 }, { 2, 0.4f, -2 }, { 2, 0.4f, 2 }, { 0, -1, 0 } ), d = tri( { -2, 0.4f, -2 }, { 2, 0.4f, 2 }, { -2, 0.4f, 2 }, { 0, -1, 0 } );
-		c.material = d.material = 7; c.light = d.light = true;
-		if ( order == 0 ) { grid.add( a ); grid.add( b ); grid.add( c ); grid.add( d ); }
-		else { grid.add( c ); grid.add( d ); grid.add( a ); grid.add( b ); }
-		const auto* mouth = grid.voxelAt( { -0.1f, -0.1f, 0.1f } );
-		EXPECT_TRUE( mouth != NULL );
-		if ( mouth ) { EXPECT_EQ( mouth->material, uint16_t( 7 ) ); EXPECT_EQ( mouth->t, uint16_t( 0xFFFF ) ); EXPECT_GE( mouth->s, uint16_t( 65000 ) ); } // all of its footprint lit
-		float distance = 0;
-		EXPECT_TRUE( grid.distance( { -0.1f, -0.1f, 0.1f }, distance ) ); EXPECT_NEAR( std::abs( distance ), 0.125f, 0.002f ); // the ceiling's
-		const auto* behind = grid.voxelAt( { -0.1f, 0.9f, 0.1f } ); // behind the light past a voxel: none of it
-		if ( behind ) EXPECT_TRUE( behind->material != uint16_t( 7 ) || behind->s == 0 );
-	}
-})
-
-TEST(Brick_AStripNarrowerThanAVoxelLightsItsShareOfIt, {
-	// a lit strip 0.1 wide along z at x 0.05..0.15 (inside the voxel x 0..0.25): that voxel's share is 0.4, its neighbours' none
-	limen::gi::BrickGrid grid( 0.25f, 3 );
-	auto a = tri( { 0.05f, 0, -2 }, { 0.15f, 0, 2 }, { 0.15f, 0, -2 }, { 0, 1, 0 } ), b = tri( { 0.05f, 0, -2 }, { 0.05f, 0, 2 }, { 0.15f, 0, 2 }, { 0, 1, 0 } );
-	a.material = b.material = 3; a.light = b.light = true;
-	grid.add( a ); grid.add( b );
-	const auto* over = grid.voxelAt( { 0.1f, 0.1f, 0.6f } );
-	EXPECT_TRUE( over != NULL );
-	if ( over ) { EXPECT_EQ( over->t, uint16_t( 0xFFFF ) ); EXPECT_NEAR( over->s / 65535.0f, 0.4f, 0.01f ); }
-	const auto* beside = grid.voxelAt( { 0.35f, 0.1f, 0.6f } );
-	if ( beside ) EXPECT_LE( beside->s / 65535.0f, 0.01f );
-})
-
 TEST(Brick_AMergeEqualsAddingBothToOneGrid, {
 	std::mt19937 rng( 11 ); std::uniform_real_distribution<float> at( -6.0f, 6.0f ), small( -1.2f, 1.2f );
 	std::vector<Triangle> all;

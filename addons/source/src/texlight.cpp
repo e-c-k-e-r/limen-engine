@@ -50,4 +50,73 @@ limen::stl::unordered_map<int32_t, pod::Vector3f> ext::valve::textureLights( con
 	for ( const auto& [key, sum] : sums ) radiance[key] = { PI * sum.first.x / sum.second, PI * sum.first.y / sum.second, PI * sum.first.z / sum.second };
 	return radiance;
 }
+
+limen::stl::vector<ext::valve::LightRectangle> ext::valve::lightRectangles( const limen::stl::vector<EmittingFace>& faces, const limen::stl::unordered_map<int32_t, pod::Vector3f>& radiance ) {
+	const auto scaled = []( const pod::Vector3f& v, float s ) { return pod::Vector3f{ v.x * s, v.y * s, v.z * s }; };
+	const auto sum = []( const pod::Vector3f& a, const pod::Vector3f& b ) { return pod::Vector3f{ a.x + b.x, a.y + b.y, a.z + b.z }; };
+	const auto length = []( const pod::Vector3f& v ) { return std::sqrt( ::dot( v, v ) ); };
+	limen::stl::vector<LightRectangle> rectangles;
+	for ( const auto& face : faces ) {
+		const auto found = radiance.find( face.key );
+		if ( found == radiance.end() || face.points.size() < 3 || !( face.area > 0.0f ) ) continue;
+		// its longest edge's way and the one across it in its plane, its outline's extent along each
+		pod::Vector3f u = { 1, 0, 0 };
+		float longest = 0.0f;
+		for ( size_t i = 0; i < face.points.size(); ++i ) {
+			const auto& a = face.points[i];
+			const auto& b = face.points[( i + 1 ) % face.points.size()];
+			const pod::Vector3f edge = { b.x - a.x, b.y - a.y, b.z - a.z };
+			const float l = length( edge );
+			if ( l > longest ) { longest = l; u = scaled( edge, 1.0f / l ); }
+		}
+		const pod::Vector3f v = ::cross( face.normal, u );
+		float lo[2] = { 1.0e30f, 1.0e30f }, hi[2] = { -1.0e30f, -1.0e30f };
+		for ( const auto& p : face.points ) {
+			const float a = ::dot( p, u ), b = ::dot( p, v );
+			lo[0] = std::min( lo[0], a ); hi[0] = std::max( hi[0], a ); lo[1] = std::min( lo[1], b ); hi[1] = std::max( hi[1], b );
+		}
+		const float width = hi[0] - lo[0], height = hi[1] - lo[1];
+		if ( !( width > 0.0f ) || !( height > 0.0f ) ) continue;
+		LightRectangle r;
+		const float depth = ::dot( face.points[0], face.normal );
+		r.centre = sum( sum( scaled( u, ( lo[0] + hi[0] ) * 0.5f ), scaled( v, ( lo[1] + hi[1] ) * 0.5f ) ), scaled( face.normal, depth ) );
+		r.normal = face.normal;
+		r.across = scaled( u, width * 0.5f );
+		r.along = scaled( v, height * 0.5f );
+		r.radiance = scaled( found->second, std::min( face.area / ( width * height ), 1.0f ) );
+		r.key = face.key;
+		rectangles.emplace_back( r );
+	}
+	// two of one plane and radiance that share a whole side are one, until none do
+	const auto near = []( float a, float b ) { return std::abs( a - b ) <= 0.1f; };
+	for ( bool merged = true; merged; ) {
+		merged = false;
+		for ( size_t i = 0; i < rectangles.size() && !merged; ++i ) for ( size_t j = i + 1; j < rectangles.size() && !merged; ++j ) {
+			auto& a = rectangles[i];
+			const auto& b = rectangles[j];
+			if ( ::dot( a.normal, b.normal ) < 0.999f || !near( ::dot( a.centre, a.normal ), ::dot( b.centre, a.normal ) ) ) continue;
+			if ( std::abs( a.radiance.x - b.radiance.x ) + std::abs( a.radiance.y - b.radiance.y ) + std::abs( a.radiance.z - b.radiance.z ) > 1.0e-3f * ( a.radiance.x + a.radiance.y + a.radiance.z ) ) continue;
+			// b's sides along a's axes, and where its middle is along them
+			const pod::Vector3f ua = scaled( a.across, 1.0f / length( a.across ) ), va = scaled( a.along, 1.0f / length( a.along ) );
+			if ( std::abs( ::dot( ua, b.across ) ) < 0.999f * length( b.across ) && std::abs( ::dot( ua, b.along ) ) < 0.999f * length( b.along ) ) continue;
+			const bool turned = std::abs( ::dot( ua, b.across ) ) < 0.999f * length( b.across );
+			const float bu = turned ? length( b.along ) : length( b.across ), bv = turned ? length( b.across ) : length( b.along );
+			const float au = length( a.across ), av = length( a.along );
+			const pod::Vector3f d = { b.centre.x - a.centre.x, b.centre.y - a.centre.y, b.centre.z - a.centre.z };
+			const float du = ::dot( d, ua ), dv = ::dot( d, va );
+			float nu = au, nv = av, cu = 0.0f, cv = 0.0f;
+			if ( near( dv, 0.0f ) && near( av, bv ) && near( std::abs( du ), au + bu ) ) { nu = au + bu; cu = ( du > 0.0f ? -au + nu : au - nu ); }
+			else if ( near( du, 0.0f ) && near( au, bu ) && near( std::abs( dv ), av + bv ) ) { nv = av + bv; cv = ( dv > 0.0f ? -av + nv : av - nv ); }
+			else continue;
+			a.centre = sum( sum( a.centre, scaled( ua, cu ) ), scaled( va, cv ) );
+			a.across = scaled( ua, nu );
+			a.along = scaled( va, nv );
+			rectangles.erase( rectangles.begin() + j );
+			merged = true;
+		}
+	}
+	// `across` the longer
+	for ( auto& r : rectangles ) if ( length( r.along ) > length( r.across ) ) std::swap( r.across, r.along );
+	return rectangles;
+}
 #endif

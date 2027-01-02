@@ -128,8 +128,6 @@ namespace limen {
 		size_t LIMEN_API dropSlices( SceneGrid&, uint32_t token, int32_t node = -1 );
 		// whether a material's draws are there for light: masked/blended with no albedo texture and alpha under cutoff is not (tool brushes)
 		bool LIMEN_API stopsLight( const limen::graph::Resources&, int32_t materialID );
-		// whether its material sends light of its own (pod::Material::colorLight): the voxels it passes through are of it (BrickGrid::add)
-		bool LIMEN_API sendsLight( const limen::graph::Resources&, int32_t materialID );
 		// uploads the grid to the shaders, true when a buffer was remade
 		bool LIMEN_API upload( SceneGrid&, limen::renderer::SceneId );
 		// frames after a grid is built (or the GI's pipelines are) in which all its surface radiance is updated each frame, so the field fills:

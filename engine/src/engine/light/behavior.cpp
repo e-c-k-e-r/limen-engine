@@ -269,10 +269,67 @@ void limen::LightBehavior::destroy( limen::Object& self ){
 	::roundRobin.current = 0;
 	++limen::LightBehavior::revision;
 }
+float limen::LightBehavior::openingGlow( float depth, float width, float albedo ) {
+	if ( !( depth > 0.0f ) || !( width > 0.0f ) || !( albedo > 0.0f ) ) return 0.0f;
+	// the cross section: the light along the top (x 0..width at y depth, facing down), the sides x 0 and x width from the top down to the mouth at y 0
+	constexpr int STRIPS = 16;
+	struct Segment { pod::Vector2f a, b; };
+	Segment sides[2 * STRIPS];
+	for ( int k = 0; k < STRIPS; ++k ) {
+		const float y0 = depth * ( 1.0f - float( k ) / STRIPS ), y1 = depth * ( 1.0f - float( k + 1 ) / STRIPS );
+		sides[k] = { { 0.0f, y0 }, { 0.0f, y1 } };
+		sides[STRIPS + k] = { { width, y0 }, { width, y1 } };
+	}
+	const Segment light = { { 0.0f, depth }, { width, depth } }, mouth = { { 0.0f, 0.0f }, { width, 0.0f } };
+	const auto distance = []( const pod::Vector2f& p, const pod::Vector2f& q ) { return std::sqrt( ( p.x - q.x ) * ( p.x - q.x ) + ( p.y - q.y ) * ( p.y - q.y ) ); };
+	// (what of i reaches j, by crossed strings)
+	const auto view = [&]( const Segment& i, const Segment& j ) { return std::abs( distance( i.a, j.b ) + distance( i.b, j.a ) - distance( i.a, j.a ) - distance( i.b, j.b ) ) / ( 2.0f * distance( i.a, i.b ) ); };
+	const float length = depth / STRIPS, rho = std::min( albedo, 0.99f );
+	float fromLight[2 * STRIPS], toMouth[2 * STRIPS], between[2 * STRIPS][2 * STRIPS], sent[2 * STRIPS];
+	for ( int i = 0; i < 2 * STRIPS; ++i ) {
+		fromLight[i] = view( light, sides[i] ) * width; // (the light's flux, a unit a length of it, onto it)
+		toMouth[i] = view( sides[i], mouth );
+		for ( int j = 0; j < 2 * STRIPS; ++j ) between[i][j] = ( i < STRIPS ) == ( j < STRIPS ) ? 0.0f : view( sides[i], sides[j] );
+		sent[i] = 0.0f;
+	}
+	// (what each sends, a length of it: what comes to it from the light and the other sides, times its albedo, until it settles)
+	for ( int pass = 0; pass < 200; ++pass ) {
+		for ( int i = 0; i < 2 * STRIPS; ++i ) {
+			float comes = fromLight[i];
+			for ( int j = 0; j < 2 * STRIPS; ++j ) comes += sent[j] * length * between[j][i];
+			sent[i] = rho * comes / length;
+		}
+	}
+	float out = 0.0f;
+	for ( int i = 0; i < 2 * STRIPS; ++i ) out += sent[i] * length * toMouth[i];
+	return out / width;
+}
+float limen::LightBehavior::wallGlow( float width, float length, float height, float albedo ) {
+	if ( !( width > 0.0f ) || !( length > 0.0f ) || !( height > 0.0f ) || !( albedo > 0.0f ) ) return 0.0f;
+	// the light in z 0 facing +z, x along the edge (-length/2 .. length/2), y 0 .. width from it; the wall in y 0 facing +y, z 0 .. height out
+	const pod::Vector3f corners[4] = { { -0.5f * length, 0.0f, 0.0f }, { 0.5f * length, 0.0f, 0.0f }, { 0.5f * length, width, 0.0f }, { -0.5f * length, width, 0.0f } };
+	constexpr int ALONG = 16, OUT = 32;
+	double sum = 0.0;
+	for ( int i = 0; i < ALONG; ++i ) for ( int k = 0; k < OUT; ++k ) {
+		const pod::Vector3f at = { ( ( i + 0.5f ) / ALONG - 0.5f ) * length, 0.0f, ( k + 0.5f ) / OUT * height };
+		// (Lambert's: the form factor of a polygon from a point, the angle each edge spans times the cosine of the plane it makes with the point's
+		// normal, over 2 pi)
+		pod::Vector3f total = { 0, 0, 0 };
+		for ( int c = 0; c < 4; ++c ) {
+			const pod::Vector3f a = limen::vector::normalize( corners[c] - at ), b = limen::vector::normalize( corners[( c + 1 ) % 4] - at );
+			const pod::Vector3f n = limen::vector::cross( a, b );
+			const float s = limen::vector::norm( n );
+			if ( !( s > 1.0e-7f ) ) continue;
+			total = total + n * ( std::acos( std::clamp( limen::vector::dot( a, b ), -1.0f, 1.0f ) ) / s );
+		}
+		sum += std::abs( total.y ) / ( 2.0 * 3.14159265358979 );
+	}
+	return float( std::min( albedo, 0.99f ) * sum / ( ALONG * OUT ) );
+}
 const limen::property::Table& limen::LightBehavior::State::properties() {
 	using Self = limen::LightBehavior::State;
 	static const auto table = limen::property::table<Self>( "light", {
-		LIMEN_PROPERTY( type, "light.type", "type" ).named( { { "point", POINT }, { "spot", SPOT }, { "directional", DIRECTIONAL }, { "sun", DIRECTIONAL } } ).effects( MAP ),
+		LIMEN_PROPERTY( type, "light.type", "type" ).named( { { "point", POINT }, { "spot", SPOT }, { "directional", DIRECTIONAL }, { "sun", DIRECTIONAL }, { "area", AREA } } ).effects( MAP ),
 		LIMEN_PROPERTY( color, "light.color", "colour" ),
 		LIMEN_PROPERTY( power, "light.power", "brightness" ).min( 0 ),
 		LIMEN_PROPERTY( level, "light.level", "current power scale; 0 = off, 1 = full" ).min( 0 ).derive(),
@@ -285,6 +342,11 @@ const limen::property::Table& limen::LightBehavior::State::properties() {
 		LIMEN_PROPERTY( coneExponent, "light.cone.exponent", "spot falloff between cones" ).min( 0 ),
 		LIMEN_PROPERTY( coneCosine, "light.cone.cosine", "spot light goes as the cosine of its angle from its axis as well (Source's)" ),
 		LIMEN_PROPERTY( spread, "light.spread", "sun angular size, degrees (softer shadows)" ).range( 0, 45 ),
+		LIMEN_PROPERTY( size, "light.size", "area light width and height, metres" ).min( 0 ).effects( REACH ),
+		LIMEN_PROPERTY( recess, "light.opening.depth", "area light's depth in an opening of its own shape, metres" ).min( 0 ).effects( REACH ),
+		LIMEN_PROPERTY( recessAlbedo, "light.opening.albedo", "how much the sides of the opening an area light is in send back" ).range( 0, 0.99 ).effects( REACH ),
+		LIMEN_PROPERTY( wallEdge, "light.wall.edge", "the edge of an area light a wall is beside, reaching out in front of it" ).named( { { "none", NO_EDGE }, { "top", TOP_EDGE }, { "bottom", BOTTOM_EDGE }, { "right", RIGHT_EDGE }, { "left", LEFT_EDGE } } ).effects( REACH ),
+		LIMEN_PROPERTY( wallAlbedo, "light.wall.albedo", "how much the wall beside an area light sends back" ).range( 0, 0.99 ).effects( REACH ),
 		LIMEN_PROPERTY( shadows, "light.shadows", "casts shadows" ).effects( MAP ),
 		LIMEN_PROPERTY( cascades, "light.cascades", "sun shadow cascades, metres from the eye" ).effects( MAP ),
 		LIMEN_PROPERTY( resolution, "light.resolution", "shadow map size; 0 = renderer's" ).effects( MAP ),

@@ -127,10 +127,11 @@ float shadowFactorRT( Light light, float def ) {
 		direction = -normalize( light.direction );
 		tMax = ubo.settings.rt.maxDistance;
 	} else {
-		const float3 toLight = light.position - P;
+		// (an area light's nearest point, a centimetre short of it: a surface, not a lamp in a fixture)
+		const float3 toLight = lightPoint( light, P ) - P;
 		const float distance = length( toLight );
 		direction = toLight / max( distance, 1.0e-6 );
-		tMax = distance - ubo.settings.rt.lightClearance;
+		tMax = distance - ( isArea( light ) ? 0.01 : ubo.settings.rt.lightClearance );
 	}
 	const float off = ptOffset( length( P - surface.ray.origin ) );
 	return luma( transmittanceRT( P + surface.normal.world * off, direction, tMax, true ) );

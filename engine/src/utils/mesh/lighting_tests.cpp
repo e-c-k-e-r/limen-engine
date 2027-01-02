@@ -2,6 +2,7 @@
 #include <limen/engine/graph/graph.h>
 #include <limen/utils/math/matrix.h>
 #include <limen/utils/math/quaternion.h>
+#include <limen/engine/light/behavior.h>
 #include <limen/utils/tests/tests.h>
 
 namespace {
@@ -65,6 +66,48 @@ TEST(Lighting_ASourceSpotsLightGoesAsTheCosineFromItsAxis, {
 	lighting.choose( &spot, 1, limen::matrix::identity(), at, 0.0f, false, 4 );
 	EXPECT_NEAR( lighting.at( at, toward ).x, plain * 0.5f, 1.0e-4f );
 	EXPECT_TRUE( plain > 0.0f );
+})
+
+// an area light (a rectangle that sends as a lit surface does) to a renderer lit on the CPU: far off, its power times its area times the cosines at
+// both ends over the distance squared, as the shaders' sum over its edges comes to; nothing behind it; at its middle no more than pi times its power
+TEST(Lighting_AnAreaLightIsALitSurfacesLightFarOff, {
+	pod::Light area = pointLight( { 0, 0, 0 }, 1.0f, 0 ); area.type = limen::LightBehavior::AREA; area.direction = { 0, 1, 0 };
+	area.across = { 0.5f, 0, 0 }; area.along = { 0, 0, 0.25f }; area.intensity = 2.0f; area.range = 0.0f; area.cosOuter = -1.0f;
+	limen::mesh::Lighting lighting;
+	const pod::Vector3f at = { 0, 10, 0 }, down = { 0, -1, 0 };
+	lighting.choose( &area, 1, limen::matrix::identity(), at, 0.0f, false, 4 );
+	EXPECT_NEAR( lighting.at( at, down ).x, 2.0f * 0.5f / 100.0f, 2.0e-4f ); // (its area 1 x 0.5)
+	const pod::Vector3f aside = { 10, 0.01f, 0 }; // (along its plane: nothing)
+	lighting.choose( &area, 1, limen::matrix::identity(), aside, 0.0f, false, 4 );
+	EXPECT_NEAR( lighting.at( aside, { -1, 0, 0 } ).x, 0.0f, 1.0e-4f );
+	const pod::Vector3f under = { 0, -1, 0 };
+	lighting.choose( &area, 1, limen::matrix::identity(), under, 0.0f, false, 4 );
+	EXPECT_NEAR( lighting.at( under, { 0, 1, 0 } ).x, 0.0f, 1.0e-6f );
+	const pod::Vector3f close = { 0, 0.001f, 0 };
+	lighting.choose( &area, 1, limen::matrix::identity(), close, 0.0f, false, 4 );
+	EXPECT_LE( lighting.at( close, down ).x, 2.0f * 3.1416f );
+})
+
+// what comes out of an opening an area light is at the back of after bouncing in it: none with no depth or dark sides; a slot four times as deep
+// as it is wide with sides of 0.73 sends 0.078 of the light's radiance from its mouth (a 2D radiosity of 32 strips a side, worked out apart),
+// where it sends 0.123 straight out (sqrt(17) - 4); one as deep as it is wide 0.163
+TEST(Lighting_AnOpeningsMouthGlowsWithWhatBouncedInIt, {
+	EXPECT_NEAR( limen::LightBehavior::openingGlow( 0.0f, 0.1f, 0.73f ), 0.0f, 1.0e-7f );
+	EXPECT_NEAR( limen::LightBehavior::openingGlow( 0.4f, 0.1f, 0.0f ), 0.0f, 1.0e-7f );
+	EXPECT_NEAR( limen::LightBehavior::openingGlow( 0.4f, 0.1f, 0.73f ), 0.078f, 4.0e-3f );
+	EXPECT_NEAR( limen::LightBehavior::openingGlow( 0.1f, 0.1f, 0.73f ), 0.163f, 6.0e-3f );
+	EXPECT_LT( limen::LightBehavior::openingGlow( 0.4f, 0.1f, 0.5f ), limen::LightBehavior::openingGlow( 0.4f, 0.1f, 0.73f ) );
+})
+
+// a wall beside a strip's edge: the band of it 2.5 widths out takes a long strip's light as the strips' form factor has it, 1/2 (1 - z / sqrt(z^2 +
+// w^2)) at z out (its mean over the band 1/2 (h + w - sqrt(h^2 + w^2)) / h), the wall's albedo of that back; a short strip gives it less
+TEST(Lighting_AWallBesideAStripSendsBackWhatTheStripGivesIt, {
+	const float w = 0.1f, h = 0.25f, longStrip = 0.5f * ( h + w - std::sqrt( h * h + w * w ) ) / h;
+	EXPECT_NEAR( limen::LightBehavior::wallGlow( w, 40.0f, h, 0.98f ), 0.98f * longStrip, 2.0e-3f );
+	EXPECT_NEAR( limen::LightBehavior::wallGlow( w, 40.0f, h, 0.5f ), 0.5f * longStrip, 1.0e-3f );
+	EXPECT_LT( limen::LightBehavior::wallGlow( w, 2.0f, h, 0.73f ), 0.73f * longStrip );
+	EXPECT_GT( limen::LightBehavior::wallGlow( w, 2.0f, h, 0.73f ), 0.95f * 0.73f * longStrip );
+	EXPECT_NEAR( limen::LightBehavior::wallGlow( w, 2.0f, h, 0.0f ), 0.0f, 1.0e-7f );
 })
 
 // what a display shows of a light is the lightmaps' own: x / (1 + x), then gamma 1 / 2.2

@@ -32,8 +32,23 @@ namespace {
 }
 
 namespace {
+	// an area light as a point at its middle that sends as a lit surface does (the cosine from its axis, over its front), of its power times its area,
+	// and as far as a disc of its area would light what is before it at its middle (1 / (area / pi + d^2)): what the shaders' exact sum over its
+	// edges comes to past a few of its sizes; any other light as it is
+	pod::Light asPoint( const pod::Light& l ) {
+		if ( std::abs( l.type ) != limen::LightBehavior::AREA ) return l;
+		pod::Light point = l;
+		const float area = 4.0f * limen::vector::norm( l.across ) * limen::vector::norm( l.along );
+		point.type = l.type < 0 ? -limen::LightBehavior::SPOT : limen::LightBehavior::SPOT;
+		point.intensity = l.intensity * area;
+		point.cosOuter = 0.0f; point.cosInner = 0.0f; point.exponent = 1.0f; point.lobe = 1.0f;
+		point.attenuation[0] = area / 3.14159265358979f; point.attenuation[1] = 0.0f; point.attenuation[2] = 1.0f;
+		point.range = l.range > 0.0f ? l.range + limen::vector::norm( l.across ) + limen::vector::norm( l.along ) : 0.0f;
+		return point;
+	}
 	// what a light gives a draw within `radius` of `center`, the strongest of its colour's channels: 0, it does not reach it (an empty entry, off, past its range)
-	float weightOf( const pod::Light& l, const pod::Vector3f& center, float radius ) {
+	float weightOf( const pod::Light& area, const pod::Vector3f& center, float radius ) {
+		const pod::Light l = ::asPoint( area );
 		if ( !( l.intensity > 0.0f ) ) return 0.0f;
 		float weight = std::max( { l.color.x, l.color.y, l.color.z } ) * l.intensity;
 		if ( std::abs( l.type ) == limen::LightBehavior::DIRECTIONAL ) return weight;
@@ -94,7 +109,7 @@ void limen::mesh::Lighting::choose( const pod::Light* all, const size_t* chosen,
 	this->center = limen::matrix::multiply( inverse, center );
 	lights.reserve( n );
 	for ( size_t k = 0; k < n; ++k ) {
-		const auto& l = all[chosen[k]];
+		const pod::Light l = ::asPoint( all[chosen[k]] );
 		Light light;
 		light.directional = std::abs( l.type ) == 4;
 		light.position = limen::matrix::multiply( inverse, l.position );

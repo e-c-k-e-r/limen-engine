@@ -54,7 +54,7 @@ namespace {
 		return clip;
 	}
 
-	size_t addDraw( limen::gi::BrickGrid& grid, const limen::Mesh::View& view, const pod::Matrix4f& model, uint32_t material, bool light, int32_t lightmap, const Clip& clip, size_t& at, const std::chrono::steady_clock::time_point* deadline, bool& done ) {
+	size_t addDraw( limen::gi::BrickGrid& grid, const limen::Mesh::View& view, const pod::Matrix4f& model, uint32_t material, int32_t lightmap, const Clip& clip, size_t& at, const std::chrono::steady_clock::time_point* deadline, bool& done ) {
 		const auto& positions = view["position"]; const auto& indices = view["index"];
 		const bool hasNormals = view.has( "normal" ) && view["normal"].valid();
 		const bool hasSt = lightmap >= 0 && view.has( "st" ) && view["st"].valid();
@@ -80,7 +80,6 @@ namespace {
 			shading = limen::matrix::multiply<float>( model, shading, 0.0f );
 			triangle.normal = limen::vector::dot( shading, shading ) > 1.0e-8f ? limen::vector::normalize( shading ) : limen::vector::normalize( geometric );
 			triangle.material = material;
-			triangle.light = light;
 			triangle.lightmap = hasSt ? lightmap : -1;
 			grid.add( triangle );
 			++added;
@@ -93,11 +92,6 @@ bool limen::gi::stopsLight( const limen::graph::Resources& resources, int32_t ma
 	if ( materialID < 0 || materialID >= (int32_t) resources.materials.keys.size() ) return true;
 	const auto it = resources.materials.map.find( resources.materials.keys[materialID] );
 	return it == resources.materials.map.end() || limen::renderer::stopsLight( it->second );
-}
-bool limen::gi::sendsLight( const limen::graph::Resources& resources, int32_t materialID ) {
-	if ( materialID < 0 || materialID >= (int32_t) resources.materials.keys.size() ) return false;
-	const auto it = resources.materials.map.find( resources.materials.keys[materialID] );
-	return it != resources.materials.map.end() && it->second.colorLight[0] + it->second.colorLight[1] + it->second.colorLight[2] > 0.0f;
 }
 
 size_t limen::gi::meshChanged( limen::Object& root, int32_t meshID, double budgetMs ) {
@@ -179,8 +173,7 @@ size_t limen::gi::meshChanged( limen::Object& root, int32_t meshID, double budge
 			while ( target.drawAt < ids.size() ) {
 				const uint32_t id = ids[target.drawAt];
 				bool done = true;
-				const uint32_t material = primitives && id < primitives->size() && 0 <= (*primitives)[id].instance.materialID ? (uint32_t) (*primitives)[id].instance.materialID : 0;
-				target.triangles += addDraw( target.grid, mesh.buffer_views[id], model, material, limen::gi::sendsLight( resources, (int32_t) material ), primitives && id < primitives->size() ? (*primitives)[id].instance.lightmapID : -1, clip, target.triangleAt, budgetMs > 0.0 ? &deadline : NULL, done );
+				target.triangles += addDraw( target.grid, mesh.buffer_views[id], model, primitives && id < primitives->size() && 0 <= (*primitives)[id].instance.materialID ? (uint32_t) (*primitives)[id].instance.materialID : 0, primitives && id < primitives->size() ? (*primitives)[id].instance.lightmapID : -1, clip, target.triangleAt, budgetMs > 0.0 ? &deadline : NULL, done );
 				if ( !done ) break;
 				target.triangleAt = 0; ++target.drawAt;
 			}
@@ -549,6 +542,7 @@ uint32_t limen::gi::lightEpoch( const pod::Light* lights, size_t count ) {
 		feed( &i, sizeof(i) ); feed( &light.type, sizeof(light.type) ); feed( &light.direction, sizeof(light.direction) );
 		if ( light.type == limen::LightBehavior::DIRECTIONAL ) continue;
 		feed( &light.position, sizeof(light.position) ); feed( &light.range, sizeof(light.range) ); feed( &light.cosOuter, sizeof(light.cosOuter) );
+		if ( light.type == limen::LightBehavior::AREA ) { feed( &light.across, sizeof(light.across) ); feed( &light.along, sizeof(light.along) ); feed( &light.recess, sizeof(light.recess) ); feed( &light.glow, sizeof(light.glow) ); feed( &light.wall, sizeof(light.wall) ); feed( &light.wallEdge, sizeof(light.wallEdge) ); feed( &light.wallHeight, sizeof(light.wallHeight) ); }
 	}
 	hash ^= hash >> 33; hash *= 0xFF51AFD7ED558CCDull; hash ^= hash >> 33;
 	const uint32_t epoch = uint32_t( hash ) ^ uint32_t( hash >> 32 );

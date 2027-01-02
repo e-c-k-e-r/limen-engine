@@ -327,6 +327,9 @@ namespace {
 		float cosInner = -1.0f;
 		float exponent = 1.0f;
 		float lobe = 0.0f; // pod::Light::lobe
+		pod::Vector3f across = {0,0,0}, along = {0,0,0}; // an area light's half sides, pod::Light::across
+		float recess = 0.0f, glow = 0.0f; // pod::Light::recess, ::glow
+		float wall = 0.0f, wallEdge = 0.0f, wallHeight = 0.0f; // pod::Light::wall, ::wallEdge, ::wallHeight
 		float spread = 0.0f; // a sun's, radians
 		float attenuation[3] = { 0.0f, 0.0f, 0.0f }; // Source's point or spot falloff
 		bool map = false; // has a shadow map; `shadows`: read this frame
@@ -397,6 +400,17 @@ namespace {
 			// a sun shines along its forward
 			if ( std::abs(metadata.type) == limen::LightBehavior::DIRECTIONAL ) {
 				info.direction = limen::vector::normalize( limen::quaternion::rotate( flatten.orientation, pod::Vector3f{ 0, 0, 1 } ) );
+			}
+			// an area light faces its forward, its width along its right and its height along its up
+			if ( std::abs(metadata.type) == limen::LightBehavior::AREA ) {
+				info.direction = limen::vector::normalize( limen::quaternion::rotate( flatten.orientation, pod::Vector3f{ 0, 0, 1 } ) );
+				info.across = limen::vector::normalize( limen::quaternion::rotate( flatten.orientation, pod::Vector3f{ 1, 0, 0 } ) ) * ( metadata.size.x * 0.5f );
+				info.along = limen::vector::normalize( limen::quaternion::rotate( flatten.orientation, pod::Vector3f{ 0, 1, 0 } ) ) * ( metadata.size.y * 0.5f );
+				info.recess = metadata.recess;
+				info.glow = metadata.glow;
+				info.wall = metadata.wall;
+				info.wallEdge = float( metadata.wall > 0.0f ? metadata.wallEdge : limen::LightBehavior::NO_EDGE );
+				info.wallHeight = metadata.wallHeight;
 			}
 		}
 		// sorted by type and placement, not graph order, which varies between runs: the GI grid's masks index buffer slots and persist across runs
@@ -566,7 +580,14 @@ namespace {
 						.cosInner = info.cosInner,
 						.exponent = info.exponent,
 						.attenuation = { info.attenuation[0], info.attenuation[1], info.attenuation[2] },
+						.across = info.across,
 						.lobe = info.lobe,
+						.along = info.along,
+						.recess = info.recess,
+						.glow = info.glow,
+						.wall = info.wall,
+						.wallEdge = info.wallEdge,
+						.wallHeight = info.wallHeight,
 					});
 				} else {
 					// a cascaded sun has an entry per cascade, each lighting from its distance to the next; the last lights the rest
@@ -594,7 +615,14 @@ namespace {
 							.cascadeFar = cascadeFar,
 							.spread = info.spread,
 							.attenuation = { info.attenuation[0], info.attenuation[1], info.attenuation[2] },
+							.across = info.across,
 							.lobe = info.lobe,
+							.along = info.along,
+							.recess = info.recess,
+							.glow = info.glow,
+							.wall = info.wall,
+							.wallEdge = info.wallEdge,
+							.wallHeight = info.wallHeight,
 						});
 					}
 				}

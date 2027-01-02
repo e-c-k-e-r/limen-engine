@@ -5,6 +5,25 @@
 
 // only the lights that move (type < 0): the part of a voxel's light that a lightmap has not (the GI's moving channel)
 static bool lambertMovingOnly = false;
+// the surface it lights is this wide (a voxel's: giLitPass), 0 a point: an area light's light over it is the mean of nine places across it, not
+// what its middle has (a strip under a ceiling puts the most of its light on the wall under it within centimetres of itself, which a voxel's
+// middle a voxel down missed: the grid's bounce of such a light was 0.6 of the paths', of a lamp's 0.84)
+static float lambertFootprint = 0.0;
+// (and none of it inside the opening it is at the back of, where the grid has no room: what it gives the opening's sides comes into the room as
+// its mouth's glow, pod::Light::glow, and the voxels at the mouth, of those sides, were that light again)
+float areaIncidenceOver( Light light, float3 P, float3 N, float width ) {
+	float3 toward; float reach;
+	if ( width <= 0.0 ) return areaIncidence( light, P, N, toward, reach );
+	const float3 t = normalize( abs( N.y ) < 0.99 ? cross( float3( 0, 1, 0 ), N ) : cross( float3( 1, 0, 0 ), N ) ), b = cross( N, t );
+	float sum = 0.0;
+	[unroll] for ( int u = -1; u <= 1; ++u ) [unroll] for ( int v = -1; v <= 1; ++v ) {
+		const float3 at = P + ( t * float( u ) + b * float( v ) ) * ( width / 3.0 );
+		if ( light.recess > 0.0 && dot( at - light.position, light.direction ) <= light.recess ) continue;
+		if ( areaOnWall( light, at ) ) continue; // (the band of the wall beside it sends what it gives there: pod::Light::wall)
+		sum += areaIncidence( light, at, N, toward, reach );
+	}
+	return sum / 9.0;
+}
 void lambert() {
 #if LIGHTING_IN_WORLD_SPACE
 	const float3 POSITION = surface.position.world;
@@ -26,7 +45,7 @@ void lambert() {
 	#else
 		// skip if surface is already baked, and this isn't a dynamic light (or only the dynamic ones are asked for: the grid's moving light)
 		if ( ( surface.material.lightmapped || lambertMovingOnly ) && lights[i].type >= 0 ) continue;
-		if ( lights[i].power <= 0.0 || lightMasked( i ) ) continue;
+		if ( lights[i].power <= 0.0 || ( lightMasked( i ) && !shadowMapped( lights[i] ) ) ) continue;
 		// sky is outside the world, only the sun reaches it
 		if ( surface.object.flags.x == 1u && !isDirectional( lights[i] ) ) continue;
 	#endif
@@ -56,11 +75,17 @@ void lambert() {
 			Li = directionToLight( lights[i] );
 			Lattenuation = 1.0;
 		}
+		// the cosine at the surface; an area light's is in what it gives (areaIncidence)
+		float cosLi = DOT( NORMAL, Li );
+		if ( isArea( lights[i] ) ) {
+			Lattenuation = areaIncidenceOver( lights[i], surface.position.world, surface.normal.world, lambertFootprint );
+			cosLi = 1.0;
+		}
 		// skip if attenuation factor is too low
 	//	if ( Lattenuation <= LIGHT_POWER_CUTOFF ) continue;
 		// skip the shadow map lookup for what cannot light the surface
 		const float Lwindow = lightWindow( lights[i], surface.position.world );
-		if ( Lattenuation * Lwindow <= 0.0 || DOT( NORMAL, Li ) <= 0.0 ) continue;
+		if ( Lattenuation * Lwindow <= 0.0 || cosLi <= 0.0 ) continue;
 		// ray cast if our surface is occluded from the light
 		const float Lshadow = shadowFactor( lights[i], 0.0 );
 		// skip if our shadow factor is too low
@@ -69,8 +94,6 @@ void lambert() {
 		const float3 Lr = lights[i].color.rgb * lights[i].power * Lattenuation * Lshadow * Lwindow;
 		// skip if our radiance is too low
 	//	if ( Lr <= LIGHT_POWER_CUTOFF ) continue;
-		// angle of incoming light
-		const float cosLi = DOT(NORMAL, Li);
 
 		const float3 diffuse = surface.material.albedo.rgb;
 		const float3 specular = float3(0);

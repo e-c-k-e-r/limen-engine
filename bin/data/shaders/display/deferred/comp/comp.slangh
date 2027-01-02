@@ -528,6 +528,7 @@ void directLighting() {
 #endif
 	if ( !paths ) ambientLighting( probeReflected ? 1.0 - surface.material.metallic : 1.0 ); // (a metal's ambient is its reflection, its probe's when it has one)
 	surface.light.rgb += surface.material.indirect.rgb; // add indirect lighting
+	giShadowsTraced = true; // (the lights with no map are shadowed by the grid: giShadow)
 	if ( !lightMaskPrepared ) lightMaskPrepare();
 	lightMaskPrepared = false;
 #if PBR

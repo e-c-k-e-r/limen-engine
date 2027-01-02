@@ -814,6 +814,8 @@ bool limen::graph::make( limen::Object& root, int32_t index, limen::Object& enti
 		light.set( "light.color", color );
 		light.set( "light.shadows", lights.shadows );
 		light.set( "light.dynamic", moves );
+		// (an area light has no shadow map: a map is a frustum, it lights a half space; its shadows are the grid's masks', the rays')
+		if ( type == limen::LightBehavior::AREA ) light.set( "light.shadows", false );
 
 		if ( type == SPOT && outer < 180.0f ) {
 			light.set( "light.type", SPOT );

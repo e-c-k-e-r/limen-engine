@@ -47,6 +47,42 @@ void giApply( GIResult sum ) {
 	if ( sum.hasTransmitted ) surface.fragment.rgb += sum.transmitted;
 }
 
+// a light with no shadow map of its own: how much of it reaches the surface, by the grid: what the light masks of the voxels about it say (the
+// rays a mask is made by, giLightVisible, from the voxels off it, weighed by how near each is: shadowMaskSeen), else a ray through the static
+// field to it from a voxel off the surface (as the masks' are, stopped half a metre short of it: a lamp in its fixture); an area light's what
+// the surface itself sees of it through its opening (areaSeen), its ray to the point of that nearest it. Only
+// the frame's surfaces' (giShadowsTraced), the light's number in giShadowLight: a voxel's lighting has its own mask
+static bool giShadowsTraced = false;
+static uint giShadowLight = 0xFFFFFFFFu;
+#if defined(GI) && GI
+float giShadowRay( float3 origin, float3 target ) {
+	const float3 to = target - origin;
+	const float distance = length( to );
+	if ( distance <= 0.5 ) return 1.0;
+	return giLightRay( origin, to / distance, distance - 0.5, GI_LAMP_STOP ) < 0.0 ? 1.0 : 0.0;
+}
+float giShadow( Light light, float def ) {
+	// (a view model's lights are those the masks at the eye let be: lightMaskPrepare)
+	if ( !giShadowsTraced || isDirectional( light ) || !giStaticPresent() || surface.object.flags.x == 2u ) return 1.0;
+	float2 lo, hi;
+	if ( isArea( light ) && !areaSeen( light, surface.position.world, lo, hi ) && !areaGlows( light, surface.position.world ) ) return areaWallSeen( light, surface.position.world ) ? 1.0 : 0.0; // (its wall's band alone)
+	if ( !shadowMaskGathered ) shadowMaskGather( surface.position.world, surface.normal.world );
+	const float masked = giShadowLight != 0xFFFFFFFFu ? shadowMaskSeen( giShadowLight ) : -1.0;
+	if ( masked >= 0.0 ) return masked;
+	// (where no voxel about it has a mask, what moves: one ray, to an area light's point nearest it in its opening's mouth)
+	const float3 origin = surface.position.world + surface.normal.world * ( giStaticVoxelSize() * 0.6 );
+	return giShadowRay( origin, lightPoint( light, surface.position.world ) );
+}
+// whether the grid's shadow of light number i leaves nothing of it here (the masks about the surface say none of it reaches it), before what it
+// gives is worked out
+bool giShadowHides( uint i ) {
+	if ( !giShadowsTraced || !giStaticPresent() || shadowMapped( lights[i] ) ) return false;
+	if ( !shadowMaskGathered ) shadowMaskGather( surface.position.world, surface.normal.world );
+	return shadowMaskNone( i );
+}
+#else
+bool giShadowHides( uint i ) { return false; }
 float giShadow( Light light, float def ) {
 	return 1.0;
 }
+#endif

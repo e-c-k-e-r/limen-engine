@@ -8,6 +8,10 @@
 static const float LIGHT_SOURCE_RADIUS = 0.1;
 static const float SUN_ANGULAR_RADIUS = 0.0047;
 
+// the distance a light's lobe is widened by (pbrBrdfLobes): an area light's as a light of LIGHT_SOURCE_RADIUS as far off as its size makes it
+float pbrLobeDistance( float distance, float size ) {
+	return size > LIGHT_SOURCE_RADIUS ? distance * LIGHT_SOURCE_RADIUS / size : distance;
+}
 // what a surface scatters of one light, without the radiance and cosine (caller's)
 void pbrBrdfLobes( float3 N, float3 Lo, float3 Li, float Ldistance, bool sun, float3 F0, float3 energy, float alpha, float3 albedo, float metallic, out float3 diffuse, out float3 specular ) {
 	const float3 Lh = normalize(Li + Lo);
@@ -60,7 +64,8 @@ float pbrLightWeight( uint i ) {
 		Lattenuation = 1.0;
 	}
 	const float Lwindow = lightWindow( lights[i], surface.position.world );
-	const float cosLi = dot( N, Li );
+	float cosLi = dot( N, Li );
+	if ( isArea( lights[i] ) ) { float reach; Lattenuation = areaIncidence( lights[i], surface.position.world, N, Li, reach ); cosLi = 1.0; }
 	if ( Lattenuation * Lwindow <= 0.0 || cosLi <= 0.0 ) return 0.0;
 	return luma( lights[i].color.rgb ) * lights[i].power * Lattenuation * Lwindow * cosLi;
 }
@@ -96,11 +101,18 @@ float3 pbrLightGives( uint i ) {
 		Lattenuation = 1.0;
 	}
 	const float Lwindow = lightWindow( lights[i], POSITION );
-	const float cosLi = dot( NORMAL, Li );
+	float cosLi = dot( NORMAL, Li ), Lspread = Ldistance;
+	if ( isArea( lights[i] ) ) {
+		float reach, size;
+		Lattenuation = areaLight( lights[i], POSITION, NORMAL, normalize( surface.ray.origin - POSITION ), Li, reach, size );
+		Lspread = pbrLobeDistance( reach, size );
+		cosLi = 1.0;
+	}
 	if ( Lattenuation * Lwindow <= 0.0 || cosLi <= 0.0 ) return float3( 0 );
+	giShadowLight = i;
 	const float Lshadow = shadowFactor( lights[i], 0.0 );
 	const float3 Lr = lights[i].color.rgb * lights[i].power * Lattenuation * Lshadow * Lwindow;
-	return pbrBrdf( NORMAL, normalize( surface.ray.origin - POSITION ), Li, Ldistance, isDirectional( lights[i] ), F0, energy, alpha, surface.material.albedo.rgb, surface.material.metallic ) * Lr * cosLi;
+	return pbrBrdf( NORMAL, normalize( surface.ray.origin - POSITION ), Li, Lspread, isDirectional( lights[i] ), F0, energy, alpha, surface.material.albedo.rgb, surface.material.metallic ) * Lr * cosLi;
 }
 
 // light of the weak lights as one sample, zero when not traced this frame
@@ -220,15 +232,31 @@ void pbr() {
 			Li = directionToLight( lights[i] );
 			Lattenuation = 1.0;
 		}
+		// the cosine at the surface, the distance its lobe is widened by; an area light's cosine is in what it gives (areaLight), its lobe by its size
+		float cosLi = DOT( NORMAL, Li ), Lspread = Ldistance;
+		if ( isArea( lights[i] ) ) {
+			// (what the grid's shadow leaves none of is not worked out: giShadowHides)
+			if ( giShadowHides( i ) ) continue;
+			float3 toward; float reach, size;
+			Lattenuation = areaLight( lights[i], surface.position.world, surface.normal.world, normalize( surface.ray.origin - surface.position.world ), toward, reach, size );
+		#if LIGHTING_IN_WORLD_SPACE
+			Li = toward;
+		#else
+			Li = normalize( mul( VIEW_MATRIX, float4( toward, 0 ) ).xyz );
+		#endif
+			Lspread = pbrLobeDistance( reach, size );
+			cosLi = 1.0;
+		}
 		// skip if attenuation factor is too low
 	//	if ( Lattenuation <= LIGHT_POWER_CUTOFF ) continue;
 		// skip the shadow map lookup for what cannot light the surface
 		const float Lwindow = lightWindow( lights[i], surface.position.world );
-		if ( Lattenuation * Lwindow <= 0.0 || DOT( NORMAL, Li ) <= 0.0 ) continue;
+		if ( Lattenuation * Lwindow <= 0.0 || cosLi <= 0.0 ) continue;
 	#if RT && !BAKE && !MULTISAMPLING
 		if ( pbrWeakTaken && ( ( pbrWeakBits[i >> 5u] >> ( i & 31u ) ) & 1u ) != 0u ) continue;
 	#endif
 		// ray cast if our surface is occluded from the light
+		giShadowLight = i; // (giShadow reads its masks by it)
 		const float Lshadow = shadowFactor( lights[i], 0.0 );
 		// skip if our shadow factor is too low
 //		if ( Lshadow <= LIGHT_POWER_CUTOFF ) continue; // in case of any divergence
@@ -236,15 +264,13 @@ void pbr() {
 		const float3 Lr = lights[i].color.rgb * lights[i].power * Lattenuation * Lshadow * Lwindow;
 		// skip if our radiance is too low
 	//	if ( Lr <= LIGHT_POWER_CUTOFF ) continue;
-		// angle of incoming light
-		const float cosLi = DOT(NORMAL, Li);
 	#if FORWARD
 		float3 diffuse, specular;
-		pbrBrdfLobes( NORMAL, Lo, Li, Ldistance, isDirectional( lights[i] ), F0, energy, alpha, surface.material.albedo.rgb, surface.material.metallic, diffuse, specular );
+		pbrBrdfLobes( NORMAL, Lo, Li, Lspread, isDirectional( lights[i] ), F0, energy, alpha, surface.material.albedo.rgb, surface.material.metallic, diffuse, specular );
 		surface.light.rgb += ( diffuse + specular ) * Lr * cosLi;
 		pbrSpecular += specular * Lr * cosLi;
 	#else
-		surface.light.rgb += pbrBrdf( NORMAL, Lo, Li, Ldistance, isDirectional( lights[i] ), F0, energy, alpha, surface.material.albedo.rgb, surface.material.metallic ) * Lr * cosLi;
+		surface.light.rgb += pbrBrdf( NORMAL, Lo, Li, Lspread, isDirectional( lights[i] ), F0, energy, alpha, surface.material.albedo.rgb, surface.material.metallic ) * Lr * cosLi;
 	#endif
 		surface.light.a += lights[i].power * Lattenuation * Lshadow;
 	}

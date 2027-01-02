@@ -92,9 +92,6 @@ namespace pod {
 		// its tinted reflection (Flags::TINTED_REFLECTION): the tint, and in its alpha how far toward its square it goes (Source's $envmaptint,
 		// $envmapcontrast)
 		pod::Vector4f colorReflection = { 1, 1, 1, 0 };
-		// the light it sends as a light source, apart from how it is drawn (Source's texture lights, lights.rad: a panel drawn as its texture
-		// lights the room as its rad says): the radiance the GI's grid takes of it in place of its glow; none when black
-		pod::Vector4f colorLight = { 0, 0, 0, 0 };
 	};
 
 	struct LIMEN_API Texture {

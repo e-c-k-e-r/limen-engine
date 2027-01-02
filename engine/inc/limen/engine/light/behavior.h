@@ -9,6 +9,7 @@
 #include <limen/engine/property/property.h>
 
 #include <atomic>
+#include <algorithm>
 
 namespace limen {
 	namespace LightBehavior {
@@ -16,7 +17,10 @@ namespace limen {
 		// property change flags
 		enum Changes : uint32_t { MAP = 1, REACH = 2 }; // its shadow map, its reach
 		// `light.type`; pod::Light and the shaders read the number, negated for a light that moves
-		enum Type : int32_t { NONE = 0, POINT = 1, SPOT = 2, DIRECTIONAL = 4 };
+		// (AREA: a rectangle `light.size` across, facing its forward, that sends as a lit surface does: VRAD's texture lights)
+		enum Type : int32_t { NONE = 0, POINT = 1, SPOT = 2, DIRECTIONAL = 4, AREA = 8 };
+		// an edge of an area light by its up and right (`light.wall.edge`; pod::Light::wallEdge's number)
+		enum Edge : int32_t { NO_EDGE = 0, TOP_EDGE = 1, BOTTOM_EDGE = 2, RIGHT_EDGE = 3, LEFT_EDGE = 4 };
 		LIMEN_BEHAVIOR_DEFINE_TYPE();
 		EXT_BEHAVIOR_DEFINE_TRAITS();
 		EXT_BEHAVIOR_DEFINE_FUNCTIONS();
@@ -42,6 +46,16 @@ namespace limen {
 			bool coneCosine = false; // its light goes as the cosine of its angle from its axis as well (Source's spots)
 			// a sun's angular width in degrees, Source's SunSpreadAngle; softens its shadows
 			float spread = 0.0f;
+			// an area light's width (along its right) and height (along its up), in metres, and how deep it is in an opening of its shape (pod::Light::recess)
+			pod::Vector2f size = {};
+			float recess = 0.0f;
+			float recessAlbedo = 0.5f; // the opening's sides' (what bounces in it: pod::Light::glow)
+			float glow = 0.0f; // what of its light its opening's mouth sends after bouncing in it, openingGlow's of the three: set by reached()
+			// a wall beside one of its edges reaching out in front of it (a strip in a wall's corner), by its up and right, and what the wall sends
+			// back; the band of it that sends what the light gives it, as a share of its radiance, and how far out (pod::Light::wall): set by reached()
+			Edge wallEdge = NO_EDGE;
+			float wallAlbedo = 0.5f;
+			float wall = 0.0f, wallHeight = 0.0f;
 			// point or spot falloff, see pod::Light::attenuation; all 0 is the engine's own
 			float attenuation[3] = { 0.0f, 0.0f, 0.0f };
 			// cascade reach of a directional light in metres from the eye
@@ -67,7 +81,25 @@ namespace limen {
 
 			static const limen::property::Table& properties();
 		);
-		inline void reached( State& m ) { m.radius = m.range > 0.0f ? pod::Vector2f{ 0.001f, m.range } : ( m.planes.x > 0.0f && m.planes.y > 0.0f ) ? m.planes : pod::Vector2f{ 0.001f, 32.0f }; }
+		// what of an area light's light comes out of the mouth of an opening of its shape `depth` deep and `width` across (the light at its back)
+		// after it bounced off its sides of `albedo`, as a share of its radiance: the opening taken as a long channel, the radiosity of its sides
+		// cut into strips along its depth (their view of each other, the light and the mouth by crossed strings), the light sending and taking none
+		float LIMEN_API openingGlow( float depth, float width, float albedo );
+		// what of an area light's light a wall beside one of its edges sends back from the band of it `height` out from the edge, as a share of its
+		// radiance: the wall's `albedo` times the mean of the light's form factor over the band (`width` the light's side across the edge, `length`
+		// the edge's); the band is 2.5 widths out, which takes 0.81 of what a long strip gives the wall
+		float LIMEN_API wallGlow( float width, float length, float height, float albedo );
+		inline void reached( State& m ) {
+			m.radius = m.range > 0.0f ? pod::Vector2f{ 0.001f, m.range } : ( m.planes.x > 0.0f && m.planes.y > 0.0f ) ? m.planes : pod::Vector2f{ 0.001f, 32.0f };
+			m.glow = m.type == AREA ? openingGlow( m.recess, std::min( m.size.x, m.size.y ), m.recessAlbedo ) : 0.0f;
+			m.wall = 0.0f; m.wallHeight = 0.0f;
+			if ( m.type == AREA && m.wallEdge != NO_EDGE && !( m.recess > 0.0f ) ) {
+				const bool upright = m.wallEdge == TOP_EDGE || m.wallEdge == BOTTOM_EDGE; // (an edge along its right: its width across it is its height)
+				const float width = upright ? m.size.y : m.size.x, length = upright ? m.size.x : m.size.y;
+				m.wallHeight = 2.5f * width;
+				m.wall = wallGlow( width, length, m.wallHeight, m.wallAlbedo );
+			}
+		}
 		// draw never-drawn maps first, then changed ones starved `starve` frames, then the rest nearest first, up to `budget`
 		struct ShadowCandidate {
 			size_t index = 0;

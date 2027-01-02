@@ -23,5 +23,14 @@ namespace ext {
 		// radiance L gives a receiver L times the cosine-weighted solid angle it fills, as the patches give intensity * cos / d^2 over it);
 		// emitters on no face (a brush entity's, moved from where its faces are) are counted in `unplaced`
 		limen::stl::unordered_map<int32_t, pod::Vector3f> textureLights( const limen::stl::vector<EmittingFace>& faces, const limen::stl::vector<SurfaceEmitter>& emitters, size_t* unplaced = NULL );
+		// a texture light as an area light (limen::LightBehavior::AREA): a rectangle about `centre` facing `normal`, `across` and `along` half its
+		// sides (`across` along the longer), sending `radiance`
+		struct LightRectangle {
+			pod::Vector3f centre, normal, across, along, radiance;
+			int32_t key = -1;
+		};
+		// the rectangles of the faces with a radiance (by their key): a face's is the one about it along its longest edge, its radiance scaled by how
+		// much of that it is (a rectangle sends what the face did); the faces of one plane and radiance that make a rectangle together are one
+		limen::stl::vector<LightRectangle> lightRectangles( const limen::stl::vector<EmittingFace>& faces, const limen::stl::unordered_map<int32_t, pod::Vector3f>& radiance );
 	}
 }

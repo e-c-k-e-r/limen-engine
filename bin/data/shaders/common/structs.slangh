@@ -71,11 +71,20 @@ struct Light {
 	float attenuation0;
 	float attenuation1;
 	float attenuation2;
+	// an area light's (type 8) half sides: the rectangle about `position` that sends its light along `direction` (see pod::Light)
+	float3 across;
 	// 1: a spot's light goes as the cosine of its angle from its axis as well (Source's spots), 0 not (see pod::Light)
 	float lobe;
-	float padding0;
-	float padding1;
-	float padding2;
+	float3 along;
+	// an area light at the back of an opening of its own shape this deep (see pod::Light), and the share of its radiance the opening's mouth sends
+	// of what bounces in it
+	float recess;
+	float glow;
+	// a wall beside one of its edges that the light washes (see pod::Light): the share of its radiance the band of it sends, which edge (0 none,
+	// 1 +along, 2 -along, 3 +across, 4 -across), how far out the band goes
+	float wall;
+	float wallEdge;
+	float wallHeight;
 };
 
 struct Material {
@@ -125,9 +134,6 @@ struct Material {
 
 	// its tinted reflection's tint, and how far toward its square (see pod::Material::Flags::TINTED_REFLECTION)
 	float4 colorReflection;
-
-	// the radiance it sends as a light source, in place of its glow, where not black (see pod::Material)
-	float4 colorLight;
 };
 static const int MATERIAL_UNLIT = 1;
 static const int MATERIAL_TINTED_REFLECTION = 4;

@@ -1,3 +1,4 @@
+#include <cstddef>
 
 #include <limen/utils/renderer/material.h>
 #include <limen/engine/animation/clip.h>
@@ -29,12 +30,25 @@ namespace pod {
 		alignas(4) float spread = 0.0f;
 		// light falloff 1 / (a0 + a1 d + a2 d^2), d in metres (min 1 cm), all 0 is 1 / (1 + d^2)
 		alignas(4) float attenuation[3] = {};
+		// an area light (type AREA): half its sides, the rectangle about `position` that sends its light along `direction` (both 0: none)
+		pod::Vector3f across = {};
 		// 1: a spot's light goes as the cosine of its angle from its axis as well, within its inner cone too (Source's: VRAD's and its engine's dot2);
 		// 0 not
 		alignas(4) float lobe = 0.0f;
-		alignas(4) float padding[3] = {};
+		pod::Vector3f along = {};
+		// an area light at the back of an opening of its own shape this deep (a strip up a slot): what it gives is what is seen of it through that
+		alignas(4) float recess = 0.0f;
+		// and what of its light bounces about in that opening and comes out of its mouth, as a lit surface there of this share of its radiance
+		alignas(4) float glow = 0.0f;
+		// a wall beside one of its edges, reaching out in front of it (a strip in a wall's corner): the band of that wall `wallHeight` out from the
+		// edge sends this share of its radiance, what the wall gives back of what the light gives it (the GI's grid, a surface a voxel, holds no
+		// band thinner than a voxel at a corner); `wallEdge` which edge: 0 none, 1 +along, 2 -along, 3 +across, 4 -across
+		alignas(4) float wall = 0.0f;
+		alignas(4) float wallEdge = 0.0f;
+		alignas(4) float wallHeight = 0.0f;
 	};
-	static_assert( sizeof(pod::Light) == 240, "the light buffer is read by the shaders (structs.slangh): change both" );
+	static_assert( sizeof(pod::Light) == 272, "the light buffer is read by the shaders (structs.slangh): change both" );
+	static_assert( offsetof(pod::Light, across) == 224 && offsetof(pod::Light, along) == 240, "a float3 of the shaders' is on 16 bytes" );
 	//
 	struct LIMEN_API Skin {
 		limen::stl::string name = "";

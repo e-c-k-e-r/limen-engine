@@ -49,6 +49,50 @@ void lightMaskGather( float3 P, float3 N ) {
 		lightMaskBases[lightMaskCount] = base; ++lightMaskCount;
 	}
 }
+// the voxels about a surface a voxel off it and how much each counts by how near it is (trilinear), for the grid's shadows (giShadow): what reaches
+// the surface of a light is what reaches those voxels of it, as smooth as the grid is fine, not in their blocks
+static uint shadowMaskBases[8];
+static float shadowMaskWeights[8];
+static uint shadowMaskCount = 0u;
+static bool shadowMaskGathered = false;
+// which lights any of them sees, a bit each (up to 256: a tile's lights), read once: a light none sees is left at one bit's test
+static uint shadowMaskAny[8];
+void shadowMaskGatherAt( float3 P, float3 N, float off ) {
+	const float voxelSize = giStaticVoxelSize();
+	const float3 q = ( P + N * ( voxelSize * off ) ) / voxelSize - 0.5;
+	const float3 low = floor( q ), f = q - low;
+	[unroll] for ( uint c = 0u; c < 8u; ++c ) {
+		const float3 corner = float3( c & 1u, ( c >> 1u ) & 1u, ( c >> 2u ) & 1u );
+		const uint base = giLightMaskAt( ( low + corner + 0.5 ) * voxelSize );
+		if ( base == LIGHT_NO_MASK ) continue;
+		const float3 w = lerp( 1.0 - f, f, corner );
+		shadowMaskBases[shadowMaskCount] = base; shadowMaskWeights[shadowMaskCount] = w.x * w.y * w.z; ++shadowMaskCount;
+		const uint words = min( giLightMask[0], 8u );
+		for ( uint k = 0u; k < words; ++k ) shadowMaskAny[k] |= giLightMask[base + k];
+	}
+}
+// a voxel off it, else (what moves, the static world's surfaces further off: a lift's inside) three
+void shadowMaskGather( float3 P, float3 N ) {
+	shadowMaskCount = 0u;
+	shadowMaskGathered = true;
+	[unroll] for ( uint w = 0u; w < 8u; ++w ) shadowMaskAny[w] = 0u;
+	shadowMaskGatherAt( P, N, 1.0 );
+	if ( shadowMaskCount == 0u ) shadowMaskGatherAt( P, N, 3.0 );
+}
+// whether the masks about the surface (shadowMaskGather) all say light number `light` is not seen: false where they say nothing
+bool shadowMaskNone( uint light ) {
+	return shadowMaskCount > 0u && light < min( giLightMask[0], 8u ) * 32u && ( ( shadowMaskAny[light >> 5u] >> ( light & 31u ) ) & 1u ) == 0u;
+}
+// how much of light number `light` reaches the surface by the masks about it (shadowMaskGather), -1 where none of them says
+float shadowMaskSeen( uint light ) {
+	if ( shadowMaskCount == 0u || light >= giLightMask[0] * 32u ) return -1.0;
+	float seen = 0.0, total = 0.0;
+	for ( uint k = 0u; k < shadowMaskCount; ++k ) {
+		total += shadowMaskWeights[k];
+		if ( ( ( giLightMask[shadowMaskBases[k] + ( light >> 5u )] >> ( light & 31u ) ) & 1u ) != 0u ) seen += shadowMaskWeights[k];
+	}
+	return total > 1.0e-4 ? seen / total : -1.0;
+}
 // which lights may be left out of a surface, worked out once by whichever asks first: only a view model's, the eye's, a voxel back from what it
 // looks at (what of it reaches past the eye, into a wall or a portal, is not in there). A surface takes none: a voxel's mask is what the static
 // surface nearest it sees, and beside a door, a lift or a cube that is not what they see (black blocks, whole props dark); the masks are which
@@ -62,6 +106,8 @@ void lightMaskPrepare() {
 	if ( base != LIGHT_NO_MASK ) { lightMaskBases[0] = base; lightMaskCount = 1u; }
 }
 #else
+float shadowMaskSeen( uint light ) { return -1.0; }
+bool shadowMaskNone( uint light ) { return false; }
 bool lightMasked( uint light ) { return false; }
 static bool lightMaskPrepared = false;
 void lightMaskPrepare() { lightMaskPrepared = true; }

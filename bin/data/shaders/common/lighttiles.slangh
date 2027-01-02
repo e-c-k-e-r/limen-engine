@@ -44,10 +44,16 @@ bool tileWants( Light light, uint flags, float3 lo, float3 hi, float dMin, float
 	}
 	// sky and lightmapped surfaces skip the world's lights
 	if ( !world || !stays ) return false;
-	// the range: nothing is given past the radius (a light with none has no end)
+	// the range: nothing is given past the radius (a light with none has no end), an area light's from its rectangle
 	if ( light.radius > 0.0 ) {
 		const float3 q = max( max( lo - light.position, light.position - hi ), float3( 0.0 ) );
-		if ( dot( q, q ) > light.radius * light.radius * 1.001 ) return false;
+		const float reach = light.radius + ( isArea( light ) ? length( light.across ) + length( light.along ) + light.wallHeight : 0.0 );
+		if ( dot( q, q ) > reach * reach * 1.001 ) return false;
+	}
+	// nothing behind an area light, but for what the band of the wall beside it lights (the ceiling about a strip in its corner)
+	if ( isArea( light ) && !( light.wall > 0.0 ) ) {
+		const float3 corner = lerp( lo, hi, step( float3( 0.0 ), light.direction ) );
+		if ( dot( corner - light.position, light.direction ) <= 0.0 ) return false;
 	}
 	// distance of the sphere's centre from the spot's cone surface
 	if ( light.cosOuter > 0.0 && light.cosOuter < 1.0 ) {

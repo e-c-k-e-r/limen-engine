@@ -192,6 +192,22 @@ float ptLight( uint i, float3 P, float3 N, out float3 Li, out float distance ) {
 	distance = 0.0;
 	if ( lights[i].power <= 0.0 ) return 0.0;
 	float scale = 1.0;
+	if ( isArea( lights[i] ) ) {
+		// what it gives (areaIncidence, the cosine in it: the caller's is taken out), its shadow ray to a point of what is seen of it by chance, or
+		// to the middle of what is over the surface's horizon where that one is not: the paths average its shadows. Its own light alone: what
+		// bounces off its opening's sides and the wall beside it the paths find as they go
+		float3 middle;
+		areaOwnOnly = true;
+		const float incidence = areaIncidence( lights[i], P, N, middle, distance );
+		areaOwnOnly = false;
+		if ( incidence <= 0.0 ) return 0.0;
+		float2 lo, hi;
+		areaSeen( lights[i], P, lo, hi );
+		const float3 at = lights[i].position + lights[i].across * lerp( lo.x, hi.x, ptRand() ) + lights[i].along * lerp( lo.y, hi.y, ptRand() ) + lights[i].direction * ( lights[i].recess + 0.01 ) - P; // (in its opening's mouth: lightPoint)
+		Li = middle;
+		if ( dot( at, N ) > 0.0 ) { distance = length( at ); Li = at / distance; }
+		return incidence / max( dot( N, Li ), 1.0e-3 ) * lights[i].power * lightWindow( lights[i], P );
+	}
 	if ( isDirectional( lights[i] ) ) {
 		Li = -normalize( lights[i].direction );
 		distance = ubo.settings.rt.maxDistance;
@@ -408,7 +424,8 @@ float3 ptDirect( PtLobe l, float3 P, float distanceFromEye, bool lightmapped ) {
 	const float scale = ptLight( uint( chosen ), P, l.N, Li, distance );
 	const float off = ptOffset( distanceFromEye );
 	const bool sun = isDirectional( lights[chosen] );
-	const float3 through = transmittanceRT( P + l.N * off, Li, sun ? distance : distance - ubo.settings.rt.lightClearance, true );
+	// (a lamp's fixture about it is not its shadow, an area light is a surface: a centimetre short of it)
+	const float3 through = transmittanceRT( P + l.N * off, Li, sun ? distance : distance - ( isArea( lights[chosen] ) ? 0.02 : ubo.settings.rt.lightClearance ), true );
 	if ( max3( through ) <= 0.0 ) return float3( 0 );
 	const float3 Lr = lights[chosen].color.rgb * scale * through;
 	return ptBrdf( l, Li, distance, sun ) * Lr * dot( l.N, Li ) * ( total / chosenWeight );

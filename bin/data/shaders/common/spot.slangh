@@ -29,6 +29,168 @@ float lightFalloff( Light light, float distanceSquared ) {
 bool isDirectional( Light light ) {
 	return abs(light.type) == 4;
 }
+// area light (type 8): a rectangle, `across` and `along` its half sides about `position`, that sends as a lit surface does along `direction`
+bool isArea( Light light ) {
+	return abs(light.type) == 8;
+}
+// an edge's part of the form factor of a polygon from a surface: the angle it spans times the cosine of the plane it makes with the surface's
+// normal, over 2 pi, as a vector (Heitz et al.'s fit of theta / sin(theta) / 2 pi)
+float3 areaEdge( float3 a, float3 b ) {
+	const float x = dot( a, b ), y = abs( x );
+	const float v = ( 0.8543985 + ( 0.4965155 + 0.0145206 * y ) * y ) / ( 3.4175940 + ( 4.1616724 + y ) * y );
+	const float angle = x > 0.0 ? v : 0.5 * rsqrt( max( 1.0 - x * x, 1.0e-7 ) ) - v;
+	return cross( a, b ) * angle;
+}
+// the part of an area light seen from P through the opening it is at the back of (pod::Light::recess): the opening's outline seen from P on the
+// light's plane cut by the light's, as a range of each of its sides (-1 to 1 of half of it); none, false (P behind it, or it all hidden)
+bool areaSeen( Light light, float3 P, out float2 lo, out float2 hi ) {
+	lo = float2( -1.0 ); hi = float2( 1.0 );
+	const float3 from = P - light.position;
+	const float height = dot( from, light.direction );
+	if ( height <= 0.0 ) return false;
+	// (within the opening, all of it)
+	if ( light.recess <= 0.0 || height <= light.recess ) return true;
+	const float k = height / ( height - light.recess );
+	const float2 at = float2( dot( from, light.across ) / max( dot( light.across, light.across ), 1.0e-12 ), dot( from, light.along ) / max( dot( light.along, light.along ), 1.0e-12 ) );
+	lo = max( float2( -1.0 ), at + ( float2( -1.0 ) - at ) * k );
+	hi = min( float2( 1.0 ), at + ( float2( 1.0 ) - at ) * k );
+	return all( lo < hi );
+}
+// the band of the wall beside one of an area light's edges that sends what the light gives it (pod::Light::wall): its edge's ends, the wall's
+// normal (into the light's side of it), how far out it goes; false where it has none
+bool areaWall( Light light, out float3 e0, out float3 e1, out float3 wall, out float height ) {
+	e0 = e1 = wall = float3( 0 ); height = light.wallHeight;
+	if ( !( light.wall > 0.0 ) ) return false;
+	const uint which = uint( light.wallEdge + 0.5 );
+	if ( which < 1u || which > 4u ) return false;
+	const float3 edge = which == 1u ? light.along : ( which == 2u ? -light.along : ( which == 3u ? light.across : -light.across ) );
+	const float3 other = which <= 2u ? light.across : light.along;
+	const float3 centre = light.position + edge;
+	e0 = centre - other; e1 = centre + other;
+	wall = -normalize( edge );
+	return true;
+}
+// whether P is before that band (on the light's side of the wall)
+bool areaWallSeen( Light light, float3 P ) {
+	float3 e0, e1, wall; float height;
+	return areaWall( light, e0, e1, wall, height ) && dot( P - e0, wall ) > 1.0e-3;
+}
+// whether a place is on that band (what the light gives it the band sends: the grid's voxels take none of it)
+bool areaOnWall( Light light, float3 at ) {
+	float3 e0, e1, wall; float height;
+	if ( !areaWall( light, e0, e1, wall, height ) ) return false;
+	const float3 centre = ( e0 + e1 ) * 0.5, from = at - centre;
+	const float out = dot( from, light.direction );
+	return abs( dot( from, wall ) ) < 0.05 && out >= -0.01 && out <= height && abs( dot( from, normalize( e1 - e0 ) ) ) <= 0.5 * length( e1 - e0 );
+}
+// the light's own alone: not its opening's glow or its wall's band, what light bouncing off those is (a path tracer's paths find that themselves)
+static bool areaOwnOnly = false;
+// whether its opening's mouth gives P the light that bounced in it (pod::Light::glow): P before the mouth
+bool areaGlows( Light light, float3 P ) {
+	return light.glow > 0.0 && light.recess > 0.0 && dot( P - light.position, light.direction ) > light.recess;
+}
+// pi times the form factor of a quadrilateral (its corners about the surface) from a surface facing N: Lambert's sum over its edges, of the part
+// of it over the surface's horizon (a quadrilateral cut by a plane has at most five corners); `middle` the way to the middle of that part
+float quadIncidence( float3 c0, float3 c1, float3 c2, float3 c3, float3 N, out float3 middle ) {
+	const float3 corners[4] = { c0, c1, c2, c3 };
+	float3 kept[5];
+	uint count = 0u;
+	[unroll] for ( uint i = 0u; i < 4u; ++i ) {
+		const float3 a = corners[i], b = corners[( i + 1u ) & 3u];
+		const float ha = dot( a, N ), hb = dot( b, N );
+		if ( ha >= 0.0 ) { kept[count] = a; ++count; }
+		if ( ( ha >= 0.0 ) != ( hb >= 0.0 ) ) { kept[count] = a + ( b - a ) * ( ha / ( ha - hb ) ); ++count; }
+	}
+	middle = N;
+	if ( count < 3u ) return 0.0;
+	float3 sum = float3( 0 ), at = kept[0];
+	const float3 first = kept[0] * rsqrt( max( dot( kept[0], kept[0] ), 1.0e-12 ) );
+	float3 previous = first;
+	[loop] for ( uint i = 1u; i < count; ++i ) {
+		const float3 next = kept[i] * rsqrt( max( dot( kept[i], kept[i] ), 1.0e-12 ) );
+		sum += areaEdge( previous, next );
+		at += kept[i];
+		previous = next;
+	}
+	sum += areaEdge( previous, first );
+	middle = at / float( count );
+	return PI * abs( dot( sum, N ) );
+}
+// what an area light gives a surface at P facing N, as a point light's falloff times its cosine at the surface: the integral over what is seen of
+// it (areaSeen) of the cosines at both ends over the distance squared (quadIncidence), and its opening's mouth's glow's (areaGlows) and the
+// band's of the wall beside it (areaWall) the same, 0 behind them, faded to nothing at its radius from the nearest of it as a point light's is from it; `Li` the way to the middle of what lights
+// it, `distance` how far that is (for the reflection's lobe)
+float areaIncidence( Light light, float3 P, float3 N, out float3 Li, out float distance ) {
+	Li = N; distance = 1.0;
+	float2 lo, hi;
+	const bool seen = areaSeen( light, P, lo, hi ), glows = areaGlows( light, P );
+	float3 e0, e1, wall; float height;
+	const bool walled = !areaOwnOnly && areaWall( light, e0, e1, wall, height ) && dot( P - e0, wall ) > 1.0e-3;
+	if ( !seen && !glows && !walled ) return 0.0;
+	const float3 from = P - light.position;
+	float window = 1.0;
+	if ( light.radius > 0.0 ) {
+		const float a2 = dot( light.across, light.across ), b2 = dot( light.along, light.along );
+		const float u = a2 > 0.0 ? clamp( dot( from, light.across ) / a2, -1.0, 1.0 ) : 0.0, v = b2 > 0.0 ? clamp( dot( from, light.along ) / b2, -1.0, 1.0 ) : 0.0;
+		const float3 off = from - light.across * u - light.along * v;
+		const float over = dot( off, off ) / ( light.radius * light.radius );
+		if ( over >= 1.0 ) return 0.0;
+		window = ( 1.0 - over * over ) * ( 1.0 - over * over );
+	}
+	float incidence = 0.0;
+	float3 middle = N;
+	if ( seen ) incidence = quadIncidence( light.across * lo.x + light.along * lo.y - from, light.across * hi.x + light.along * lo.y - from, light.across * hi.x + light.along * hi.y - from, light.across * lo.x + light.along * hi.y - from, N, middle );
+	if ( glows && !areaOwnOnly ) {
+		const float3 mouth = light.direction * light.recess - from;
+		float3 toward;
+		const float glow = light.glow * quadIncidence( mouth - light.across - light.along, mouth + light.across - light.along, mouth + light.across + light.along, mouth - light.across + light.along, N, toward );
+		if ( incidence <= 0.0 ) middle = toward;
+		incidence += glow;
+	}
+	if ( walled ) {
+		float3 toward;
+		const float band = light.wall * quadIncidence( e0 - P, e1 - P, e1 + light.direction * height - P, e0 + light.direction * height - P, N, toward );
+		if ( incidence <= 0.0 ) middle = toward;
+		incidence += band;
+	}
+	distance = max( length( middle ), 1.0e-4 );
+	Li = middle / distance;
+	return incidence * window;
+}
+// the point of an area light nearest a place of what it sees of it (areaSeen), where that is in its opening's mouth (what a shadow ray or a
+// mask's ray is aimed at: how much of it shows through the opening is areaSeen's, what is in the way before it the ray's; a strip up a slot
+// narrower than a voxel is behind what the grid has as solid); another light's position
+float3 lightPoint( Light light, float3 at ) {
+	if ( !isArea( light ) ) return light.position;
+	float2 lo, hi;
+	if ( !areaSeen( light, at, lo, hi ) ) { lo = float2( -1.0 ); hi = float2( 1.0 ); } // (its mouth's glow, all of it)
+	const float3 from = at - light.position;
+	const float a2 = dot( light.across, light.across ), b2 = dot( light.along, light.along );
+	const float u = a2 > 0.0 ? clamp( dot( from, light.across ) / a2, lo.x, hi.x ) : 0.0, v = b2 > 0.0 ? clamp( dot( from, light.along ) / b2, lo.y, hi.y ) : 0.0;
+	return light.position + light.across * u + light.along * v + light.direction * ( light.recess + 0.01 );
+}
+// an area light as the lighting takes a light, in world space: its incidence (areaIncidence), and the way its surface's lobes see it by: to the
+// point of it nearest where the mirror of the way to the eye `V` meets its plane (its reflection), `distance` how far that is, and `size` the
+// radius of a disc as large as it
+float areaLight( Light light, float3 P, float3 N, float3 V, out float3 Li, out float distance, out float size ) {
+	float3 middle;
+	const float incidence = areaIncidence( light, P, N, middle, distance );
+	size = sqrt( 4.0 * length( light.across ) * length( light.along ) / PI );
+	Li = middle;
+	if ( incidence <= 0.0 ) return 0.0;
+	const float3 R = reflect( -V, N ), from = P - light.position;
+	const float towards = dot( R, light.direction );
+	float2 lo, hi;
+	if ( towards < -1.0e-3 && areaSeen( light, P, lo, hi ) ) {
+		const float3 met = from + R * ( -dot( from, light.direction ) / towards );
+		const float a2 = dot( light.across, light.across ), b2 = dot( light.along, light.along );
+		const float u = a2 > 0.0 ? clamp( dot( met, light.across ) / a2, lo.x, hi.x ) : 0.0, v = b2 > 0.0 ? clamp( dot( met, light.along ) / b2, lo.y, hi.y ) : 0.0;
+		const float3 to = light.across * u + light.along * v - from;
+		// (the reflection's point where it is over the surface's horizon, else the middle of what is)
+		if ( dot( to, N ) > 0.0 ) { distance = max( length( to ), 1.0e-4 ); Li = to / distance; }
+	}
+	return incidence;
+}
 // the way to the light from a surface, in the space the lighting is done in
 float3 directionToLight( Light light ) {
 #if LIGHTING_IN_WORLD_SPACE
